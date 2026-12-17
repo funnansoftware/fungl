@@ -1,0 +1,58 @@
+{
+    "version": 7,
+    "include": [
+        "../compiler/msvc.json",
+        "../config/binaryDir.json",
+        "../config/debug.json",
+        "../config/ninja.json",
+        "../config/release.json",
+        "../host/x64-windows.json",
+        "../target/x64-windows.json"
+    ],
+    "configurePresets": [
+        {
+            "name": "windows-debug",
+            "inherits": [
+                "compiler-msvc",
+                "config-binaryDir",
+                "config-debug",
+                "config-ninja"
+            ]
+        },
+        {
+            "name": "windows-release",
+            "inherits": [
+                "compiler-msvc",
+                "config-binaryDir",
+                "config-ninja",
+                "config-release"
+            ]
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "windows-debug",
+            "configurePreset": "windows-debug"
+        },
+        {
+            "name": "windows-release",
+            "configurePreset": "windows-release"
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "windows-debug",
+            "configurePreset": "windows-debug",
+            "output": {
+                "outputOnFailure": true
+            }
+        },
+        {
+            "name": "windows-release",
+            "configurePreset": "windows-release",
+            "output": {
+                "outputOnFailure": true
+            }
+        }
+    ]
+}
