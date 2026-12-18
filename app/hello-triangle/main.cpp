@@ -1,5 +1,3 @@
-#include <chrono>
-#include <thread>
 import std;
 import fungl;
 
@@ -19,8 +17,6 @@ try
     while (window.isOpen())
     {
         window.processEvents();
-        // window.draw(shape(s));
-        // window.display();
     }
 
     return 0;
