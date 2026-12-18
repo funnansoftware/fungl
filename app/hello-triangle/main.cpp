@@ -5,6 +5,7 @@ auto main() -> int
 try
 {
     fungl::Window window;
+
     window.handleEvent(
         [&window](const fungl::EventWindow& e)
         {
