@@ -1,6 +1,6 @@
 # Upstream agent skills
 
-These are unmodified snapshots from GitHub, checked on December 19, 2026. Each link points to the exact directory at the revision used. Each skill directory includes its repository's license.
+These skills are based on snapshots from GitHub, checked on December 19, 2026. Each link points to the exact directory at the revision used. Each skill directory includes its repository's license.
 
 | Skill | Source | Revision | License for instructions |
 | --- | --- | --- | --- |
@@ -15,5 +15,7 @@ NVIDIA Omniverse Labs publishes **Renderer Image Comparison Testing** as part of
 The Context7 skill comes from Upstash's Codex plugin and needs the Context7 MCP server. Its documentation index includes the [SDL wiki](https://context7.com/libsdl-org/sdlwiki), [CMake](https://context7.com/kitware/cmake) and [GoogleTest](https://context7.com/google/googletest). The SDL index includes multiple major versions. Specify SDL3 in searches and check version-sensitive APIs against the selected SDL headers.
 
 ## Updates
+
+The `cpp-coding-standards` skill includes a local preference for standard free functions. Preserve that rule, its examples and the checklist entry when updating the upstream snapshot.
 
 These snapshots stay pinned until updated. To update a skill, compare its linked directory with the current upstream version, review new instructions and any executable files, and replace the directory and its license together. Update the pinned link and revision in this table. The commit dates reflect repository activity, and individual skills may change less often.

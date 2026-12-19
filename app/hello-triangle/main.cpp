@@ -18,6 +18,24 @@ try
     while (window.isOpen())
     {
         window.processEvents();
+        if (!window.isOpen())
+        {
+            break;
+        }
+
+        const auto [width, height] = window.getSize();
+        const float x = static_cast<float>(width) * 0.5f;
+        const float y = static_cast<float>(height) * 0.5f;
+        const float halfHeight = static_cast<float>(std::min(width, height)) * 0.34f;
+        const float halfWidth = 2.0f * halfHeight / std::numbers::sqrt3_v<float>;
+
+        window.clear({0.035f, 0.05f, 0.105f});
+        window.draw(fungl::Triangle{
+            fungl::Vertex{x, y - halfHeight, {1.0f, 0.32f, 0.42f}},
+            fungl::Vertex{x - halfWidth, y + halfHeight, {0.28f, 0.38f, 1.0f}},
+            fungl::Vertex{x + halfWidth, y + halfHeight, {0.08f, 0.95f, 0.83f}},
+        });
+        window.display();
     }
 
     return 0;

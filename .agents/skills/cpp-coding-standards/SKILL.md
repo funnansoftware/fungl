@@ -461,7 +461,7 @@ public:
     int pop() {
         std::unique_lock<std::mutex> lock(mutex_);
         // CP.42: Always wait with a condition
-        cv_.wait(lock, [this] { return !queue_.empty(); });
+        cv_.wait(lock, [this] { return !std::empty(queue_); });
         const int value = queue_.front();
         queue_.pop();
         return value;
@@ -571,6 +571,12 @@ std::string build_greeting(std::string_view name) {
 // SL.io.50: Use '\n' not endl
 std::cout << "result: " << value << '\n';
 ```
+
+### fungl preference for standard free functions
+
+Prefer the standard free function whenever it preserves the member function's behavior and complexity. For container access, use `std::begin`, `std::end`, `std::size`, `std::empty`, and `std::data`. Apply the same rule to const and reverse iterators, such as `std::cbegin` and `std::rend`.
+
+Keep container-specific operations when they have no equivalent free function. For example, preserve the key lookup in `windows.find(id)` and compare its result with `std::end(windows)`.
 
 ## Enumerations (Enum.*)
 
@@ -721,4 +727,5 @@ Before marking C++ work complete:
 - [ ] Locks use RAII (`scoped_lock`/`lock_guard`) (CP.20)
 - [ ] Exceptions are custom types, thrown by value, caught by reference (E.14, E.15)
 - [ ] `'\n'` instead of `std::endl` (SL.io.50)
+- [ ] Prefer equivalent standard free functions for STL operations (fungl)
 - [ ] No magic numbers (ES.45)
