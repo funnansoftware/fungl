@@ -1,0 +1,11 @@
+# Optional Codex configuration for trusted projects. These remote services
+# receive documentation queries. No API keys are stored here.
+# https://context7.com/docs/clients/codex
+[mcp_servers.context7]
+url = "https://mcp.context7.com/mcp"
+enabled_tools = ["resolve-library-id", "query-docs"]
+
+# https://learn.microsoft.com/en-us/training/support/mcp
+[mcp_servers.microsoft-learn]
+url = "https://learn.microsoft.com/api/mcp"
+enabled_tools = ["microsoft_docs_search", "microsoft_docs_fetch", "microsoft_code_sample_search"]
