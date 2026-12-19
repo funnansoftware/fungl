@@ -6,6 +6,7 @@
         "../config/debug.json",
         "../config/ninja.json",
         "../config/release.json",
+        "../config/tests.json",
         "../config/vcpkg.json",
         "../host/x64-linux.json",
         "../target/arm64-android.json"
@@ -17,6 +18,7 @@
                 "config-binaryDir",
                 "config-debug",
                 "config-ninja",
+                "config-tests",
                 "config-vcpkg",
                 "compiler-android-ndk",
                 "host-x64-linux",
@@ -29,6 +31,7 @@
                 "config-binaryDir",
                 "config-release",
                 "config-ninja",
+                "config-tests",
                 "config-vcpkg",
                 "compiler-android-ndk",
                 "host-x64-linux",
@@ -50,16 +53,28 @@
         {
             "name": "x64-linux-android-ndk-debug",
             "configurePreset": "x64-linux-android-ndk-debug",
-            "output": {
-                "outputOnFailure": true
-            }
+            "inherits": "test-all"
+        },
+        {
+            "name": "x64-linux-android-ndk-debug-unit",
+            "inherits": ["x64-linux-android-ndk-debug", "test-unit"]
+        },
+        {
+            "name": "x64-linux-android-ndk-debug-gpu",
+            "inherits": ["x64-linux-android-ndk-debug", "test-gpu"]
         },
         {
             "name": "x64-linux-android-ndk-release",
             "configurePreset": "x64-linux-android-ndk-release",
-            "output": {
-                "outputOnFailure": true
-            }
+            "inherits": "test-all"
+        },
+        {
+            "name": "x64-linux-android-ndk-release-unit",
+            "inherits": ["x64-linux-android-ndk-release", "test-unit"]
+        },
+        {
+            "name": "x64-linux-android-ndk-release-gpu",
+            "inherits": ["x64-linux-android-ndk-release", "test-gpu"]
         }
     ]
 }

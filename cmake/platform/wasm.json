@@ -6,6 +6,7 @@
         "../config/debug.json",
         "../config/ninja.json",
         "../config/release.json",
+        "../config/tests.json",
         "../config/vcpkg.json",
         "../host/x64-linux.json",
         "../host/x64-windows.json",
@@ -14,11 +15,11 @@
     "configurePresets": [
         {
             "name": "windows-emcc-debug",
-            "inherits": ["config-binaryDir", "config-debug", "config-ninja", "config-vcpkg", "compiler-emcc", "host-x64-windows", "target-wasm32-emscripten"]
+            "inherits": ["config-binaryDir", "config-debug", "config-ninja", "config-tests", "config-vcpkg", "compiler-emcc", "host-x64-windows", "target-wasm32-emscripten"]
         },
         {
             "name": "windows-emcc-release",
-            "inherits": ["config-binaryDir", "config-release", "config-ninja", "config-vcpkg", "compiler-emcc", "host-x64-windows", "target-wasm32-emscripten"]
+            "inherits": ["config-binaryDir", "config-release", "config-ninja", "config-tests", "config-vcpkg", "compiler-emcc", "host-x64-windows", "target-wasm32-emscripten"]
         },
         {
             "name": "x64-linux-emcc-debug",
@@ -26,6 +27,7 @@
                 "config-binaryDir",
                 "config-debug",
                 "config-ninja",
+                "config-tests",
                 "config-vcpkg",
                 "compiler-emcc",
                 "host-x64-linux",
@@ -38,6 +40,7 @@
                 "config-binaryDir",
                 "config-release",
                 "config-ninja",
+                "config-tests",
                 "config-vcpkg",
                 "compiler-emcc",
                 "host-x64-linux",
@@ -67,26 +70,54 @@
         {
             "name": "windows-emcc-debug",
             "configurePreset": "windows-emcc-debug",
-            "output": { "outputOnFailure": true }
+            "inherits": "test-all"
+        },
+        {
+            "name": "windows-emcc-debug-unit",
+            "inherits": ["windows-emcc-debug", "test-unit"]
+        },
+        {
+            "name": "windows-emcc-debug-gpu",
+            "inherits": ["windows-emcc-debug", "test-gpu"]
         },
         {
             "name": "windows-emcc-release",
             "configurePreset": "windows-emcc-release",
-            "output": { "outputOnFailure": true }
+            "inherits": "test-all"
+        },
+        {
+            "name": "windows-emcc-release-unit",
+            "inherits": ["windows-emcc-release", "test-unit"]
+        },
+        {
+            "name": "windows-emcc-release-gpu",
+            "inherits": ["windows-emcc-release", "test-gpu"]
         },
         {
             "name": "x64-linux-emcc-debug",
             "configurePreset": "x64-linux-emcc-debug",
-            "output": {
-                "outputOnFailure": true
-            }
+            "inherits": "test-all"
+        },
+        {
+            "name": "x64-linux-emcc-debug-unit",
+            "inherits": ["x64-linux-emcc-debug", "test-unit"]
+        },
+        {
+            "name": "x64-linux-emcc-debug-gpu",
+            "inherits": ["x64-linux-emcc-debug", "test-gpu"]
         },
         {
             "name": "x64-linux-emcc-release",
             "configurePreset": "x64-linux-emcc-release",
-            "output": {
-                "outputOnFailure": true
-            }
+            "inherits": "test-all"
+        },
+        {
+            "name": "x64-linux-emcc-release-unit",
+            "inherits": ["x64-linux-emcc-release", "test-unit"]
+        },
+        {
+            "name": "x64-linux-emcc-release-gpu",
+            "inherits": ["x64-linux-emcc-release", "test-gpu"]
         }
     ]
 }

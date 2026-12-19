@@ -90,37 +90,54 @@ The manifest enables SDL3's `webgpu` feature only for Emscripten.
 WebGPU calls. After presenting a frame, `Window::display()` yields until
 the next browser animation frame.
 
-## GPU integration tests
+## Tests
 
-The default build produces the library alone. Set `FUNGL_BUILD_GPU_TESTS=ON`
-to enable the vcpkg `tests` feature and build GoogleTest. The tests open real
-windows and require a display and a supported GPU driver. The triangle test presents
-12 frames and closes automatically. Native tests also cover event routing,
-live redraws, deferred redraw errors and window lifetime.
+The project presets enable `BUILD_ENABLE_TESTS` and install GoogleTest through
+vcpkg. Pass `-DBUILD_ENABLE_TESTS=OFF` when configuring a library-only build.
+Without a preset, the option defaults to `OFF`.
+
+Use the matching CTest preset to run everything, or append `-unit` or `-gpu`
+to select a group from the same build.
 
 ```powershell
-cmake --preset windows-debug -DFUNGL_BUILD_GPU_TESTS=ON
+cmake --preset windows-debug
 cmake --build --preset windows-debug
 ctest --preset windows-debug
+ctest --preset windows-debug-unit
+ctest --preset windows-debug-gpu
 ```
+
+Include [Test.h](test/Test.h) and use `UNIT_TEST(Suite, Name)` or
+`GPU_TEST(Suite, Name)`. For GoogleTest fixtures, use
+`UNIT_TEST_F(Fixture, Name)` or `GPU_TEST_F(Fixture, Name)` with the original
+fixture class name. The macros add the suite prefixes used by the test presets.
+The native executable also accepts `--gtest_filter=UNIT_*` or `--gtest_filter=GPU_*`.
+
+`UNIT_` tests run without a display. `GPU_` tests open windows and require a
+display and a supported GPU driver. The triangle test presents 12 frames and
+closes automatically. Native GPU tests also cover event routing, live redraws,
+deferred redraw errors and window lifetime.
 
 For headless Linux tests, the dev container includes Xvfb and Mesa's software
 Vulkan driver. Run these commands from the repository root in the container.
 
 ```sh
-cmake --preset x64-linux-gcc-debug -DFUNGL_BUILD_GPU_TESTS=ON
+cmake --preset x64-linux-gcc-debug
 cmake --build --preset x64-linux-gcc-debug
-SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a ctest --preset x64-linux-gcc-debug --no-tests=error
+ctest --preset x64-linux-gcc-debug-unit
+SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a ctest --preset x64-linux-gcc-debug-gpu
 ```
 
-The [WebGPU test runner](test/vscode) runs the same triangle test in an
-isolated desktop VS Code webview and checks pixels on the canvas. CTest
+Emscripten runs unit tests in Node.js. The [WebGPU test runner](test/vscode)
+runs the triangle test in an isolated desktop VS Code webview and checks
+pixels on the canvas. CTest
 launches and closes the test host. Only this test requires VS Code with
 WebGPU support. If CMake cannot locate it, set `FUNGL_VSCODE_EXECUTABLE`
 to the path of the desktop executable.
 
 ```powershell
-cmake --preset windows-emcc-debug -DFUNGL_BUILD_GPU_TESTS=ON
+cmake --preset windows-emcc-debug
 cmake --build --preset windows-emcc-debug
-ctest --preset windows-emcc-debug
+ctest --preset windows-emcc-debug-unit
+ctest --preset windows-emcc-debug-gpu
 ```

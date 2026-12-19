@@ -1,5 +1,6 @@
 #include <SDL3/SDL.h>
-#include <gtest/gtest.h>
+
+#include "Test.h"
 
 import std;
 import fungl;
@@ -8,37 +9,46 @@ namespace
 {
     constexpr int synchronousRedraw = 1;
 
-    auto onlyWindowId() -> SDL_WindowID
+    class Window : public ::testing::Test
     {
-        using WindowList = std::unique_ptr<SDL_Window*[], decltype(&SDL_free)>;
-        int count{};
-        const WindowList windows{SDL_GetWindows(&count), SDL_free};
-        return windows && count == 1 ? SDL_GetWindowID(windows[0]) : SDL_WindowID{};
-    }
+    protected:
+        fungl::Window window_;
 
-    auto pushRedrawEvent() -> void
-    {
-        SDL_Event expose{};
-        expose.type = SDL_EVENT_WINDOW_EXPOSED;
-        expose.window.windowID = onlyWindowId();
-        ASSERT_NE(expose.window.windowID, 0u);
-        expose.window.data1 = synchronousRedraw;
-        ASSERT_TRUE(SDL_PushEvent(&expose)) << SDL_GetError();
-    }
+        [[nodiscard]] auto pushWindowEvent(SDL_EventType type, Sint32 data1 = 0) const -> bool
+        {
+            SDL_Event event{};
+            event.window.type = type;
+            event.window.windowID = windowId_;
+            event.window.data1 = data1;
+            return SDL_PushEvent(&event);
+        }
+
+    private:
+        auto SetUp() -> void override
+        {
+            // Identify the fixture window before a test opens any other windows.
+            using WindowList = std::unique_ptr<SDL_Window*[], decltype(&SDL_free)>;
+            int count{};
+            const WindowList windows{SDL_GetWindows(&count), SDL_free};
+            ASSERT_TRUE(windows) << SDL_GetError();
+            ASSERT_EQ(count, 1);
+            windowId_ = SDL_GetWindowID(windows[0]);
+            ASSERT_NE(windowId_, 0u) << SDL_GetError();
+        }
+
+        SDL_WindowID windowId_{};
+    };
 
     struct RedrawFailure : std::exception
     {
     };
 }
 
-TEST(Window, RedrawsOnlyTheResizingWindowBeforePolling)
+GPU_TEST_F(Window, RedrawsOnlyTheResizingWindowBeforePolling)
 {
-    fungl::Window first;
-    const auto id = onlyWindowId();
-    ASSERT_NE(id, 0u);
-    fungl::Window second;
     int redraws{};
     int otherRedraws{};
+    fungl::Window second;
     second.handleEvent(
         [&otherRedraws](const fungl::EventWindow& event)
         {
@@ -47,35 +57,30 @@ TEST(Window, RedrawsOnlyTheResizingWindowBeforePolling)
                 ++otherRedraws;
             }
         });
-    first.handleEvent(
-        [&first, &redraws](const fungl::EventWindow& event)
+    window_.handleEvent(
+        [this, &redraws](const fungl::EventWindow& event)
         {
             if (event.type == fungl::EventWindow::Type::RedrawRequested)
             {
                 ++redraws;
-                first.clear();
-                first.display();
+                window_.clear();
+                window_.display();
             }
         });
 
-    SDL_Event expose{};
-    expose.type = SDL_EVENT_WINDOW_EXPOSED;
-    expose.window.windowID = id;
-    ASSERT_TRUE(SDL_PushEvent(&expose)) << SDL_GetError();
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED)) << SDL_GetError();
     EXPECT_EQ(redraws, 0);
 
-    expose.window.data1 = synchronousRedraw;
-    ASSERT_TRUE(SDL_PushEvent(&expose)) << SDL_GetError();
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, synchronousRedraw)) << SDL_GetError();
     EXPECT_EQ(redraws, 1);
     EXPECT_EQ(otherRedraws, 0);
-    first.processEvents();
+    window_.processEvents();
     EXPECT_EQ(redraws, 1);
 }
 
-TEST(Window, ReportsRedrawErrorsOnTheNextPoll)
+GPU_TEST_F(Window, ReportsRedrawErrorsOnTheNextPoll)
 {
-    fungl::Window window;
-    window.handleEvent(
+    window_.handleEvent(
         [](const fungl::EventWindow& event)
         {
             if (event.type == fungl::EventWindow::Type::RedrawRequested)
@@ -84,58 +89,51 @@ TEST(Window, ReportsRedrawErrorsOnTheNextPoll)
             }
         });
 
-    ASSERT_NO_FATAL_FAILURE(pushRedrawEvent());
-    EXPECT_THROW(window.processEvents(), RedrawFailure);
-    EXPECT_NO_THROW(window.processEvents());
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, synchronousRedraw)) << SDL_GetError();
+    EXPECT_THROW(window_.processEvents(), RedrawFailure);
+    EXPECT_NO_THROW(window_.processEvents());
 }
 
-TEST(Window, ReportsRedrawErrorsEvenWhenTheHandlerClosesTheWindow)
+GPU_TEST_F(Window, ReportsRedrawErrorsEvenWhenTheHandlerClosesTheWindow)
 {
-    fungl::Window window;
-    window.handleEvent(
-        [&window](const fungl::EventWindow& event)
+    window_.handleEvent(
+        [this](const fungl::EventWindow& event)
         {
             if (event.type == fungl::EventWindow::Type::RedrawRequested)
             {
-                window.close();
+                window_.close();
                 throw RedrawFailure{};
             }
         });
 
-    ASSERT_NO_FATAL_FAILURE(pushRedrawEvent());
-    EXPECT_FALSE(window.isOpen());
-    EXPECT_THROW(window.processEvents(), RedrawFailure);
-    EXPECT_NO_THROW(window.processEvents());
-    EXPECT_EQ(window.getSize().width, 0);
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, synchronousRedraw)) << SDL_GetError();
+    EXPECT_FALSE(window_.isOpen());
+    EXPECT_THROW(window_.processEvents(), RedrawFailure);
+    EXPECT_NO_THROW(window_.processEvents());
+    EXPECT_EQ(window_.getSize().width, 0);
 }
 
-TEST(Window, RoutesCloseToItsOwnerAndKeepsTheOtherWindowDrawable)
+GPU_TEST_F(Window, RoutesCloseToItsOwnerAndKeepsTheOtherWindowDrawable)
 {
-    fungl::Window first;
-    const auto id = onlyWindowId();
-    ASSERT_NE(id, 0u);
-    fungl::Window second;
     int closeRequests{};
-    first.handleEvent(
-        [&first, &closeRequests](const fungl::EventWindow& event)
+    fungl::Window second;
+    window_.handleEvent(
+        [this, &closeRequests](const fungl::EventWindow& event)
         {
             if (event.type == fungl::EventWindow::Type::Closed)
             {
                 ++closeRequests;
-                first.close();
+                window_.close();
             }
         });
 
-    SDL_Event request{};
-    request.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
-    request.window.windowID = id;
-    ASSERT_TRUE(SDL_PushEvent(&request)) << SDL_GetError();
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_CLOSE_REQUESTED)) << SDL_GetError();
     second.processEvents();
-    EXPECT_TRUE(first.isOpen());
+    EXPECT_TRUE(window_.isOpen());
     ASSERT_TRUE(second.isOpen());
     EXPECT_EQ(closeRequests, 0);
-    first.processEvents();
-    EXPECT_FALSE(first.isOpen());
+    window_.processEvents();
+    EXPECT_FALSE(window_.isOpen());
     EXPECT_EQ(closeRequests, 1);
 
     second.clear();

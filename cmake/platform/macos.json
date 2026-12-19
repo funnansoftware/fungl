@@ -6,6 +6,7 @@
         "../config/debug.json",
         "../config/ninja.json",
         "../config/release.json",
+        "../config/tests.json",
         "../config/vcpkg.json",
         "../host/arm64-macos.json",
         "../target/arm64-macos.json"
@@ -18,6 +19,7 @@
                 "config-binaryDir",
                 "config-debug",
                 "config-ninja",
+                "config-tests",
                 "config-vcpkg",
                 "host-arm64-macos",
                 "target-arm64-macos"
@@ -30,6 +32,7 @@
                 "config-binaryDir",
                 "config-ninja",
                 "config-release",
+                "config-tests",
                 "config-vcpkg",
                 "host-arm64-macos",
                 "target-arm64-macos"
@@ -50,16 +53,28 @@
         {
             "name": "arm64-macos-clang-debug",
             "configurePreset": "arm64-macos-clang-debug",
-            "output": {
-                "outputOnFailure": true
-            }
+            "inherits": "test-all"
+        },
+        {
+            "name": "arm64-macos-clang-debug-unit",
+            "inherits": ["arm64-macos-clang-debug", "test-unit"]
+        },
+        {
+            "name": "arm64-macos-clang-debug-gpu",
+            "inherits": ["arm64-macos-clang-debug", "test-gpu"]
         },
         {
             "name": "arm64-macos-clang-release",
             "configurePreset": "arm64-macos-clang-release",
-            "output": {
-                "outputOnFailure": true
-            }
+            "inherits": "test-all"
+        },
+        {
+            "name": "arm64-macos-clang-release-unit",
+            "inherits": ["arm64-macos-clang-release", "test-unit"]
+        },
+        {
+            "name": "arm64-macos-clang-release-gpu",
+            "inherits": ["arm64-macos-clang-release", "test-gpu"]
         }
     ]
 }

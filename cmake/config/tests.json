@@ -1,0 +1,30 @@
+{
+    "version": 7,
+    "configurePresets": [
+        {
+            "name": "config-tests",
+            "hidden": true,
+            "cacheVariables": {
+                "BUILD_ENABLE_TESTS": true
+            }
+        }
+    ],
+    "testPresets": [
+        {
+            "name": "test-all",
+            "hidden": true,
+            "output": { "outputOnFailure": true },
+            "execution": { "noTestsAction": "error" }
+        },
+        {
+            "name": "test-unit",
+            "hidden": true,
+            "filter": { "include": { "name": "^UNIT_" } }
+        },
+        {
+            "name": "test-gpu",
+            "hidden": true,
+            "filter": { "include": { "name": "^GPU_" } }
+        }
+    ]
+}

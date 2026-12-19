@@ -7,6 +7,7 @@
         "../config/debug.json",
         "../config/ninja.json",
         "../config/release.json",
+        "../config/tests.json",
         "../config/vcpkg.json",
         "../host/x64-linux.json",
         "../target/x64-linux.json"
@@ -18,6 +19,7 @@
                 "config-binaryDir",
                 "config-debug",
                 "config-ninja",
+                "config-tests",
                 "config-vcpkg",
                 "compiler-gcc",
                 "host-x64-linux",
@@ -30,6 +32,7 @@
                 "config-binaryDir",
                 "config-release",
                 "config-ninja",
+                "config-tests",
                 "config-vcpkg",
                 "compiler-gcc",
                 "host-x64-linux",
@@ -42,6 +45,7 @@
                 "config-binaryDir",
                 "config-debug",
                 "config-ninja",
+                "config-tests",
                 "config-vcpkg",
                 "compiler-clang",
                 "host-x64-linux",
@@ -54,6 +58,7 @@
                 "config-binaryDir",
                 "config-release",
                 "config-ninja",
+                "config-tests",
                 "config-vcpkg",
                 "compiler-clang",
                 "host-x64-linux",
@@ -83,30 +88,54 @@
         {
             "name": "x64-linux-gcc-debug",
             "configurePreset": "x64-linux-gcc-debug",
-            "output": {
-                "outputOnFailure": true
-            }
+            "inherits": "test-all"
+        },
+        {
+            "name": "x64-linux-gcc-debug-unit",
+            "inherits": ["x64-linux-gcc-debug", "test-unit"]
+        },
+        {
+            "name": "x64-linux-gcc-debug-gpu",
+            "inherits": ["x64-linux-gcc-debug", "test-gpu"]
         },
         {
             "name": "x64-linux-gcc-release",
             "configurePreset": "x64-linux-gcc-release",
-            "output": {
-                "outputOnFailure": true
-            }
+            "inherits": "test-all"
+        },
+        {
+            "name": "x64-linux-gcc-release-unit",
+            "inherits": ["x64-linux-gcc-release", "test-unit"]
+        },
+        {
+            "name": "x64-linux-gcc-release-gpu",
+            "inherits": ["x64-linux-gcc-release", "test-gpu"]
         },
         {
             "name": "x64-linux-clang-debug",
             "configurePreset": "x64-linux-clang-debug",
-            "output": {
-                "outputOnFailure": true
-            }
+            "inherits": "test-all"
+        },
+        {
+            "name": "x64-linux-clang-debug-unit",
+            "inherits": ["x64-linux-clang-debug", "test-unit"]
+        },
+        {
+            "name": "x64-linux-clang-debug-gpu",
+            "inherits": ["x64-linux-clang-debug", "test-gpu"]
         },
         {
             "name": "x64-linux-clang-release",
             "configurePreset": "x64-linux-clang-release",
-            "output": {
-                "outputOnFailure": true
-            }
+            "inherits": "test-all"
+        },
+        {
+            "name": "x64-linux-clang-release-unit",
+            "inherits": ["x64-linux-clang-release", "test-unit"]
+        },
+        {
+            "name": "x64-linux-clang-release-gpu",
+            "inherits": ["x64-linux-clang-release", "test-gpu"]
         }
     ]
 }

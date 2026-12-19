@@ -37,7 +37,7 @@
     ],
     "features": {
         "tests": {
-            "description": "Build the fungl GPU integration tests",
+            "description": "Build the fungl tests",
             "dependencies": [
                 "gtest"
             ]
