@@ -5,6 +5,10 @@ import fungl;
 
 namespace
 {
+    struct RedrawFailure : std::exception
+    {
+    };
+
     auto require(bool condition, const char* message) -> void
     {
         if (!condition)
@@ -26,6 +30,17 @@ try
 
     fungl::Window second;
     int closeRequests{};
+    int redraws{};
+    int otherRedraws{};
+    bool failRedraw{};
+    second.handleEvent(
+        [&](const fungl::EventWindow& event)
+        {
+            if (event.type == fungl::EventWindow::Type::RedrawRequested)
+            {
+                ++otherRedraws;
+            }
+        });
     first.handleEvent(
         [&](const fungl::EventWindow& event)
         {
@@ -34,7 +49,41 @@ try
                 ++closeRequests;
                 first.close();
             }
+            else if (event.type == fungl::EventWindow::Type::RedrawRequested)
+            {
+                if (failRedraw)
+                {
+                    throw RedrawFailure{};
+                }
+                ++redraws;
+                first.clear();
+                first.display();
+            }
         });
+
+    // Live-resize exposes must draw before polling resumes, unlike ordinary exposes.
+    SDL_Event expose{};
+    expose.type = SDL_EVENT_WINDOW_EXPOSED;
+    expose.window.windowID = id;
+    require(SDL_PushEvent(&expose), "Could not queue a regular expose");
+    require(redraws == 0, "Ordinary expose interrupted the frame");
+    expose.window.data1 = 1;
+    require(SDL_PushEvent(&expose), "Could not queue a live resize");
+    require(redraws == 1 && otherRedraws == 0, "Live redraw was delayed or sent to the wrong window");
+    second.handleEvent(nullptr);
+
+    // A failed redraw must return through SDL before reporting the error to the caller.
+    failRedraw = true;
+    require(SDL_PushEvent(&expose), "Could not queue a failing redraw");
+    try
+    {
+        first.processEvents();
+        throw std::runtime_error{"Redraw error was lost"};
+    }
+    catch (const RedrawFailure&)
+    {
+        failRedraw = false;
+    }
 
     // Poll from a different window. The callback belongs to the recipient's next poll.
     SDL_Event request{};
@@ -45,6 +94,7 @@ try
     require(first.isOpen() && second.isOpen() && closeRequests == 0, "Close delivered to the wrong window");
     first.processEvents();
     require(!first.isOpen() && closeRequests == 1, "Close callback did not run exactly once");
+    require(redraws == 1, "Polling repeated a live redraw");
 
     // The remaining window must still have a working GPU device.
     second.clear();

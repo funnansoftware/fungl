@@ -10,6 +10,12 @@ Use `clear(color)` to start a frame, `draw(triangle)` to queue each triangle,
 and `display()` to present the frame. Vertex positions use the same units as
 `getSize()`, with the origin at the top left. RGBA values range from 0 to 1.
 
+During a live resize, the OS can pause the main loop. `fungl` redraws the last
+submitted frame at its original window coordinates. For responsive layouts,
+handle `EventWindow::Type::RedrawRequested` by calling the same drawing function
+as the main loop, including `display()`. This event runs synchronously during
+the resize. Keep the handler focused on drawing and leave polling to the main loop.
+
 ## Building
 
 Use CMake 4.5, Ninja and a C++23 compiler with `import std` support. The presets use
@@ -31,6 +37,11 @@ cmake --build --preset windows-debug
 SDL selects the GPU driver automatically. To try a specific driver on Windows,
 set `$env:SDL_GPU_DRIVER` to `"vulkan"` or `"direct3d12"` before launching.
 
+The [SDL3 overlay](cmake/ports/sdl3) starts from the pinned vcpkg port and
+applies Aspire's Windows live-resize and Direct3D 12 swapchain patches.
+If waiting for the desktop compositor causes stalls, try
+`$env:SDL_WINDOWS_LIVE_RESIZE_DWMFLUSH = "0"` before launching.
+
 ### Linux
 
 The dev container includes the native X11 and Wayland development packages.
@@ -45,11 +56,12 @@ cmake --build --preset x64-linux-gcc-debug
 If a build directory predates vcpkg integration, configure once with
 `cmake --fresh --preset <preset>` to load the toolchain.
 When updating vcpkg, keep the submodule commit and `builtin-baseline` in sync.
+Refresh the SDL3 overlay from that same commit and recheck both resize patches.
 
 ## Window integration test
 
 The optional test opens real windows and requires a display and a supported GPU.
-It checks event routing, drawing after another window closes, and reopening.
+It checks event routing, live redraws, drawing after another window closes, and reopening.
 
 ```powershell
 cmake --preset windows-debug -DFUNGL_BUILD_GPU_TESTS=ON

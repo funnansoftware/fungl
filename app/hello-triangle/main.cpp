@@ -1,28 +1,10 @@
 import std;
 import fungl;
 
-auto main() -> int
-try
+namespace
 {
-    fungl::Window window;
-
-    window.handleEvent(
-        [&window](const fungl::EventWindow& e)
-        {
-            if (e.type == fungl::EventWindow::Type::Closed)
-            {
-                window.close();
-            }
-        });
-
-    while (window.isOpen())
+    auto draw(fungl::Window& window) -> void
     {
-        window.processEvents();
-        if (!window.isOpen())
-        {
-            break;
-        }
-
         const auto [width, height] = window.getSize();
         const float x = static_cast<float>(width) * 0.5f;
         const float y = static_cast<float>(height) * 0.5f;
@@ -36,6 +18,36 @@ try
             fungl::Vertex{x + halfWidth, y + halfHeight, {0.08f, 0.95f, 0.83f}},
         });
         window.display();
+    }
+}
+
+auto main() -> int
+try
+{
+    fungl::Window window;
+
+    window.handleEvent(
+        [&window](const fungl::EventWindow& e)
+        {
+            if (e.type == fungl::EventWindow::Type::Closed)
+            {
+                window.close();
+            }
+            else if (e.type == fungl::EventWindow::Type::RedrawRequested)
+            {
+                draw(window);
+            }
+        });
+
+    while (window.isOpen())
+    {
+        window.processEvents();
+        if (!window.isOpen())
+        {
+            break;
+        }
+
+        draw(window);
     }
 
     return 0;

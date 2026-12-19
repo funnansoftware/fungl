@@ -12,7 +12,8 @@ export namespace fungl
             Closed,
             Resized,
             Focused,
-            LostFocus
+            LostFocus,
+            RedrawRequested
         };
 
         Type type{Type::Unknown};

@@ -106,19 +106,73 @@ namespace fungl
         std::unique_ptr<SDL_Window, detail::ReleaseWindow> window{detail::createWindow(context->device.get())};
         detail::Pipeline pipeline{detail::createPipeline(context->device.get(), window.get())};
         SDL_WindowID id{SDL_GetWindowID(window.get())};
+        Window& owner;
+        Color frameColor;
+        std::vector<Triangle> frame;
+        std::exception_ptr redrawError;
+        bool redrawing{};
+        bool closeRequested{};
 
-        explicit Surface(Window& owner)
+        explicit Surface(Window& windowOwner) : owner{windowOwner}
         {
             if (!id)
             {
                 throw detail::sdlError("SDL_GetWindowID");
             }
             context->windows.emplace(id, &owner);
+            if (!SDL_AddEventWatch(watch, this))
+            {
+                context->windows.erase(id);
+                throw detail::sdlError("SDL_AddEventWatch");
+            }
         }
 
         ~Surface()
         {
+            SDL_RemoveEventWatch(watch, this);
             context->windows.erase(id);
+        }
+
+        auto present() const -> void
+        {
+            detail::present(context->device.get(), window.get(), pipeline.get(), owner.getSize(), frameColor, frame);
+        }
+
+        // A modal resize can block SDL_PollEvent until the user lets go of the border.
+        // SDL marks the expose events that can be drawn synchronously with data1 == 1.
+        static auto SDLCALL watch(void* userdata, SDL_Event* event) noexcept -> bool
+        {
+            if (event->type != SDL_EVENT_WINDOW_EXPOSED || event->window.data1 != 1 || !SDL_IsMainThread())
+            {
+                return true;
+            }
+
+            auto& surface = *static_cast<Surface*>(userdata);
+            if (event->window.windowID != surface.id || surface.redrawing || surface.closeRequested || surface.redrawError)
+            {
+                return true;
+            }
+
+            surface.redrawing = true;
+            try
+            {
+                if (surface.owner.handlerEventWindow_)
+                {
+                    surface.owner.handlerEventWindow_(EventWindow{EventWindow::Type::RedrawRequested});
+                }
+                // Present once, reusing the last submitted frame if the handler didn't draw.
+                if (!surface.closeRequested)
+                {
+                    surface.present();
+                }
+            }
+            catch (...)
+            {
+                // Never unwind through SDL's C callback.
+                surface.redrawError = std::current_exception();
+            }
+            surface.redrawing = false;
+            return true;
         }
     };
 
@@ -130,11 +184,16 @@ namespace fungl
 
     auto Window::isOpen() const -> bool
     {
-        return surface_ != nullptr;
+        return surface_ && !surface_->closeRequested;
     }
 
     auto Window::close() -> void
     {
+        if (surface_ && surface_->redrawing)
+        {
+            surface_->closeRequested = true;
+            return;
+        }
         surface_.reset();
         events_.clear();
         triangles_.clear();
@@ -160,7 +219,7 @@ namespace fungl
 
     auto Window::processEvents() -> void
     {
-        if (!isOpen())
+        if (!surface_ || surface_->redrawing)
         {
             return;
         }
@@ -191,6 +250,16 @@ namespace fungl
                     it->second->sendEvent(EventWindow{type});
                 }
             }
+        }
+
+        if (!isOpen())
+        {
+            close();
+            return;
+        }
+        if (surface_->redrawError)
+        {
+            std::rethrow_exception(std::exchange(surface_->redrawError, {}));
         }
 
         // Callbacks may close the window or enqueue events for the next poll.
@@ -228,10 +297,16 @@ namespace fungl
 
     auto Window::display() -> void
     {
-        if (surface_)
+        if (isOpen())
         {
-            detail::present(surface_->context->device.get(), surface_->window.get(), surface_->pipeline.get(), getSize(), clearColor_, triangles_);
+            // Keep submitted commands separate from the next frame under construction.
+            surface_->frameColor = clearColor_;
+            std::swap(surface_->frame, triangles_);
             triangles_.clear();
+            if (!surface_->redrawing)
+            {
+                surface_->present();
+            }
         }
     }
 }
