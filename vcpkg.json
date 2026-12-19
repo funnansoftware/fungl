@@ -21,6 +21,10 @@
                     "platform": "linux"
                 },
                 {
+                    "name": "webgpu",
+                    "platform": "emscripten"
+                },
+                {
                     "name": "x11",
                     "platform": "linux"
                 }

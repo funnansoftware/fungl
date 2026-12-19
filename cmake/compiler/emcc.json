@@ -6,7 +6,8 @@
             "hidden": true,
             "cacheVariables": {
                 "CMAKE_EXPORT_COMPILE_COMMANDS": true,
-                "CMAKE_CXX_COMPILER": "emcc++",
+                "CMAKE_CXX_COMPILER": "em++",
+                "CMAKE_CXX_MODULE_STD": true,
                 "CMAKE_C_COMPILER": "emcc",
                 "CMAKE_CXX_FLAGS": "-Wall -Wextra -Werror -pedantic",
                 "CMAKE_C_FLAGS": "-Wall -Wextra -Werror -pedantic",

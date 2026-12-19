@@ -53,15 +53,15 @@ endif()
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO libsdl-org/SDL
-    REF "release-${VERSION}"
-    SHA512 91d24360f561e18ad194620300a32cf741ce026a34849cbd284b4e23cfa72ea50ed7a3fcc783e190751a16897623ae75bd52f492fcffc4865cf1c323a40432b5
+    # Pin main for the experimental SDL_GPU WebGPU driver.
+    REF 767b8ce006b3b5a9cd981109ae6c9aa2cbb2e667
+    SHA512 a19db2dff3051e93d45aca986487a30f6f5567ee66f87876fd6c28d351bcc75458c7c290d816da29f24da9f4f476a1e0a665643ad04d2f78d9fceffc5f9a1ecd
     HEAD_REF main
     PATCHES
         fix-freebsd.patch
         libusb-pkgconfig.patch
         require-dependencies.patch
         runtime-loaded-dependencies.patch
-        liburing-static.patch
         ${resize_patches}
 )
 
@@ -85,6 +85,7 @@ vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS
         vulkan           SDL_VULKAN
         wayland          SDL_WAYLAND
         wayland-libdecor SDL_WAYLAND_LIBDECOR
+        webgpu           SDL_WEBGPU
         x11              SDL_FRIBIDI
         x11              SDL_X11
         x11              SDL_X11_XCURSOR
@@ -103,8 +104,9 @@ if (VCPKG_TARGET_IS_EMSCRIPTEN)
     vcpkg_check_features(OUT_FEATURE_OPTIONS EMSCRIPTEN_FEATURE_OPTIONS
         FEATURES
             emscripten-pthreads     SDL_PTHREADS
+            webgpu                  SDL_WEBGPU_EMSCRIPTEN
     )
-    vcpkg_list(APPEND FEATURE_OPTIONS "${EMSCRIPTEN_FEATURE_OPTIONS}")
+    list(APPEND FEATURE_OPTIONS ${EMSCRIPTEN_FEATURE_OPTIONS})
 endif()
 
 if ("macos-keyboard-grab" IN_LIST FEATURES)
@@ -140,6 +142,7 @@ vcpkg_cmake_configure(
         -DSDL_REVISION=vcpkg # Skip invoking git to determine the revision.
     MAYBE_UNUSED_VARIABLES
         SDL_FORCE_STATIC_VCRT
+        SDL_UNIX_CONSOLE_BUILD
 )
 
 vcpkg_cmake_install()

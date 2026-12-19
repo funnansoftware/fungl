@@ -1,7 +1,6 @@
 {
   "name": "sdl3",
-  "version": "3.4.22",
-  "port-version": 1,
+  "version": "3.5.3",
   "description": "Simple DirectMedia Layer is a cross-platform development library designed to provide low level access to audio, keyboard, mouse, joystick, and graphics hardware via OpenGL and Direct3D.",
   "homepage": "https://www.libsdl.org",
   "license": "Zlib AND MIT AND Apache-2.0 AND BSD-3-Clause",
@@ -167,6 +166,10 @@
           ]
         }
       ]
+    },
+    "webgpu": {
+      "description": "Enable the experimental SDL_GPU WebGPU driver with Emdawnwebgpu",
+      "supports": "emscripten"
     },
     "x11": {
       "description": "Build with X11 support",
