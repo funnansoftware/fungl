@@ -1,0 +1,25 @@
+{
+    "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+    "name": "fungl",
+    "builtin-baseline": "577fda3d913263b81bcc78412d82d025ad31b516",
+    "dependencies": [
+        {
+            "name": "sdl3",
+            "default-features": false,
+            "features": [
+                {
+                    "name": "vulkan",
+                    "platform": "windows | linux | android"
+                },
+                {
+                    "name": "wayland",
+                    "platform": "linux"
+                },
+                {
+                    "name": "x11",
+                    "platform": "linux"
+                }
+            ]
+        }
+    ]
+}

@@ -67,7 +67,7 @@ ENV PATH="/usr/lib/llvm-22/bin:${PATH}"
 ENV CMAKE_CXX_STDLIB_MODULES_JSON="/usr/lib/llvm-22/lib/libc++.modules.json"
 
 # SDL3 is built by vcpkg; install its Linux system dependencies.
-# Cover the default X11, Wayland and IBus features, plus OpenGL/EGL rendering.
+# Cover the X11 and Wayland features, plus OpenGL/EGL rendering.
 # The sdl3 port's x11 feature turns on Xcursor, XInput2, XFixes, XRandR and
 # XTest, and fails to configure when one is missing. On Linux vcpkg's X11,
 # xkbcommon and Wayland ports are empty and defer to these system packages

@@ -6,6 +6,7 @@
         "../config/debug.json",
         "../config/ninja.json",
         "../config/release.json",
+        "../config/vcpkg.json",
         "../host/x64-windows.json",
         "../target/x64-windows.json"
     ],
@@ -16,7 +17,10 @@
                 "compiler-msvc",
                 "config-binaryDir",
                 "config-debug",
-                "config-ninja"
+                "config-ninja",
+                "config-vcpkg",
+                "host-x64-windows",
+                "target-x64-windows"
             ]
         },
         {
@@ -25,7 +29,10 @@
                 "compiler-msvc",
                 "config-binaryDir",
                 "config-ninja",
-                "config-release"
+                "config-release",
+                "config-vcpkg",
+                "host-x64-windows",
+                "target-x64-windows"
             ]
         }
     ],

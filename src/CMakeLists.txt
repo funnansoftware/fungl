@@ -1,5 +1,6 @@
 project(fungl)
 
+
 add_library(${PROJECT_NAME})
 
 if(WIN32)
@@ -7,6 +8,9 @@ if(WIN32)
         impl/WindowWin32.ixx
     )
 elseif(UNIX)
+    find_package(X11 REQUIRED)
+    target_link_libraries(${PROJECT_NAME} PUBLIC X11::X11)
+
     set(FUNGL_WINDOW_IMPL
         impl/WindowX11.ixx
     )
@@ -24,11 +28,8 @@ target_sources(${PROJECT_NAME} PUBLIC
         Window.ixx
 )
 
-if(WIN32)
-elseif(UNIX)
-    find_package(X11 REQUIRED)
-    
-    target_link_libraries(${PROJECT_NAME} PUBLIC
-        X11::X11
-    )
-endif()
+find_package(SDL3 3.4 CONFIG REQUIRED)
+
+target_link_libraries(${PROJECT_NAME} PRIVATE
+    SDL3::SDL3
+)
