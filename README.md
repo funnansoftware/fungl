@@ -3,9 +3,51 @@
 fungl is a C++23 window and drawing library. Use `import fungl` to access its
 public API. The [triangle test](test/Triangle.test.cpp) shows how to draw a frame.
 
-Create and use windows on the main thread. Call `processEvents()` on each
-open window. A close request closes the window by default. If you register
-a handler with `handleEvent`, call `close()` there to accept the request.
+Create and use windows on the main thread. `fungl::Window::create()` returns
+`std::expected<fungl::Window, fungl::Error>`. A successful result contains
+an open window ready for drawing.
+
+```cpp
+import std;
+import fungl;
+
+auto run() -> std::expected<void, fungl::Error>
+{
+    auto window = fungl::Window::create();
+    if (!window)
+    {
+        return std::unexpected{std::move(window.error())};
+    }
+
+    while (window->isOpen())
+    {
+        if (auto processed = window->processEvents(); !processed)
+        {
+            return processed;
+        }
+        if (!window->isOpen())
+        {
+            break;
+        }
+        window->clear({0.035f, 0.05f, 0.105f});
+        if (auto presented = window->display(); !presented)
+        {
+            return presented;
+        }
+    }
+    return {};
+}
+```
+
+Call `processEvents()` on each open window. A close request closes the window
+by default. If you register a handler with `handleEvent`, call `close()` there
+to accept the request. Call `Window::create()` again to create a new window
+after closing one or to retry a failed creation.
+
+`Window` is move-only. Moving a window transfers its handler, queued events
+and drawing state. The source behaves like a closed window. Move assignment
+releases the destination's previous window. If a handler captures a window by
+reference, register it after moving the window into its final location.
 
 Use `clear(color)` to start a frame, `draw(triangle)` to queue each triangle,
 and `display()` to present the frame. Vertex positions use the same units as
@@ -16,6 +58,21 @@ submitted frame at its original window coordinates. For responsive layouts,
 handle `EventWindow::Type::RedrawRequested` by calling the same drawing function
 as the main loop, including `display()`. This event runs synchronously during
 the resize. Keep the handler focused on drawing and leave polling to the main loop.
+
+## Error handling
+
+`display()` and `processEvents()` return `std::expected<void, fungl::Error>`.
+`getSize()` returns `std::expected<fungl::Size, fungl::Error>`. On failure,
+check `result.error().code` for a [fungl error code](src/Error.ixx) and
+`result.error().message` for diagnostic text. On a closed window, `getSize()`
+returns a zero size and polling and presenting do nothing.
+
+Event handlers can return `void` or `std::expected<void, fungl::Error>`.
+Return a drawing failure from the handler to propagate it through
+`processEvents()`. A synchronous redraw failure is reported once on the
+next poll, even if the handler also requested closure. Exceptions thrown by
+application handlers become `EventHandlerFailed` errors. Compiler exceptions
+remain enabled, and operations such as memory allocation can still throw.
 
 ## Building
 

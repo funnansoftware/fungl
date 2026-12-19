@@ -1,9 +1,34 @@
 ---
 name: fungl-style-guide
-description: Apply fungl's conventions for STL free functions, C++ test filenames, and CMake function definitions when writing or reviewing C++ or CMake code.
+description: Apply fungl's conventions for error handling, STL free functions, C++ test filenames, and CMake function definitions when writing or reviewing C++ or CMake code.
 ---
 
 # fungl style guide
+
+## Error handling
+
+Use C++23 `std::expected<T, fungl::Error>` for operations that can fail and
+`std::expected<void, fungl::Error>` for fallible commands. Spell the type out
+directly without a `Result` alias. Mark these functions `[[nodiscard]]`.
+This project convention takes precedence over the upstream recommendation to
+throw for operational failures (E.2).
+
+- Return `std::unexpected` with a meaningful `ErrorCode` and an owned message.
+  Capture backend diagnostics before cleanup and keep backend types private.
+- Check the result before dereferencing it or accessing `.error()`. Propagate
+  the original error when forwarding a failure. Avoid throwing `.value()` calls.
+- For fallible resource construction, prefer a `[[nodiscard]]` static
+  `create()` factory returning `std::expected<T, fungl::Error>` by value.
+  Keep construction private so callers receive a fully initialized RAII
+  object in one step. Clean up partial acquisitions on failure and allow
+  callers to retry by calling `create()` again.
+- Make exclusive resource owners such as `Window` move-only. Preserve callback
+  and event routing across moves, release any resource replaced by move
+  assignment, and leave the source safe to destroy or assign to.
+- Keep compiler exception support enabled. Contain exceptions at external
+  callback boundaries and report failures through the owning operation.
+  A result type alone does not justify marking a function `noexcept`.
+- Test returned error codes, cleanup and recovery, including deferred errors.
 
 ## STL free functions
 
@@ -39,4 +64,5 @@ Include the file before calling the function from `CMakeLists.txt`.
 
 ## Review checklist
 
+- [ ] Use a single-step factory for fallible construction and test ownership transfers.
 - [ ] Prefer equivalent standard free functions for STL operations.

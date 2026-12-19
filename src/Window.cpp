@@ -20,17 +20,16 @@ namespace fungl
 
         struct Video
         {
-            Video()
-            {
-                if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
-                {
-                    throw SdlError{"SDL_InitSubSystem"};
-                }
-            }
+            const bool initialized{SDL_InitSubSystem(SDL_INIT_VIDEO)};
+
+            Video() = default;
 
             ~Video()
             {
-                SDL_QuitSubSystem(SDL_INIT_VIDEO);
+                if (initialized)
+                {
+                    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+                }
             }
 
             Video(const Video&) = delete;
@@ -38,35 +37,6 @@ namespace fungl
             auto operator=(const Video&) -> Video& = delete;
             auto operator=(Video&&) -> Video& = delete;
         };
-
-        struct Context
-        {
-            Video video;
-            std::unique_ptr<SDL_GPUDevice, decltype(&SDL_DestroyGPUDevice)> device{SDL_CreateGPUDevice(shaderFormats, false, nullptr),
-                                                                                   SDL_DestroyGPUDevice};
-            std::unordered_map<SDL_WindowID, Window*> windows;
-
-            Context()
-            {
-                if (!device)
-                {
-                    throw SdlError{"SDL_CreateGPUDevice"};
-                }
-            }
-        };
-
-        // All windows on the main thread share one device and SDL event queue.
-        auto acquireContext() -> std::shared_ptr<Context>
-        {
-            static std::weak_ptr<Context> current;
-            auto context = current.lock();
-            if (!context)
-            {
-                context = std::make_shared<Context>();
-                current = context;
-            }
-            return context;
-        }
 
         struct ReleaseWindow
         {
@@ -79,7 +49,9 @@ namespace fungl
             }
         };
 
-        auto createWindow(SDL_GPUDevice* device) -> std::unique_ptr<SDL_Window, ReleaseWindow>
+        using ClaimedWindow = std::unique_ptr<SDL_Window, ReleaseWindow>;
+
+        [[nodiscard]] auto createWindow(SDL_GPUDevice* device) -> std::expected<ClaimedWindow, Error>
         {
             constexpr Size initialSize{1280, 720};
             constexpr auto flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
@@ -87,13 +59,13 @@ namespace fungl
                                                                              SDL_DestroyWindow};
             if (!window)
             {
-                throw SdlError{"SDL_CreateWindow"};
+                return sdlError(ErrorCode::WindowCreationFailed, "SDL_CreateWindow");
             }
             if (!SDL_ClaimWindowForGPUDevice(device, window.get()))
             {
-                throw SdlError{"SDL_ClaimWindowForGPUDevice"};
+                return sdlError(ErrorCode::WindowCreationFailed, "SDL_ClaimWindowForGPUDevice");
             }
-            return {window.release(), ReleaseWindow{device}};
+            return ClaimedWindow{window.release(), ReleaseWindow{device}};
         }
 
         constexpr auto windowEvent(Uint32 type) noexcept -> EventWindow::Type
@@ -115,37 +87,66 @@ namespace fungl
         }
     }
 
-    struct Window::Surface
+    struct Window::Context
     {
-        std::shared_ptr<detail::Context> context{detail::acquireContext()};
-        std::unique_ptr<SDL_Window, detail::ReleaseWindow> window{detail::createWindow(context->device.get())};
-        detail::Pipeline pipeline{detail::createPipeline(context->device.get(), window.get())};
+        detail::Video video;
+        std::unique_ptr<SDL_GPUDevice, decltype(&SDL_DestroyGPUDevice)> device{nullptr, SDL_DestroyGPUDevice};
+        std::unordered_map<SDL_WindowID, Surface*> windows;
+
+        auto pollEvents() -> void;
+
+        // All windows on the main thread share one device and SDL event queue.
+        [[nodiscard]] static auto acquire() -> std::expected<std::shared_ptr<Context>, Error>
+        {
+            static std::weak_ptr<Context> current;
+            if (auto context = current.lock())
+            {
+                return context;
+            }
+            auto context = std::make_shared<Context>();
+            if (!context->video.initialized)
+            {
+                return detail::sdlError(ErrorCode::InitializationFailed, "SDL_InitSubSystem");
+            }
+            context->device.reset(SDL_CreateGPUDevice(detail::shaderFormats, false, nullptr));
+            if (!context->device)
+            {
+                return detail::sdlError(ErrorCode::DeviceCreationFailed, "SDL_CreateGPUDevice");
+            }
+            current = context;
+            return context;
+        }
+    };
+
+    struct Window::Surface : std::enable_shared_from_this<Surface>
+    {
+        std::shared_ptr<Context> context;
+        detail::ClaimedWindow window;
+        detail::Pipeline pipeline;
         const SDL_WindowID id{SDL_GetWindowID(window.get())};
-        Window& owner;
+        EventHandler handler;
+        std::vector<Event> events;
+        Color clearColor{};
+        std::vector<Triangle> triangles;
         Color frameColor{};
         std::vector<Triangle> frame;
-        std::exception_ptr redrawError;
+        std::expected<void, Error> redrawResult;
+        bool watching{};
         bool redrawing{};
         bool closeRequested{};
 
-        explicit Surface(Window& windowOwner) : owner{windowOwner}
+        Surface(std::shared_ptr<Context> sharedContext, detail::ClaimedWindow claimedWindow, detail::Pipeline graphicsPipeline)
+            : context{std::move(sharedContext)}, window{std::move(claimedWindow)}, pipeline{std::move(graphicsPipeline)}
         {
-            if (!id)
-            {
-                throw detail::SdlError{"SDL_GetWindowID"};
-            }
-            context->windows.emplace(id, &owner);
-            if (!SDL_AddEventWatch(watch, this))
-            {
-                context->windows.erase(id);
-                throw detail::SdlError{"SDL_AddEventWatch"};
-            }
         }
 
         ~Surface()
         {
-            SDL_RemoveEventWatch(watch, this);
-            context->windows.erase(id);
+            if (watching)
+            {
+                SDL_RemoveEventWatch(watch, this);
+                context->windows.erase(id);
+            }
         }
 
         Surface(const Surface&) = delete;
@@ -153,9 +154,26 @@ namespace fungl
         auto operator=(const Surface&) -> Surface& = delete;
         auto operator=(Surface&&) -> Surface& = delete;
 
-        auto present() const -> void
+        [[nodiscard]] auto dispatchEvent(EventWindow event) -> std::expected<void, Error>;
+
+        [[nodiscard]] auto getSize() const -> std::expected<Size, Error>
         {
-            detail::present(context->device.get(), window.get(), pipeline.get(), owner.getSize(), frameColor, frame);
+            Size size{};
+            if (!SDL_GetWindowSize(window.get(), &size.width, &size.height))
+            {
+                return detail::sdlError(ErrorCode::WindowOperationFailed, "SDL_GetWindowSize");
+            }
+            return size;
+        }
+
+        [[nodiscard]] auto present() const -> std::expected<void, Error>
+        {
+            auto size = getSize();
+            if (!size)
+            {
+                return std::unexpected{std::move(size.error())};
+            }
+            return detail::present(context->device.get(), window.get(), pipeline.get(), *size, frameColor, frame);
         }
 
         // A modal resize can block SDL_PollEvent until the user lets go of the border.
@@ -167,40 +185,73 @@ namespace fungl
                 return true;
             }
 
-            auto& surface = *static_cast<Surface*>(userdata);
-            if (event->window.windowID != surface.id || surface.redrawing || surface.closeRequested || surface.redrawError)
+            auto* const target = static_cast<Surface*>(userdata);
+            if (event->window.windowID != target->id || target->redrawing || target->closeRequested || !target->redrawResult)
             {
                 return true;
             }
 
-            surface.redrawing = true;
+            const auto surface = target->weak_from_this().lock();
+            if (!surface)
+            {
+                return true;
+            }
+            surface->redrawing = true;
             try
             {
-                if (surface.owner.handlerEventWindow_)
-                {
-                    surface.owner.handlerEventWindow_(EventWindow{EventWindow::Type::RedrawRequested});
-                }
+                surface->redrawResult = surface->dispatchEvent(EventWindow{EventWindow::Type::RedrawRequested});
                 // Present once, reusing the last submitted frame if the handler didn't draw.
-                if (!surface.closeRequested)
+                if (surface->redrawResult && !surface->closeRequested)
                 {
-                    surface.present();
+                    surface->redrawResult = surface->present();
                 }
             }
             catch (...)
             {
-                // Never unwind through SDL's C callback.
-                surface.redrawError = std::current_exception();
+                // Even a failure allocating a diagnostic must not unwind through SDL.
+                surface->redrawResult = std::unexpected{Error{ErrorCode::PresentationFailed, {}}};
             }
-            surface.redrawing = false;
+            surface->redrawing = false;
             return true;
         }
     };
 
-    Window::Window() : surface_{std::make_unique<Surface>(*this)}
+    Window::Window(std::shared_ptr<Surface> surface) noexcept : surface_{std::move(surface)}
     {
     }
 
-    Window::~Window() = default;
+    auto Window::create() -> std::expected<Window, Error>
+    {
+        auto context = Context::acquire();
+        if (!context)
+        {
+            return std::unexpected{std::move(context.error())};
+        }
+        auto* const device = (*context)->device.get();
+        auto window = detail::createWindow(device);
+        if (!window)
+        {
+            return std::unexpected{std::move(window.error())};
+        }
+        auto pipeline = detail::createPipeline(device, window->get());
+        if (!pipeline)
+        {
+            return std::unexpected{std::move(pipeline.error())};
+        }
+
+        auto surface = std::make_shared<Surface>(std::move(*context), std::move(*window), std::move(*pipeline));
+        if (!surface->id)
+        {
+            return detail::sdlError(ErrorCode::WindowCreationFailed, "SDL_GetWindowID");
+        }
+        if (!SDL_AddEventWatch(Surface::watch, surface.get()))
+        {
+            return detail::sdlError(ErrorCode::WindowCreationFailed, "SDL_AddEventWatch");
+        }
+        surface->watching = true;
+        surface->context->windows.emplace(surface->id, surface.get());
+        return Window{std::move(surface)};
+    }
 
     auto Window::isOpen() const noexcept -> bool
     {
@@ -209,39 +260,44 @@ namespace fungl
 
     auto Window::close() noexcept -> void
     {
-        if (surface_ && surface_->redrawing)
+        if (!surface_)
         {
-            surface_->closeRequested = true;
             return;
         }
-        surface_.reset();
-        events_.clear();
-        triangles_.clear();
+        surface_->closeRequested = true;
+        if (!surface_->redrawing)
+        {
+            surface_.reset();
+        }
     }
 
-    auto Window::getSize() const -> Size
+    auto Window::getSize() const -> std::expected<Size, Error>
     {
-        Size size{};
-        if (surface_ && !SDL_GetWindowSize(surface_->window.get(), &size.width, &size.height))
+        if (!isOpen())
         {
-            throw detail::SdlError{"SDL_GetWindowSize"};
+            return Size{};
         }
-        return size;
+        return surface_->getSize();
+    }
+
+    auto Window::setEventHandler(EventHandler handler) noexcept -> void
+    {
+        if (isOpen())
+        {
+            surface_->handler = std::move(handler);
+        }
     }
 
     auto Window::sendEvent(const Event& e) -> void
     {
         if (isOpen())
         {
-            events_.push_back(e);
+            surface_->events.push_back(e);
         }
     }
 
-    auto Window::pollEvents() -> void
+    auto Window::Context::pollEvents() -> void
     {
-        // Keep the registry alive if a synchronous redraw closes another window.
-        const auto context = surface_->context;
-        const auto& windows = context->windows;
         SDL_Event event{};
         while (SDL_PollEvent(&event))
         {
@@ -251,9 +307,9 @@ namespace fungl
                 constexpr auto isClose = [](const Event& e) { return std::get<EventWindow>(e).type == EventWindow::Type::Closed; };
                 for (auto* window : windows | std::views::values)
                 {
-                    if (!std::ranges::any_of(window->events_, isClose))
+                    if (!std::ranges::any_of(window->events, isClose))
                     {
-                        window->sendEvent(EventWindow{EventWindow::Type::Closed});
+                        window->events.push_back(EventWindow{EventWindow::Type::Closed});
                     }
                 }
                 continue;
@@ -264,84 +320,126 @@ namespace fungl
             {
                 if (const auto it = windows.find(event.window.windowID); it != std::end(windows))
                 {
-                    it->second->sendEvent(EventWindow{type});
+                    it->second->events.push_back(EventWindow{type});
                 }
             }
         }
     }
 
-    auto Window::processEvents() -> void
+    auto Window::Surface::dispatchEvent(EventWindow event) -> std::expected<void, Error>
+    {
+        if (!handler)
+        {
+            if (event.type == EventWindow::Type::Closed)
+            {
+                closeRequested = true;
+            }
+            return {};
+        }
+
+        try
+        {
+            return handler(event);
+        }
+        catch (const std::exception& error)
+        {
+            return std::unexpected{Error{ErrorCode::EventHandlerFailed, error.what()}};
+        }
+        catch (...)
+        {
+            return std::unexpected{Error{ErrorCode::EventHandlerFailed, "Event handler threw an unknown exception"}};
+        }
+    }
+
+    auto Window::processEvents() -> std::expected<void, Error>
     {
         if (!surface_ || surface_->redrawing)
         {
-            return;
+            return {};
         }
 
-        pollEvents();
-        if (!surface_)
+        const auto surface = surface_;
+        surface->context->pollEvents();
+        if (surface != surface_)
         {
-            return;
+            // A synchronous redraw moved the window. Leave its result for the new owner.
+            return {};
         }
 
-        // Closing the surface must not discard an exception from the same redraw.
-        const auto redrawError = std::exchange(surface_->redrawError, {});
-        if (surface_->closeRequested)
+        // A handler can close the surface and report an error in the same redraw.
+        auto redrawResult = std::exchange(surface->redrawResult, {});
+        if (surface->closeRequested)
         {
             close();
+            return redrawResult;
         }
-        if (redrawError)
+        if (!redrawResult)
         {
-            std::rethrow_exception(redrawError);
+            return redrawResult;
         }
 
         // Callbacks may close the window or enqueue events for the next poll.
-        for (const auto& pending : std::exchange(events_, {}))
+        const auto pending = std::exchange(surface->events, {});
+        for (auto it = std::begin(pending); it != std::end(pending); ++it)
         {
-            const auto& e = std::get<EventWindow>(pending);
-            if (handlerEventWindow_)
+            auto result = surface->dispatchEvent(std::get<EventWindow>(*it));
+            if (surface->closeRequested)
             {
-                handlerEventWindow_(e);
+                if (surface == surface_)
+                {
+                    close();
+                }
+                return result;
             }
-            else if (e.type == EventWindow::Type::Closed)
+            if (!result || surface != surface_)
             {
-                close();
-            }
-            if (!isOpen())
-            {
-                break;
+                // Resume with the undelivered events first, even after a move.
+                surface->events.insert(std::begin(surface->events), std::next(it), std::end(pending));
+                return result;
             }
         }
+        return {};
     }
 
     auto Window::clear(Color color) noexcept -> void
     {
-        clearColor_ = color;
-        triangles_.clear();
+        if (isOpen())
+        {
+            surface_->clearColor = color;
+            surface_->triangles.clear();
+        }
     }
 
     auto Window::draw(const Triangle& triangle) -> void
     {
         if (isOpen())
         {
-            triangles_.push_back(triangle);
+            surface_->triangles.push_back(triangle);
         }
     }
 
-    auto Window::display() -> void
+    auto Window::display() -> std::expected<void, Error>
     {
-        if (isOpen())
+        if (!isOpen())
         {
-            // Keep submitted commands separate from the next frame under construction.
-            surface_->frameColor = clearColor_;
-            std::swap(surface_->frame, triangles_);
-            triangles_.clear();
-            if (!surface_->redrawing)
-            {
-                surface_->present();
-#ifdef __EMSCRIPTEN__
-                detail::funglWaitForFrame();
-#endif
-            }
+            return {};
         }
+        // During a synchronous redraw the event watch presents the frame once.
+        surface_->frameColor = surface_->clearColor;
+        std::swap(surface_->frame, surface_->triangles);
+        surface_->triangles.clear();
+        if (surface_->redrawing)
+        {
+            return {};
+        }
+        auto result = surface_->present();
+        if (!result)
+        {
+            return result;
+        }
+#ifdef __EMSCRIPTEN__
+        detail::funglWaitForFrame();
+#endif
+        return {};
     }
 }

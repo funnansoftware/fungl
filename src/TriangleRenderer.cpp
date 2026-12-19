@@ -11,18 +11,17 @@ module;
 #endif
 
 module fungl:renderer;
+import :error;
 import :graphics;
 import std;
 
 namespace fungl::detail
 {
-    class SdlError final : public std::runtime_error
+    [[nodiscard]] auto sdlError(ErrorCode code, std::string_view operation) -> std::unexpected<Error>
     {
-    public:
-        explicit SdlError(std::string_view operation) : std::runtime_error{std::format("{} failed: {}", operation, SDL_GetError())}
-        {
-        }
-    };
+        // Copy SDL's diagnostic before cleanup can overwrite it.
+        return std::unexpected{Error{code, std::format("{} failed: {}", operation, SDL_GetError())}};
+    }
 
     template <typename T, auto Release>
         requires std::invocable<decltype(Release), SDL_GPUDevice*, T*>
@@ -47,7 +46,7 @@ namespace fungl::detail
     constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL;
 #endif
 
-    auto createShader(SDL_GPUDevice* device, SDL_GPUShaderStage stage) -> Shader
+    [[nodiscard]] auto createShader(SDL_GPUDevice* device, SDL_GPUShaderStage stage) -> std::expected<Shader, Error>
     {
         const bool vertex = stage == SDL_GPU_SHADERSTAGE_VERTEX;
         SDL_GPUShaderCreateInfo info{};
@@ -72,15 +71,23 @@ namespace fungl::detail
         Shader shader{SDL_CreateGPUShader(device, &info), {device}};
         if (!shader)
         {
-            throw SdlError{"SDL_CreateGPUShader"};
+            return sdlError(ErrorCode::ShaderCreationFailed, "SDL_CreateGPUShader");
         }
         return shader;
     }
 
-    auto createPipeline(SDL_GPUDevice* device, SDL_Window* window) -> Pipeline
+    [[nodiscard]] auto createPipeline(SDL_GPUDevice* device, SDL_Window* window) -> std::expected<Pipeline, Error>
     {
-        const auto vertex = createShader(device, SDL_GPU_SHADERSTAGE_VERTEX);
-        const auto fragment = createShader(device, SDL_GPU_SHADERSTAGE_FRAGMENT);
+        auto vertex = createShader(device, SDL_GPU_SHADERSTAGE_VERTEX);
+        if (!vertex)
+        {
+            return std::unexpected{std::move(vertex.error())};
+        }
+        auto fragment = createShader(device, SDL_GPU_SHADERSTAGE_FRAGMENT);
+        if (!fragment)
+        {
+            return std::unexpected{std::move(fragment.error())};
+        }
 
         SDL_GPUColorTargetDescription target{};
         target.format = SDL_GetGPUSwapchainTextureFormat(device, window);
@@ -93,8 +100,8 @@ namespace fungl::detail
         target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
 
         SDL_GPUGraphicsPipelineCreateInfo info{};
-        info.vertex_shader = vertex.get();
-        info.fragment_shader = fragment.get();
+        info.vertex_shader = vertex->get();
+        info.fragment_shader = fragment->get();
         info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
         info.target_info.color_target_descriptions = &target;
         info.target_info.num_color_targets = 1;
@@ -102,7 +109,7 @@ namespace fungl::detail
         Pipeline pipeline{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
         if (!pipeline)
         {
-            throw SdlError{"SDL_CreateGPUGraphicsPipeline"};
+            return sdlError(ErrorCode::PipelineCreationFailed, "SDL_CreateGPUGraphicsPipeline");
         }
         return pipeline;
     }
@@ -131,19 +138,19 @@ namespace fungl::detail
         SDL_DrawGPUPrimitives(pass, vertexCount, 1, 0, 0);
     }
 
-    auto present(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUGraphicsPipeline* pipeline, Size size, Color clearColor,
-                 std::span<const Triangle> triangles) -> void
+    [[nodiscard]] auto present(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUGraphicsPipeline* pipeline, Size size, Color clearColor,
+                               std::span<const Triangle> triangles) -> std::expected<void, Error>
     {
         CommandBuffer commands{SDL_AcquireGPUCommandBuffer(device), SDL_CancelGPUCommandBuffer};
         if (!commands)
         {
-            throw SdlError{"SDL_AcquireGPUCommandBuffer"};
+            return sdlError(ErrorCode::PresentationFailed, "SDL_AcquireGPUCommandBuffer");
         }
 
         SDL_GPUColorTargetInfo target{};
         if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands.get(), window, &target.texture, nullptr, nullptr))
         {
-            throw SdlError{"SDL_WaitAndAcquireGPUSwapchainTexture"};
+            return sdlError(ErrorCode::PresentationFailed, "SDL_WaitAndAcquireGPUSwapchainTexture");
         }
 
         // After acquisition SDL requires submission even if recording fails.
@@ -158,7 +165,7 @@ namespace fungl::detail
             const RenderPass pass{SDL_BeginGPURenderPass(commands.get(), &target, 1, nullptr), SDL_EndGPURenderPass};
             if (!pass)
             {
-                throw SdlError{"SDL_BeginGPURenderPass"};
+                return sdlError(ErrorCode::PresentationFailed, "SDL_BeginGPURenderPass");
             }
             SDL_BindGPUGraphicsPipeline(pass.get(), pipeline);
             for (const auto& triangle : triangles)
@@ -169,7 +176,8 @@ namespace fungl::detail
 
         if (!SDL_SubmitGPUCommandBuffer(commands.release()))
         {
-            throw SdlError{"SDL_SubmitGPUCommandBuffer"};
+            return sdlError(ErrorCode::PresentationFailed, "SDL_SubmitGPUCommandBuffer");
         }
+        return {};
     }
 }

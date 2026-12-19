@@ -1,6 +1,7 @@
 export module fungl:window;
 
 import std;
+import :error;
 import :events;
 import :graphics;
 
@@ -9,58 +10,80 @@ export namespace fungl
     class Window
     {
     public:
-        Window();
-        ~Window();
+        [[nodiscard]] static auto create() -> std::expected<Window, Error>;
 
-        // The event registry and redraw callback rely on a stable window address.
+        ~Window() = default;
         Window(const Window&) = delete;
-        Window(Window&&) = delete;
+        Window(Window&&) noexcept = default;
         auto operator=(const Window&) -> Window& = delete;
-        auto operator=(Window&&) -> Window& = delete;
+        auto operator=(Window&&) noexcept -> Window& = default;
 
         [[nodiscard]] auto isOpen() const noexcept -> bool;
         auto close() noexcept -> void;
-        [[nodiscard]] auto getSize() const -> Size;
+        [[nodiscard]] auto getSize() const -> std::expected<Size, Error>;
 
-        auto processEvents() -> void;
+        [[nodiscard]] auto processEvents() -> std::expected<void, Error>;
         auto sendEvent(const Event& e) -> void;
 
+        auto handleEvent(std::nullptr_t) noexcept -> void
+        {
+            setEventHandler(nullptr);
+        }
+
         template <typename F>
-            requires std::invocable<std::decay_t<F>&, EventWindow> || std::same_as<std::decay_t<F>, std::nullptr_t>
+            requires std::invocable<std::decay_t<F>&, EventWindow>
+                     && (std::is_void_v<std::invoke_result_t<std::decay_t<F>&, EventWindow>>
+                         || std::is_invocable_r_v<std::expected<void, Error>, std::decay_t<F>&, EventWindow>)
         auto handleEvent(F&& f) -> void
         {
+            using Handler = std::decay_t<F>;
+            if constexpr (std::is_void_v<std::invoke_result_t<Handler&, EventWindow>>)
+            {
+                // Preserve nullable handlers before adapting void to a successful result.
+                if constexpr (std::is_pointer_v<std::remove_cvref_t<F>> || requires { f.operator bool(); })
+                {
+                    if (!f)
+                    {
+                        return handleEvent(nullptr);
+                    }
+                }
+                handleEvent(
+                    [handler = std::forward<F>(f)](EventWindow e) mutable -> std::expected<void, Error>
+                    {
+                        std::invoke(handler, std::move(e));
+                        return {};
+                    });
+            }
 #ifdef __EMSCRIPTEN__
             // The SDK's libc++ lacks move_only_function. Only wrap move-only captures.
-            using Handler = std::decay_t<F>;
-            if constexpr (!std::is_copy_constructible_v<Handler>)
+            else if constexpr (!std::is_copy_constructible_v<Handler>)
             {
-                handlerEventWindow_ = [handler = std::make_shared<Handler>(std::forward<F>(f))](EventWindow e)
-                { std::invoke(*handler, std::move(e)); };
+                setEventHandler([handler = std::make_shared<Handler>(std::forward<F>(f))](EventWindow e)
+                                { return std::invoke(*handler, std::move(e)); });
             }
-            else
 #endif
+            else
             {
-                handlerEventWindow_ = std::forward<F>(f);
+                setEventHandler(std::forward<F>(f));
             }
         }
 
         auto clear(Color color = {}) noexcept -> void;
         auto draw(const Triangle& triangle) -> void;
-        auto display() -> void;
+        [[nodiscard]] auto display() -> std::expected<void, Error>;
 
     private:
+        struct Context;
         struct Surface;
-        auto pollEvents() -> void;
-
 #ifdef __EMSCRIPTEN__
-        std::function<void(EventWindow)> handlerEventWindow_;
+        using EventHandler = std::function<std::expected<void, Error>(EventWindow)>;
 #else
-        std::move_only_function<void(EventWindow)> handlerEventWindow_;
+        using EventHandler = std::move_only_function<std::expected<void, Error>(EventWindow)>;
 #endif
-        std::vector<Event> events_;
-        Color clearColor_{};
-        std::vector<Triangle> triangles_;
-        // Unregister the event watch before destroying the handler and frame state.
-        std::unique_ptr<Surface> surface_;
+        explicit Window(std::shared_ptr<Surface> surface) noexcept;
+        auto setEventHandler(EventHandler handler) noexcept -> void;
+
+        // Event dispatch keeps the surface alive if a handler closes or replaces the window.
+        std::shared_ptr<Surface> surface_;
     };
 }
