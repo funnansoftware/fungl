@@ -1,5 +1,6 @@
 module;
 
+#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
 export module fungl:windowwin32;
@@ -92,7 +93,6 @@ export namespace fungl
 
         WNDCLASSEX wcx_{};
         HWND handle_{};
-        std::unique_ptr<WindowImpl> impl_;
 
         int x_{80};
         int y_{80};

@@ -2,10 +2,20 @@ project(fungl)
 
 add_library(${PROJECT_NAME})
 
+if(WIN32)
+    set(FUNGL_WINDOW_IMPL
+        impl/WindowWin32.ixx
+    )
+elseif(UNIX)
+    set(FUNGL_WINDOW_IMPL
+        impl/WindowX11.ixx
+    )
+endif()
+
 target_sources(${PROJECT_NAME} PUBLIC
     FILE_SET cxx_modules TYPE CXX_MODULES FILES
         impl/WindowImpl.ixx
-        impl/WindowWin32.ixx
+        ${FUNGL_WINDOW_IMPL}
 
         CreateWindow.ixx
         Events.ixx
@@ -14,5 +24,11 @@ target_sources(${PROJECT_NAME} PUBLIC
         Window.ixx
 )
 
-target_link_libraries(${PROJECT_NAME} PUBLIC
-)
+if(WIN32)
+elseif(UNIX)
+    find_package(X11 REQUIRED)
+    
+    target_link_libraries(${PROJECT_NAME} PUBLIC
+        X11::X11
+    )
+endif()
