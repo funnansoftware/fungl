@@ -21,7 +21,19 @@ export namespace fungl
 
         auto handleEvent(auto&& f) -> void
         {
-            handlerEventWindow_ = std::forward<decltype(f)>(f);
+#ifdef __EMSCRIPTEN__
+            // The SDK's libc++ lacks move_only_function. Only wrap move-only captures.
+            using Handler = std::decay_t<decltype(f)>;
+            if constexpr (!std::is_copy_constructible_v<Handler>)
+            {
+                auto handler = std::make_shared<Handler>(std::forward<decltype(f)>(f));
+                handlerEventWindow_ = [handler](EventWindow e) { std::invoke(*handler, std::move(e)); };
+            }
+            else
+#endif
+            {
+                handlerEventWindow_ = std::forward<decltype(f)>(f);
+            }
         }
 
         auto clear(Color color = {}) -> void;
@@ -31,7 +43,11 @@ export namespace fungl
     private:
         struct Surface;
         std::unique_ptr<Surface> surface_;
+#ifdef __EMSCRIPTEN__
+        std::function<void(EventWindow)> handlerEventWindow_;
+#else
         std::move_only_function<void(EventWindow)> handlerEventWindow_;
+#endif
         std::vector<Event> events_;
         Color clearColor_;
         std::vector<Triangle> triangles_;

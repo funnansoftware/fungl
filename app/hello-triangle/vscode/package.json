@@ -1,0 +1,16 @@
+{
+    "name": "fungl-hello-triangle",
+    "displayName": "fungl Hello Triangle",
+    "publisher": "local",
+    "version": "0.1.0",
+    "private": true,
+    "engines": { "vscode": "^1.85.0" },
+    "main": "./extension.js",
+    "extensionKind": ["ui"],
+    "activationEvents": ["onStartupFinished"],
+    "contributes": {
+        "commands": [
+            { "command": "fungl.showTriangle", "title": "fungl: Show Hello Triangle" }
+        ]
+    }
+}

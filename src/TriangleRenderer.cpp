@@ -1,10 +1,14 @@
 module;
 
 #include <SDL3/SDL.h>
+#ifdef __EMSCRIPTEN__
+#include "triangleWgsl.h"
+#else
 #include "fragmentDxil.h"
 #include "fragmentSpirv.h"
 #include "vertexDxil.h"
 #include "vertexSpirv.h"
+#endif
 
 module fungl:renderer;
 import :graphics;
@@ -31,18 +35,33 @@ namespace fungl::detail
     using Shader = std::unique_ptr<SDL_GPUShader, GPUDeleter<SDL_GPUShader, SDL_ReleaseGPUShader>>;
     using Pipeline = std::unique_ptr<SDL_GPUGraphicsPipeline, GPUDeleter<SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>>;
 
-    auto createShader(SDL_GPUDevice* device, SDL_GPUShaderStage stage, const char* entry, std::span<const Uint8> spirv, std::span<const Uint8> dxil)
-        -> Shader
+#ifdef __EMSCRIPTEN__
+    constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_WGSL;
+#else
+    constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL;
+#endif
+
+    auto createShader(SDL_GPUDevice* device, SDL_GPUShaderStage stage) -> Shader
     {
-        const bool useSpirv = (SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) != 0;
-        const auto code = useSpirv ? spirv : dxil;
+        const bool vertex = stage == SDL_GPU_SHADERSTAGE_VERTEX;
         SDL_GPUShaderCreateInfo info{};
+#ifdef __EMSCRIPTEN__
+        info.code = triangleWgsl;
+        info.code_size = std::size(triangleWgsl);
+        info.format = SDL_GPU_SHADERFORMAT_WGSL;
+#else
+        const bool useSpirv = (SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) != 0;
+        using Bytecode = std::span<const Uint8>;
+        const auto spirv = vertex ? Bytecode{vertexSpirv} : Bytecode{fragmentSpirv};
+        const auto dxil = vertex ? Bytecode{vertexDxil} : Bytecode{fragmentDxil};
+        const auto code = useSpirv ? spirv : dxil;
         info.code = std::data(code);
         info.code_size = std::size(code);
-        info.entrypoint = entry;
         info.format = useSpirv ? SDL_GPU_SHADERFORMAT_SPIRV : SDL_GPU_SHADERFORMAT_DXIL;
+#endif
+        info.entrypoint = vertex ? "vertexMain" : "fragmentMain";
         info.stage = stage;
-        info.num_uniform_buffers = stage == SDL_GPU_SHADERSTAGE_VERTEX ? 1 : 0;
+        info.num_uniform_buffers = vertex ? 1 : 0;
 
         auto* shader = SDL_CreateGPUShader(device, &info);
         if (!shader)
@@ -54,8 +73,8 @@ namespace fungl::detail
 
     auto createPipeline(SDL_GPUDevice* device, SDL_Window* window) -> Pipeline
     {
-        const auto vertex = createShader(device, SDL_GPU_SHADERSTAGE_VERTEX, "vertexMain", vertexSpirv, vertexDxil);
-        const auto fragment = createShader(device, SDL_GPU_SHADERSTAGE_FRAGMENT, "fragmentMain", fragmentSpirv, fragmentDxil);
+        const auto vertex = createShader(device, SDL_GPU_SHADERSTAGE_VERTEX);
+        const auto fragment = createShader(device, SDL_GPU_SHADERSTAGE_FRAGMENT);
 
         SDL_GPUColorTargetDescription target{};
         target.format = SDL_GetGPUSwapchainTextureFormat(device, window);
@@ -84,7 +103,7 @@ namespace fungl::detail
 
     auto drawTriangle(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass, Size size, const Triangle& triangle) -> void
     {
-        // Match Triangle.hlsl's two float4 values per vertex.
+        // Both shaders read two four-component vectors per vertex.
         struct GPUVertex
         {
             float x, y, z, w;

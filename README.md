@@ -18,9 +18,13 @@ the resize. Keep the handler focused on drawing and leave polling to the main lo
 
 ## Building
 
-Use CMake 4.5, Ninja and a C++23 compiler with `import std` support. The presets use
-the vcpkg submodule to install SDL3 and the DXC shader compiler. CMake compiles
-the HLSL shaders into SPIR-V and DXIL and embeds them in the library.
+Use CMake 4.5, Ninja and a C++23 compiler with `import std` support. The presets
+use vcpkg to install SDL3 and the Slang compiler (`shader-slang`) for the build host.
+
+Edit [Triangle.slang](src/Triangle.slang) for all three backends. CMake runs
+`slangc` at build time and embeds the results in fungl. Native builds generate
+SPIR-V for Vulkan and DXIL for Direct3D 12. Slang uses vcpkg's DXC for the DXIL
+step. WebAssembly builds generate WGSL for WebGPU.
 
 ### Windows
 
@@ -61,36 +65,45 @@ When updating vcpkg, keep the submodule commit and `builtin-baseline` in sync.
 When refreshing the SDL3 overlay, preserve its separate SDL source pin and
 WebGPU feature, and recheck both resize patches.
 
-### WebAssembly toolchain
+### Hello Triangle in a VS Code tab
 
-The optional `emsdk` submodule pins Emscripten 6.0.9 for the planned VS Code
-webview. Install and activate the SDK from the repository root in PowerShell.
+The desktop VS Code webview runs the same C++ sample through Emscripten and
+SDL_GPU's WebGPU driver. It requires WebGPU support in VS Code. Set up the
+pinned SDK and vcpkg once from the repository root in PowerShell.
 
 ```powershell
-git submodule update --init emsdk
+git submodule update --init emsdk vcpkg
+.\vcpkg\bootstrap-vcpkg.bat
 .\emsdk\emsdk.ps1 install 6.0.9
 .\emsdk\emsdk.ps1 activate 6.0.9
-.\emsdk\emsdk_env.ps1
-em++ --version
 ```
 
-In a new PowerShell session, run `.\emsdk\emsdk_env.ps1` to load the local SDK.
-For Bash, use `./emsdk/emsdk install 6.0.9`, `./emsdk/emsdk activate 6.0.9`
-and `source ./emsdk/emsdk_env.sh`.
+To build with VS Code's CMake Tools extension, select `windows-emcc-debug`
+as the configure and build preset. The preset locates the activated SDK in
+`emsdk/` even when VS Code starts without an Emscripten environment.
 
-The manifest selects SDL3's `webgpu` feature only for Emscripten. To build
-the dependency on Windows after loading the SDK, run
+To run the sample, choose **fungl: Hello Triangle (WebGPU)** in
+Run and Debug, and press **F5**. The build task loads the SDK and builds the
+Debug preset. The triangle opens in an Extension Development Host tab.
+Run **fungl: Show Hello Triangle** in that window to reopen the tab.
+
+To build and launch the Release version from PowerShell, use
 
 ```powershell
-.\vcpkg\vcpkg.exe install --triplet wasm32-emscripten --x-install-root=build/wasm/vcpkg_installed
+.\emsdk\emsdk_env.ps1
+cmake --preset windows-emcc-release
+cmake --build --preset windows-emcc-release
+code --new-window --extensionDevelopmentPath="$PWD/build/windows-emcc-release/app/hello-triangle/vscode"
 ```
 
-The `SDL3::SDL3` target supplies `--use-port=emdawnwebgpu`. Link the final
-WebAssembly executable with `-sASYNCIFY` so SDL can wait for WebGPU operations.
+For Bash, use `./emsdk/emsdk install 6.0.9`, `./emsdk/emsdk activate 6.0.9`
+and `source ./emsdk/emsdk_env.sh`. The Linux host presets are
+`x64-linux-emcc-debug` and `x64-linux-emcc-release`.
 
-The graphics types compile to WebAssembly with `import std`. The full sample
-still needs an alternative to `std::move_only_function` for this SDK's libc++,
-WGSL shaders and a browser-driven frame loop.
+The manifest enables SDL3's `webgpu` feature only for Emscripten.
+`SDL3::SDL3` supplies Emdawnwebgpu, and fungl enables Asyncify for SDL's
+WebGPU calls. After presenting a frame, `Window::display()` yields until
+the next browser animation frame. The webview sizes the canvas to the tab.
 
 ## Window integration test
 

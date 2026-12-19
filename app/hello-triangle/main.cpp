@@ -13,9 +13,9 @@ namespace
 
         window.clear({0.035f, 0.05f, 0.105f});
         window.draw(fungl::Triangle{
-            fungl::Vertex{x, y - halfHeight, {1.0f, 0.32f, 0.42f}},
-            fungl::Vertex{x - halfWidth, y + halfHeight, {0.28f, 0.38f, 1.0f}},
-            fungl::Vertex{x + halfWidth, y + halfHeight, {0.08f, 0.95f, 0.83f}},
+            fungl::Vertex{x, y - halfHeight, {1.0f, 0.0f, 0.0f}},
+            fungl::Vertex{x - halfWidth, y + halfHeight, {0.0f, 0.0f, 1.0f}},
+            fungl::Vertex{x + halfWidth, y + halfHeight, {0.0f, 0.95f, 0.0f}},
         });
         window.display();
     }

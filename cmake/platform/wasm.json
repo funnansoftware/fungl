@@ -8,9 +8,18 @@
         "../config/release.json",
         "../config/vcpkg.json",
         "../host/x64-linux.json",
+        "../host/x64-windows.json",
         "../target/wasm32-emscripten.json"
     ],
     "configurePresets": [
+        {
+            "name": "windows-emcc-debug",
+            "inherits": ["config-binaryDir", "config-debug", "config-ninja", "config-vcpkg", "compiler-emcc", "host-x64-windows", "target-wasm32-emscripten"]
+        },
+        {
+            "name": "windows-emcc-release",
+            "inherits": ["config-binaryDir", "config-release", "config-ninja", "config-vcpkg", "compiler-emcc", "host-x64-windows", "target-wasm32-emscripten"]
+        },
         {
             "name": "x64-linux-emcc-debug",
             "inherits": [
@@ -37,6 +46,14 @@
         }
     ],
     "buildPresets": [
+        {
+            "name": "windows-emcc-debug",
+            "configurePreset": "windows-emcc-debug"
+        },
+        {
+            "name": "windows-emcc-release",
+            "configurePreset": "windows-emcc-release"
+        },
         {
             "name": "x64-linux-emcc-debug",
             "configurePreset": "x64-linux-emcc-debug"

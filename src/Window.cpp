@@ -1,6 +1,9 @@
 module;
 
 #include <SDL3/SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/em_js.h>
+#endif
 
 module fungl;
 import std;
@@ -10,6 +13,11 @@ namespace fungl
 {
     namespace detail
     {
+#ifdef __EMSCRIPTEN__
+        // Asyncify lets the browser composite the canvas before the next iteration.
+        EM_ASYNC_JS(void, funglWaitForFrame, (), { await new Promise(requestAnimationFrame); });
+#endif
+
         struct Video
         {
             Video()
@@ -30,7 +38,7 @@ namespace fungl
         {
             Video video;
             std::unique_ptr<SDL_GPUDevice, decltype(&SDL_DestroyGPUDevice)> device{
-                SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL, false, nullptr), SDL_DestroyGPUDevice};
+                SDL_CreateGPUDevice(shaderFormats, false, nullptr), SDL_DestroyGPUDevice};
             std::unordered_map<SDL_WindowID, Window*> windows;
 
             Context()
@@ -306,6 +314,9 @@ namespace fungl
             if (!surface_->redrawing)
             {
                 surface_->present();
+#ifdef __EMSCRIPTEN__
+                detail::funglWaitForFrame();
+#endif
             }
         }
     }
