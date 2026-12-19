@@ -26,9 +26,9 @@ if(EMSCRIPTEN)
     fungl_shader(triangleWgsl wgsl)
     target_link_options(fungl INTERFACE -sASYNCIFY -sASYNCIFY_STACK_SIZE=131072)
 else()
-    # Slang uses DXC as its downstream DXIL compiler.
+    # Slang loads the DXC shared library, which can live outside the tool directory.
     find_package(directx-dxc CONFIG REQUIRED)
-    get_filename_component(dxc_dir "${DIRECTX_DXC_TOOL}" DIRECTORY)
+    set(dxc_dir "$<TARGET_FILE_DIR:Microsoft::DirectXShaderCompiler>")
     foreach(stage IN ITEMS vertex fragment)
         fungl_shader(${stage}Spirv spirv -entry ${stage}Main -profile spirv_1_3
             -fvk-use-entrypoint-name -DFUNGL_VULKAN)

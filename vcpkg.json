@@ -34,5 +34,13 @@
                 }
             ]
         }
-    ]
+    ],
+    "features": {
+        "tests": {
+            "description": "Build the fungl GPU integration tests",
+            "dependencies": [
+                "gtest"
+            ]
+        }
+    }
 }

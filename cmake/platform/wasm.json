@@ -65,6 +65,16 @@
     ],
     "testPresets": [
         {
+            "name": "windows-emcc-debug",
+            "configurePreset": "windows-emcc-debug",
+            "output": { "outputOnFailure": true }
+        },
+        {
+            "name": "windows-emcc-release",
+            "configurePreset": "windows-emcc-release",
+            "output": { "outputOnFailure": true }
+        },
+        {
             "name": "x64-linux-emcc-debug",
             "configurePreset": "x64-linux-emcc-debug",
             "output": {

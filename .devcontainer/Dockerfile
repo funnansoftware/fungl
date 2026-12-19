@@ -30,7 +30,7 @@ RUN mkdir /tmp/cmake-install \
     && cd / \
     && rm -rf /tmp/cmake-install
 
-# GCC 15.
+# GCC 16.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc-16 \
     g++-16 \
@@ -68,6 +68,7 @@ ENV CMAKE_CXX_STDLIB_MODULES_JSON="/usr/lib/llvm-22/lib/libc++.modules.json"
 
 # SDL3 is built by vcpkg; install its Linux system dependencies.
 # Cover the X11 and Wayland features, plus OpenGL/EGL rendering.
+# Mesa and Xvfb provide Vulkan and a display for headless GPU tests.
 # The sdl3 port's x11 feature turns on Xcursor, XInput2, XFixes, XRandR and
 # XTest, and fails to configure when one is missing. On Linux vcpkg's X11,
 # xkbcommon and Wayland ports are empty and defer to these system packages
@@ -90,6 +91,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1-mesa-dev \
     libgles2-mesa-dev \
     libegl1-mesa-dev \
+    mesa-vulkan-drivers \
+    xauth \
+    xvfb \
     autoconf \
     autoconf-archive \
     automake \

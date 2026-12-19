@@ -12,44 +12,55 @@ export namespace fungl
         Window();
         ~Window();
 
-        [[nodiscard]] auto isOpen() const -> bool;
-        auto close() -> void;
+        // The event registry and redraw callback rely on a stable window address.
+        Window(const Window&) = delete;
+        Window(Window&&) = delete;
+        auto operator=(const Window&) -> Window& = delete;
+        auto operator=(Window&&) -> Window& = delete;
+
+        [[nodiscard]] auto isOpen() const noexcept -> bool;
+        auto close() noexcept -> void;
         [[nodiscard]] auto getSize() const -> Size;
 
         auto processEvents() -> void;
         auto sendEvent(const Event& e) -> void;
 
-        auto handleEvent(auto&& f) -> void
+        template <typename F>
+            requires std::invocable<std::decay_t<F>&, EventWindow> || std::same_as<std::decay_t<F>, std::nullptr_t>
+        auto handleEvent(F&& f) -> void
         {
 #ifdef __EMSCRIPTEN__
             // The SDK's libc++ lacks move_only_function. Only wrap move-only captures.
-            using Handler = std::decay_t<decltype(f)>;
+            using Handler = std::decay_t<F>;
             if constexpr (!std::is_copy_constructible_v<Handler>)
             {
-                auto handler = std::make_shared<Handler>(std::forward<decltype(f)>(f));
-                handlerEventWindow_ = [handler](EventWindow e) { std::invoke(*handler, std::move(e)); };
+                handlerEventWindow_ = [handler = std::make_shared<Handler>(std::forward<F>(f))](EventWindow e)
+                { std::invoke(*handler, std::move(e)); };
             }
             else
 #endif
             {
-                handlerEventWindow_ = std::forward<decltype(f)>(f);
+                handlerEventWindow_ = std::forward<F>(f);
             }
         }
 
-        auto clear(Color color = {}) -> void;
+        auto clear(Color color = {}) noexcept -> void;
         auto draw(const Triangle& triangle) -> void;
         auto display() -> void;
 
     private:
         struct Surface;
-        std::unique_ptr<Surface> surface_;
+        auto pollEvents() -> void;
+
 #ifdef __EMSCRIPTEN__
         std::function<void(EventWindow)> handlerEventWindow_;
 #else
         std::move_only_function<void(EventWindow)> handlerEventWindow_;
 #endif
         std::vector<Event> events_;
-        Color clearColor_;
+        Color clearColor_{};
         std::vector<Triangle> triangles_;
+        // Unregister the event watch before destroying the handler and frame state.
+        std::unique_ptr<Surface> surface_;
     };
 }

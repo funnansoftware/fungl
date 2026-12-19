@@ -24,7 +24,7 @@ namespace fungl
             {
                 if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
                 {
-                    throw sdlError("SDL_InitSubSystem");
+                    throw SdlError{"SDL_InitSubSystem"};
                 }
             }
 
@@ -32,20 +32,25 @@ namespace fungl
             {
                 SDL_QuitSubSystem(SDL_INIT_VIDEO);
             }
+
+            Video(const Video&) = delete;
+            Video(Video&&) = delete;
+            auto operator=(const Video&) -> Video& = delete;
+            auto operator=(Video&&) -> Video& = delete;
         };
 
         struct Context
         {
             Video video;
-            std::unique_ptr<SDL_GPUDevice, decltype(&SDL_DestroyGPUDevice)> device{
-                SDL_CreateGPUDevice(shaderFormats, false, nullptr), SDL_DestroyGPUDevice};
+            std::unique_ptr<SDL_GPUDevice, decltype(&SDL_DestroyGPUDevice)> device{SDL_CreateGPUDevice(shaderFormats, false, nullptr),
+                                                                                   SDL_DestroyGPUDevice};
             std::unordered_map<SDL_WindowID, Window*> windows;
 
             Context()
             {
                 if (!device)
                 {
-                    throw sdlError("SDL_CreateGPUDevice");
+                    throw SdlError{"SDL_CreateGPUDevice"};
                 }
             }
         };
@@ -76,20 +81,22 @@ namespace fungl
 
         auto createWindow(SDL_GPUDevice* device) -> std::unique_ptr<SDL_Window, ReleaseWindow>
         {
-            const auto flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-            std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window{SDL_CreateWindow("fungl", 1280, 720, flags), SDL_DestroyWindow};
+            constexpr Size initialSize{1280, 720};
+            constexpr auto flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+            std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window{SDL_CreateWindow("fungl", initialSize.width, initialSize.height, flags),
+                                                                             SDL_DestroyWindow};
             if (!window)
             {
-                throw sdlError("SDL_CreateWindow");
+                throw SdlError{"SDL_CreateWindow"};
             }
             if (!SDL_ClaimWindowForGPUDevice(device, window.get()))
             {
-                throw sdlError("SDL_ClaimWindowForGPUDevice");
+                throw SdlError{"SDL_ClaimWindowForGPUDevice"};
             }
             return {window.release(), ReleaseWindow{device}};
         }
 
-        auto windowEvent(Uint32 type) -> EventWindow::Type
+        constexpr auto windowEvent(Uint32 type) noexcept -> EventWindow::Type
         {
             using enum EventWindow::Type;
             switch (type)
@@ -113,9 +120,9 @@ namespace fungl
         std::shared_ptr<detail::Context> context{detail::acquireContext()};
         std::unique_ptr<SDL_Window, detail::ReleaseWindow> window{detail::createWindow(context->device.get())};
         detail::Pipeline pipeline{detail::createPipeline(context->device.get(), window.get())};
-        SDL_WindowID id{SDL_GetWindowID(window.get())};
+        const SDL_WindowID id{SDL_GetWindowID(window.get())};
         Window& owner;
-        Color frameColor;
+        Color frameColor{};
         std::vector<Triangle> frame;
         std::exception_ptr redrawError;
         bool redrawing{};
@@ -125,13 +132,13 @@ namespace fungl
         {
             if (!id)
             {
-                throw detail::sdlError("SDL_GetWindowID");
+                throw detail::SdlError{"SDL_GetWindowID"};
             }
             context->windows.emplace(id, &owner);
             if (!SDL_AddEventWatch(watch, this))
             {
                 context->windows.erase(id);
-                throw detail::sdlError("SDL_AddEventWatch");
+                throw detail::SdlError{"SDL_AddEventWatch"};
             }
         }
 
@@ -141,16 +148,21 @@ namespace fungl
             context->windows.erase(id);
         }
 
+        Surface(const Surface&) = delete;
+        Surface(Surface&&) = delete;
+        auto operator=(const Surface&) -> Surface& = delete;
+        auto operator=(Surface&&) -> Surface& = delete;
+
         auto present() const -> void
         {
             detail::present(context->device.get(), window.get(), pipeline.get(), owner.getSize(), frameColor, frame);
         }
 
         // A modal resize can block SDL_PollEvent until the user lets go of the border.
-        // SDL marks the expose events that can be drawn synchronously with data1 == 1.
         static auto SDLCALL watch(void* userdata, SDL_Event* event) noexcept -> bool
         {
-            if (event->type != SDL_EVENT_WINDOW_EXPOSED || event->window.data1 != 1 || !SDL_IsMainThread())
+            constexpr int synchronousRedraw = 1;
+            if (event->type != SDL_EVENT_WINDOW_EXPOSED || event->window.data1 != synchronousRedraw || !SDL_IsMainThread())
             {
                 return true;
             }
@@ -190,12 +202,12 @@ namespace fungl
 
     Window::~Window() = default;
 
-    auto Window::isOpen() const -> bool
+    auto Window::isOpen() const noexcept -> bool
     {
         return surface_ && !surface_->closeRequested;
     }
 
-    auto Window::close() -> void
+    auto Window::close() noexcept -> void
     {
         if (surface_ && surface_->redrawing)
         {
@@ -212,7 +224,7 @@ namespace fungl
         Size size{};
         if (surface_ && !SDL_GetWindowSize(surface_->window.get(), &size.width, &size.height))
         {
-            throw detail::sdlError("SDL_GetWindowSize");
+            throw detail::SdlError{"SDL_GetWindowSize"};
         }
         return size;
     }
@@ -225,23 +237,20 @@ namespace fungl
         }
     }
 
-    auto Window::processEvents() -> void
+    auto Window::pollEvents() -> void
     {
-        if (!surface_ || surface_->redrawing)
-        {
-            return;
-        }
-
-        const auto& windows = surface_->context->windows;
+        // Keep the registry alive if a synchronous redraw closes another window.
+        const auto context = surface_->context;
+        const auto& windows = context->windows;
         SDL_Event event{};
         while (SDL_PollEvent(&event))
         {
             if (event.type == SDL_EVENT_QUIT)
             {
                 // SDL may also send a close request for the last window.
+                constexpr auto isClose = [](const Event& e) { return std::get<EventWindow>(e).type == EventWindow::Type::Closed; };
                 for (auto* window : windows | std::views::values)
                 {
-                    const auto isClose = [](const Event& e) { return std::get<EventWindow>(e).type == EventWindow::Type::Closed; };
                     if (!std::ranges::any_of(window->events_, isClose))
                     {
                         window->sendEvent(EventWindow{EventWindow::Type::Closed});
@@ -259,15 +268,30 @@ namespace fungl
                 }
             }
         }
+    }
 
-        if (!isOpen())
+    auto Window::processEvents() -> void
+    {
+        if (!surface_ || surface_->redrawing)
         {
-            close();
             return;
         }
-        if (surface_->redrawError)
+
+        pollEvents();
+        if (!surface_)
         {
-            std::rethrow_exception(std::exchange(surface_->redrawError, {}));
+            return;
+        }
+
+        // Closing the surface must not discard an exception from the same redraw.
+        const auto redrawError = std::exchange(surface_->redrawError, {});
+        if (surface_->closeRequested)
+        {
+            close();
+        }
+        if (redrawError)
+        {
+            std::rethrow_exception(redrawError);
         }
 
         // Callbacks may close the window or enqueue events for the next poll.
@@ -289,7 +313,7 @@ namespace fungl
         }
     }
 
-    auto Window::clear(Color color) -> void
+    auto Window::clear(Color color) noexcept -> void
     {
         clearColor_ = color;
         triangles_.clear();

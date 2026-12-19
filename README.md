@@ -1,7 +1,8 @@
 # fungl
 
-The [hello-triangle sample](app/hello-triangle/main.cpp) draws a resizable,
-colored triangle using only `import fungl` and the C++ standard library.
+fungl is a C++23 window and drawing library. Use `import fungl` to access its
+public API. The [triangle test](test/Triangle.test.cpp) shows how to draw a frame.
+
 Create and use windows on the main thread. Call `processEvents()` on each
 open window. A close request closes the window by default. If you register
 a handler with `handleEvent`, call `close()` there to accept the request.
@@ -35,11 +36,10 @@ git submodule update --init vcpkg
 .\vcpkg\bootstrap-vcpkg.bat
 cmake --preset windows-debug
 cmake --build --preset windows-debug
-.\build\windows-debug\app\hello-triangle\hello-triangle.exe
 ```
 
 SDL selects the GPU driver automatically. To try a specific driver on Windows,
-set `$env:SDL_GPU_DRIVER` to `"vulkan"` or `"direct3d12"` before launching.
+set `$env:SDL_GPU_DRIVER` to `"vulkan"` or `"direct3d12"` before running the tests.
 
 The [SDL3 overlay](cmake/ports/sdl3) pins SDL's development branch at
 [`767b8ce`](https://github.com/libsdl-org/SDL/commit/767b8ce006b3b5a9cd981109ae6c9aa2cbb2e667)
@@ -65,36 +65,21 @@ When updating vcpkg, keep the submodule commit and `builtin-baseline` in sync.
 When refreshing the SDL3 overlay, preserve its separate SDL source pin and
 WebGPU feature, and recheck both resize patches.
 
-### Hello Triangle in a VS Code tab
+### WebAssembly
 
-The desktop VS Code webview runs the same C++ sample through Emscripten and
-SDL_GPU's WebGPU driver. It requires WebGPU support in VS Code. Set up the
-pinned SDK and vcpkg once from the repository root in PowerShell.
+Set up the pinned SDK and vcpkg once from the repository root in PowerShell.
 
 ```powershell
 git submodule update --init emsdk vcpkg
 .\vcpkg\bootstrap-vcpkg.bat
 .\emsdk\emsdk.ps1 install 6.0.9
 .\emsdk\emsdk.ps1 activate 6.0.9
+cmake --preset windows-emcc-debug
+cmake --build --preset windows-emcc-debug
 ```
 
-To build with VS Code's CMake Tools extension, select `windows-emcc-debug`
-as the configure and build preset. The preset locates the activated SDK in
-`emsdk/` even when VS Code starts without an Emscripten environment.
-
-To run the sample, choose **fungl: Hello Triangle (WebGPU)** in
-Run and Debug, and press **F5**. The build task loads the SDK and builds the
-Debug preset. The triangle opens in an Extension Development Host tab.
-Run **fungl: Show Hello Triangle** in that window to reopen the tab.
-
-To build and launch the Release version from PowerShell, use
-
-```powershell
-.\emsdk\emsdk_env.ps1
-cmake --preset windows-emcc-release
-cmake --build --preset windows-emcc-release
-code --new-window --extensionDevelopmentPath="$PWD/build/windows-emcc-release/app/hello-triangle/vscode"
-```
+The `windows-emcc-debug` and `windows-emcc-release` presets locate the activated
+SDK in `emsdk/` without requiring a preconfigured shell.
 
 For Bash, use `./emsdk/emsdk install 6.0.9`, `./emsdk/emsdk activate 6.0.9`
 and `source ./emsdk/emsdk_env.sh`. The Linux host presets are
@@ -103,15 +88,39 @@ and `source ./emsdk/emsdk_env.sh`. The Linux host presets are
 The manifest enables SDL3's `webgpu` feature only for Emscripten.
 `SDL3::SDL3` supplies Emdawnwebgpu, and fungl enables Asyncify for SDL's
 WebGPU calls. After presenting a frame, `Window::display()` yields until
-the next browser animation frame. The webview sizes the canvas to the tab.
+the next browser animation frame.
 
-## Window integration test
+## GPU integration tests
 
-The optional test opens real windows and requires a display and a supported GPU.
-It checks event routing, live redraws, drawing after another window closes, and reopening.
+The default build produces the library alone. Set `FUNGL_BUILD_GPU_TESTS=ON`
+to enable the vcpkg `tests` feature and build GoogleTest. The tests open real
+windows and require a display and a supported GPU driver. The triangle test presents
+12 frames and closes automatically. Native tests also cover event routing,
+live redraws, deferred redraw errors and window lifetime.
 
 ```powershell
 cmake --preset windows-debug -DFUNGL_BUILD_GPU_TESTS=ON
 cmake --build --preset windows-debug
 ctest --preset windows-debug
+```
+
+For headless Linux tests, the dev container includes Xvfb and Mesa's software
+Vulkan driver. Run these commands from the repository root in the container.
+
+```sh
+cmake --preset x64-linux-gcc-debug -DFUNGL_BUILD_GPU_TESTS=ON
+cmake --build --preset x64-linux-gcc-debug
+SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a ctest --preset x64-linux-gcc-debug --no-tests=error
+```
+
+The [WebGPU test runner](test/vscode) runs the same triangle test in an
+isolated desktop VS Code webview and checks pixels on the canvas. CTest
+launches and closes the test host. Only this test requires VS Code with
+WebGPU support. If CMake cannot locate it, set `FUNGL_VSCODE_EXECUTABLE`
+to the path of the desktop executable.
+
+```powershell
+cmake --preset windows-emcc-debug -DFUNGL_BUILD_GPU_TESTS=ON
+cmake --build --preset windows-emcc-debug
+ctest --preset windows-emcc-debug
 ```

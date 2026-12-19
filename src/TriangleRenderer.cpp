@@ -16,12 +16,16 @@ import std;
 
 namespace fungl::detail
 {
-    auto sdlError(const char* operation) -> std::runtime_error
+    class SdlError final : public std::runtime_error
     {
-        return std::runtime_error{std::format("{} failed: {}", operation, SDL_GetError())};
-    }
+    public:
+        explicit SdlError(std::string_view operation) : std::runtime_error{std::format("{} failed: {}", operation, SDL_GetError())}
+        {
+        }
+    };
 
     template <typename T, auto Release>
+        requires std::invocable<decltype(Release), SDL_GPUDevice*, T*>
     struct GPUDeleter
     {
         SDL_GPUDevice* device;
@@ -34,6 +38,8 @@ namespace fungl::detail
 
     using Shader = std::unique_ptr<SDL_GPUShader, GPUDeleter<SDL_GPUShader, SDL_ReleaseGPUShader>>;
     using Pipeline = std::unique_ptr<SDL_GPUGraphicsPipeline, GPUDeleter<SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>>;
+    using CommandBuffer = std::unique_ptr<SDL_GPUCommandBuffer, decltype(&SDL_CancelGPUCommandBuffer)>;
+    using RenderPass = std::unique_ptr<SDL_GPURenderPass, decltype(&SDL_EndGPURenderPass)>;
 
 #ifdef __EMSCRIPTEN__
     constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_WGSL;
@@ -46,7 +52,7 @@ namespace fungl::detail
         const bool vertex = stage == SDL_GPU_SHADERSTAGE_VERTEX;
         SDL_GPUShaderCreateInfo info{};
 #ifdef __EMSCRIPTEN__
-        info.code = triangleWgsl;
+        info.code = std::data(triangleWgsl);
         info.code_size = std::size(triangleWgsl);
         info.format = SDL_GPU_SHADERFORMAT_WGSL;
 #else
@@ -63,12 +69,12 @@ namespace fungl::detail
         info.stage = stage;
         info.num_uniform_buffers = vertex ? 1 : 0;
 
-        auto* shader = SDL_CreateGPUShader(device, &info);
+        Shader shader{SDL_CreateGPUShader(device, &info), {device}};
         if (!shader)
         {
-            throw sdlError("SDL_CreateGPUShader");
+            throw SdlError{"SDL_CreateGPUShader"};
         }
-        return Shader{shader, {device}};
+        return shader;
     }
 
     auto createPipeline(SDL_GPUDevice* device, SDL_Window* window) -> Pipeline
@@ -93,17 +99,17 @@ namespace fungl::detail
         info.target_info.color_target_descriptions = &target;
         info.target_info.num_color_targets = 1;
 
-        auto* pipeline = SDL_CreateGPUGraphicsPipeline(device, &info);
+        Pipeline pipeline{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
         if (!pipeline)
         {
-            throw sdlError("SDL_CreateGPUGraphicsPipeline");
+            throw SdlError{"SDL_CreateGPUGraphicsPipeline"};
         }
-        return Pipeline{pipeline, {device}};
+        return pipeline;
     }
 
-    auto drawTriangle(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass, Size size, const Triangle& triangle) -> void
+    auto drawTriangle(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass, Size size, const Triangle& triangle) noexcept -> void
     {
-        // Both shaders read two four-component vectors per vertex.
+        // Triangle.slang reads two four-component vectors per vertex.
         struct GPUVertex
         {
             float x, y, z, w;
@@ -112,7 +118,8 @@ namespace fungl::detail
 
         static_assert(sizeof(GPUVertex) == 32);
 
-        std::array<GPUVertex, 3> vertices{};
+        constexpr Uint32 vertexCount = std::tuple_size_v<Triangle>;
+        std::array<GPUVertex, vertexCount> vertices{};
         const auto scaleX = 2.0f / static_cast<float>(size.width);
         const auto scaleY = 2.0f / static_cast<float>(size.height);
         for (std::size_t i = 0; i < std::size(triangle); ++i)
@@ -121,25 +128,26 @@ namespace fungl::detail
             vertices[i] = {v.x * scaleX - 1.0f, 1.0f - v.y * scaleY, 0.0f, 1.0f, v.color};
         }
         SDL_PushGPUVertexUniformData(commands, 0, std::data(vertices), sizeof(vertices));
-        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        SDL_DrawGPUPrimitives(pass, vertexCount, 1, 0, 0);
     }
 
     auto present(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUGraphicsPipeline* pipeline, Size size, Color clearColor,
                  std::span<const Triangle> triangles) -> void
     {
-        auto* commands = SDL_AcquireGPUCommandBuffer(device);
+        CommandBuffer commands{SDL_AcquireGPUCommandBuffer(device), SDL_CancelGPUCommandBuffer};
         if (!commands)
         {
-            throw sdlError("SDL_AcquireGPUCommandBuffer");
+            throw SdlError{"SDL_AcquireGPUCommandBuffer"};
         }
 
         SDL_GPUColorTargetInfo target{};
-        if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands, window, &target.texture, nullptr, nullptr))
+        if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands.get(), window, &target.texture, nullptr, nullptr))
         {
-            const auto error = sdlError("SDL_WaitAndAcquireGPUSwapchainTexture");
-            SDL_CancelGPUCommandBuffer(commands);
-            throw error;
+            throw SdlError{"SDL_WaitAndAcquireGPUSwapchainTexture"};
         }
+
+        // After acquisition SDL requires submission even if recording fails.
+        commands.get_deleter() = SDL_SubmitGPUCommandBuffer;
 
         // A minimized window may have no drawable texture. Still retire the command buffer.
         if (target.texture && size.width > 0 && size.height > 0)
@@ -147,18 +155,21 @@ namespace fungl::detail
             target.clear_color = {clearColor.r, clearColor.g, clearColor.b, clearColor.a};
             target.load_op = SDL_GPU_LOADOP_CLEAR;
             target.store_op = SDL_GPU_STOREOP_STORE;
-            auto* pass = SDL_BeginGPURenderPass(commands, &target, 1, nullptr);
-            SDL_BindGPUGraphicsPipeline(pass, pipeline);
+            const RenderPass pass{SDL_BeginGPURenderPass(commands.get(), &target, 1, nullptr), SDL_EndGPURenderPass};
+            if (!pass)
+            {
+                throw SdlError{"SDL_BeginGPURenderPass"};
+            }
+            SDL_BindGPUGraphicsPipeline(pass.get(), pipeline);
             for (const auto& triangle : triangles)
             {
-                drawTriangle(commands, pass, size, triangle);
+                drawTriangle(commands.get(), pass.get(), size, triangle);
             }
-            SDL_EndGPURenderPass(pass);
         }
 
-        if (!SDL_SubmitGPUCommandBuffer(commands))
+        if (!SDL_SubmitGPUCommandBuffer(commands.release()))
         {
-            throw sdlError("SDL_SubmitGPUCommandBuffer");
+            throw SdlError{"SDL_SubmitGPUCommandBuffer"};
         }
     }
 }
