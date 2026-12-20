@@ -80,21 +80,30 @@ namespace fungl
         return Font{std::move(face)};
     }
 
-    auto Font::prepare(std::string_view utf8) const -> std::expected<std::string, Error>
+    auto Font::prepare(std::span<const std::byte> utf8) const -> std::expected<std::string, Error>
     {
         if (!face_)
         {
             return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Font has been moved from"}};
         }
 
-        if (utf8.contains('\0'))
+        if (std::ranges::contains(utf8, std::byte{}))
         {
             return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Text contains an embedded null character"}};
         }
 
-        // SDL_ttf recognizes LF and CRLF. Normalize standalone carriage returns.
-        std::string text{utf8};
+        // Copy char and char8_t input directly into SDL_ttf's char buffer.
+        const auto copyBytes = [utf8](char* buffer, std::size_t size) noexcept
+        {
+            const auto destination = std::as_writable_bytes(std::span{buffer, size});
+            std::ranges::copy(utf8, std::begin(destination));
+            return size;
+        };
 
+        std::string text;
+        text.resize_and_overwrite(std::size(utf8), copyBytes);
+
+        // SDL_ttf recognizes LF and CRLF. Normalize standalone carriage returns.
         for (auto current = std::begin(text); current != std::end(text); ++current)
         {
             if (*current == '\r' && (std::next(current) == std::end(text) || *std::next(current) != '\n'))
@@ -113,6 +122,11 @@ namespace fungl
     }
 
     auto Font::measure(std::string_view utf8) const -> std::expected<Size, Error>
+    {
+        return measureBytes(std::as_bytes(std::span{utf8}));
+    }
+
+    auto Font::measureBytes(std::span<const std::byte> utf8) const -> std::expected<Size, Error>
     {
         auto text = prepare(utf8);
 

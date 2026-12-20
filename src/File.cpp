@@ -14,23 +14,30 @@ namespace fungl::detail
 
     [[nodiscard]] extern auto OpenFile(const std::filesystem::path& path, ErrorCode code, const char* mode = "rb") -> std::expected<File, Error>
     {
-        std::u8string utf8;
+#ifdef _WIN32
+        // SDL needs UTF-8 even when the native path uses wide characters.
+        std::string bytes;
 
         try
         {
-            utf8 = path.u8string();
+            const auto utf8 = path.u8string();
+            bytes.assign(std::begin(utf8), std::end(utf8));
         }
         catch (const std::system_error& error)
         {
             return std::unexpected{Error{.code = code, .message = error.what()}};
         }
 
-        if (std::empty(utf8) || utf8.contains(u8'\0'))
+#else
+        const auto& bytes = path.native();
+#endif
+
+        if (std::empty(bytes) || bytes.contains('\0'))
         {
             return std::unexpected{Error{.code = code, .message = "Invalid file path"}};
         }
 
-        File file{SDL_IOFromFile(reinterpret_cast<const char*>(utf8.c_str()), mode), SDL_CloseIO};
+        File file{SDL_IOFromFile(bytes.c_str(), mode), SDL_CloseIO};
 
         if (!file)
         {

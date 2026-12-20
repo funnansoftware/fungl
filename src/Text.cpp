@@ -14,6 +14,11 @@ namespace fungl
 {
     auto Text::create(const Font& font, std::string_view utf8) -> std::expected<Text, Error>
     {
+        return fromBytes(font, std::as_bytes(std::span{utf8}));
+    }
+
+    auto Text::fromBytes(const Font& font, std::span<const std::byte> utf8) -> std::expected<Text, Error>
+    {
         auto text = font.prepare(utf8);
 
         if (!text)

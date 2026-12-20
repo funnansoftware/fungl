@@ -1,11 +1,12 @@
 export module fungl:texture_run;
 
 import std;
-export import :text_mask;
 export import :texture;
 
 namespace fungl::detail
 {
+    struct TextMask;
+
     struct TextureRun
     {
         using Source = std::variant<std::shared_ptr<const TextMask>, std::shared_ptr<const TextureResource>>;

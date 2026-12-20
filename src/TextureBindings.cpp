@@ -9,6 +9,7 @@ import :error;
 import :gpu_deleter;
 import :pixel;
 import :sdl_error;
+import :text_mask;
 import :texture_resource;
 import :texture_run;
 import :texture_upload;

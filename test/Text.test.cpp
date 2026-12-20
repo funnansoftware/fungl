@@ -70,6 +70,22 @@ UNIT_TEST_F(Text, MatchesMeasuredUtf8AndLineBreaks)
     }
 }
 
+UNIT_TEST_F(Text, UsesOnlyTheSuppliedUtf8CodeUnits)
+{
+    constexpr auto content = std::u8string_view{u8"\u00E9\rA!"};
+    const auto view = content.substr(0, std::size(content) - 1);
+    const auto expected = font().measure("\xC3\xA9\nA");
+    const auto measured = font().measure(view);
+    const auto text = fungl::Text::create(font(), view);
+    ASSERT_TRUE(expected) << expected.error().message;
+    ASSERT_TRUE(measured) << measured.error().message;
+    ASSERT_TRUE(text) << text.error().message;
+    EXPECT_EQ(measured->width, expected->width);
+    EXPECT_EQ(measured->height, expected->height);
+    EXPECT_EQ(text->size().width, expected->width);
+    EXPECT_EQ(text->size().height, expected->height);
+}
+
 UNIT_TEST_F(Text, WhitespaceHasMetricsWithoutVisibleTriangles)
 {
     const auto text = fungl::Text::create(font(), " ");
@@ -89,6 +105,10 @@ UNIT_TEST_F(Text, RejectsEmbeddedNullsWithoutTruncating)
     ASSERT_FALSE(text);
     EXPECT_EQ(size.error().code, fungl::ErrorCode::TextRenderingFailed);
     EXPECT_EQ(text.error().code, fungl::ErrorCode::TextRenderingFailed);
+
+    constexpr std::u8string_view utf8{u8"A\0B", 3};
+    EXPECT_FALSE(font().measure(utf8));
+    EXPECT_FALSE(fungl::Text::create(font(), utf8));
 }
 
 UNIT_TEST_F(Text, CapturesPositionAndColorInDrawOrderAfterFontDestruction)

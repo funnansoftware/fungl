@@ -7,7 +7,7 @@ import :error;
 import :font;
 import :point;
 import :size;
-import :text_mask;
+export import :text_mask;
 
 export namespace fungl
 {
@@ -21,7 +21,7 @@ export namespace fungl
 
         [[nodiscard]] static auto create(const Font& font, std::u8string_view utf8) -> std::expected<Text, Error>
         {
-            return create(font, Font::bytes(utf8));
+            return fromBytes(font, std::as_bytes(std::span{utf8}));
         }
 
         [[nodiscard]] auto size() const noexcept -> Size
@@ -41,6 +41,8 @@ export namespace fungl
         }
 
     private:
+        [[nodiscard]] static auto fromBytes(const Font& font, std::span<const std::byte> utf8) -> std::expected<Text, Error>;
+
         explicit Text(std::shared_ptr<const detail::TextMask> mask) noexcept : mask_{std::move(mask)}
         {
         }
