@@ -400,8 +400,9 @@ Slang compiler (`shader-slang`) for the build host.
 Edit [Triangle.slang](src/Triangle.slang) for all backends. CMake runs
 `slangc` at build time and embeds the results in fungl. Windows and Linux
 builds generate SPIR-V for Vulkan and DXIL for Direct3D 12 using vcpkg's DXC.
-macOS builds generate Metal Shading Language source for SDL to compile at
-runtime. WebAssembly builds generate WGSL for WebGPU.
+Android builds generate SPIR-V for Vulkan. macOS builds generate Metal Shading
+Language source for SDL to compile at runtime. WebAssembly builds generate
+WGSL for WebGPU.
 
 ### Windows
 
@@ -461,6 +462,27 @@ When updating vcpkg, keep the submodule commit and `builtin-baseline` in sync.
 When refreshing the SDL3 overlay, preserve its separate SDL source pin and
 WebGPU feature, and recheck both resize patches.
 
+### Android ARM64
+
+Cross-compile on x86-64 Linux with the [Android NDK r30](https://developer.android.com/ndk/downloads).
+With the Android SDK command-line tools on `PATH` and `ANDROID_HOME` set to
+the SDK directory, run the following from the repository root.
+
+```sh
+sdkmanager --install "ndk;30.0.16248370"
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+git submodule update --init vcpkg
+./vcpkg/bootstrap-vcpkg.sh
+cmake --preset linux-android-ndk-debug
+cmake --build --preset linux-android-ndk-debug
+cmake --preset linux-android-ndk-release
+cmake --build --preset linux-android-ndk-release
+```
+
+Both presets target `arm64-v8a` at Android API level 35. They build the
+library and link the GoogleTest executable for Android. The executable cannot
+run directly on the Linux build host.
+
 ### WebAssembly
 
 Set up the pinned SDK and vcpkg once from the repository root in PowerShell.
@@ -472,6 +494,10 @@ git submodule update --init emsdk vcpkg
 .\emsdk\emsdk.ps1 activate 6.0.9
 cmake --preset windows-emcc-debug
 cmake --build --preset windows-emcc-debug
+ctest --preset windows-emcc-debug-unit
+cmake --preset windows-emcc-release
+cmake --build --preset windows-emcc-release
+ctest --preset windows-emcc-release-unit
 ```
 
 The `windows-emcc-debug` and `windows-emcc-release` presets locate the activated
@@ -488,18 +514,16 @@ the next browser animation frame.
 
 ## Continuous integration
 
-[Build and test](.github/workflows/ci.yml) runs on pull requests targeting
-`main`, pushes to `main` and manual runs from the Actions tab. Each build uses
-the project's configure, build and test presets.
+The platform workflows run on pull requests targeting `main` and pushes to
+`main`. You can also run each workflow separately from the Actions tab.
 
-| Preset | Tests |
-| --- | --- |
-| `windows-debug` | MSVC unit tests |
-| `windows-emcc-debug` | WebAssembly unit tests in Node.js |
-| `arm64-macos-clang-debug` | Unit tests and GPU tests when Metal is available |
-| `arm64-macos-clang-release` | Unit tests and GPU tests when Metal is available |
-| `linux-gcc-debug` | Unit and GPU tests |
-| `linux-clang-release` | Unit and GPU tests |
+| Workflow | CMake presets | Checks |
+| --- | --- | --- |
+| [Android](.github/workflows/android.yml) | `linux-android-ndk-debug`, `linux-android-ndk-release` | Cross-compile and verify the linked test executable is ARM64 |
+| [Linux](.github/workflows/linux.yml) | `linux-gcc-debug`, `linux-clang-release` | Unit and GPU tests |
+| [macOS](.github/workflows/macos.yml) | `arm64-macos-clang-debug`, `arm64-macos-clang-release` | Unit tests and GPU tests when Metal is available |
+| [WebAssembly](.github/workflows/webassembly.yml) | `windows-emcc-debug`, `windows-emcc-release` | Unit tests in Node.js |
+| [Windows](.github/workflows/windows.yml) | `windows-debug` | MSVC unit tests |
 
 A preparation job checks GitHub Actions for a Linux image keyed by the
 [dev container Dockerfile](.devcontainer/Dockerfile). On a cache miss it
@@ -507,12 +531,12 @@ builds and saves the image once. GCC and Clang load the same image and run
 in parallel. Changes to source code leave the image key unchanged. If GitHub
 evicts the cache or the current branch cannot access it, CI rebuilds the image.
 
-Linux GPU tests run with Xvfb and Mesa's software Vulkan driver. Windows, macOS
-and WebAssembly builds start independently of the Linux image. The
-WebAssembly job also builds the WebGPU test executable. Run the Windows
+Linux GPU tests run with Xvfb and Mesa's software Vulkan driver. The other
+platforms build independently of the Linux image. Both WebAssembly jobs
+also build the WebGPU test executable. Run the Windows
 and VS Code GPU checks locally with the presets below.
 
-The workflow caches vcpkg binaries per preset. If a job fails, check its
+The workflows cache vcpkg binaries per preset. If a job fails, check its
 step output and the available configuration, dependency and test logs in
 the `logs-<preset>` artifact.
 

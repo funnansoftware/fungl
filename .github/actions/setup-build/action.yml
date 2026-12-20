@@ -1,0 +1,48 @@
+name: Set up build
+description: Cache vcpkg binaries and prepare the host tools for a fungl preset.
+inputs:
+  preset:
+    description: CMake preset to build
+    required: true
+  devcontainer:
+    description: Use CMake, Ninja and vcpkg inside the Linux dev container
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Configure the build environment
+      shell: pwsh
+      env:
+        PRESET: ${{ inputs.preset }}
+      run: |
+        $cache = "$env:GITHUB_WORKSPACE/.cache/vcpkg"
+        New-Item -ItemType Directory -Force -Path $cache
+        "PRESET=$env:PRESET" >> $env:GITHUB_ENV
+        "VCPKG_ROOT=$env:GITHUB_WORKSPACE/vcpkg" >> $env:GITHUB_ENV
+        "VCPKG_DEFAULT_BINARY_CACHE=$cache" >> $env:GITHUB_ENV
+        "VCPKG_BINARY_SOURCES=clear;default,readwrite" >> $env:GITHUB_ENV
+
+    - name: Cache vcpkg binaries
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .cache/vcpkg
+        key: vcpkg-${{ inputs.preset }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'cmake/ports/**', '.devcontainer/Dockerfile', 'emsdk/emscripten-releases-tags.json') }}${{ env.NDK_VERSION }}
+        restore-keys: vcpkg-${{ inputs.preset }}-
+
+    - name: Set up CMake and Ninja
+      if: inputs.devcontainer != 'true'
+      uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
+      with:
+        cmakeVersion: '4.5.1'
+        ninjaVersion: '1.13.2'
+
+    - name: Bootstrap vcpkg
+      if: inputs.devcontainer != 'true'
+      shell: pwsh
+      run: |
+        if ($IsWindows) {
+          .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+        } else {
+          ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+        }
