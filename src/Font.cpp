@@ -22,7 +22,7 @@ namespace fungl
 
     auto Font::create(const std::filesystem::path& path, float size) -> std::expected<Font, Error>
     {
-        auto file = detail::openFile(path, ErrorCode::FontLoadFailed);
+        auto file = detail::OpenFile(path, ErrorCode::FontLoadFailed);
 
         if (!file)
         {
@@ -38,7 +38,7 @@ namespace fungl
     {
         if (std::empty(data))
         {
-            return std::unexpected{Error{ErrorCode::FontLoadFailed, "Font data is empty"}};
+            return std::unexpected{Error{.code = ErrorCode::FontLoadFailed, .message = "Font data is empty"}};
         }
 
         auto face = std::make_unique<Face>();
@@ -47,7 +47,7 @@ namespace fungl
 
         if (!face->stream)
         {
-            return detail::sdlError(ErrorCode::FontLoadFailed, "SDL_IOFromConstMem");
+            return detail::SDLError(ErrorCode::FontLoadFailed, "SDL_IOFromConstMem");
         }
 
         return fromStream(std::move(face), size);
@@ -55,49 +55,60 @@ namespace fungl
 
     auto Font::fromStream(std::unique_ptr<Face> face, float size) -> std::expected<Font, Error>
     {
-        // SDL_ttf converts the size to integer units of 1/64 point.
-        if (size <= 0 || !std::isfinite(size) || double{size} * 64 > std::numeric_limits<int>::max())
+        // SDL_ttf stores the point size in fixed-point units.
+        constexpr int unitsPerPoint = 64;
+
+        if (size <= 0 || !std::isfinite(size) || double{size} * unitsPerPoint > std::numeric_limits<int>::max())
         {
-            return std::unexpected{Error{ErrorCode::FontLoadFailed, "Invalid font size"}};
+            return std::unexpected{Error{.code = ErrorCode::FontLoadFailed, .message = "Invalid font size"}};
         }
 
         face->initialized = TTF_Init();
 
         if (!face->initialized)
         {
-            return detail::sdlError(ErrorCode::FontLoadFailed, "TTF_Init");
+            return detail::SDLError(ErrorCode::FontLoadFailed, "TTF_Init");
         }
 
         face->handle.reset(TTF_OpenFontIO(face->stream.get(), false, size));
 
         if (!face->handle)
         {
-            return detail::sdlError(ErrorCode::FontLoadFailed, "TTF_OpenFontIO");
+            return detail::SDLError(ErrorCode::FontLoadFailed, "TTF_OpenFontIO");
         }
 
         return Font{std::move(face)};
     }
 
-    auto Font::prepare(std::string_view utf8) const -> std::expected<std::string, Error>
+    auto Font::prepare(std::span<const std::byte> utf8) const -> std::expected<std::string, Error>
     {
         if (!face_)
         {
-            return std::unexpected{Error{ErrorCode::TextRenderingFailed, "Font has been moved from"}};
+            return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Font has been moved from"}};
         }
 
-        if (utf8.contains('\0'))
+        if (std::ranges::contains(utf8, std::byte{}))
         {
-            return std::unexpected{Error{ErrorCode::TextRenderingFailed, "Text contains an embedded null character"}};
+            return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Text contains an embedded null character"}};
         }
+
+        // Copy char and char8_t input directly into SDL_ttf's char buffer.
+        const auto copyBytes = [utf8](char* buffer, std::size_t size) noexcept
+        {
+            const auto destination = std::as_writable_bytes(std::span{buffer, size});
+            std::ranges::copy(utf8, std::begin(destination));
+            return size;
+        };
+
+        std::string text;
+        text.resize_and_overwrite(std::size(utf8), copyBytes);
 
         // SDL_ttf recognizes LF and CRLF. Normalize standalone carriage returns.
-        std::string text{utf8};
-
-        for (std::size_t i = 0; i < std::size(text); ++i)
+        for (auto current = std::begin(text); current != std::end(text); ++current)
         {
-            if (text[i] == '\r' && (i + 1 == std::size(text) || text[i + 1] != '\n'))
+            if (*current == '\r' && (std::next(current) == std::end(text) || *std::next(current) != '\n'))
             {
-                text[i] = '\n';
+                *current = '\n';
             }
         }
 
@@ -112,6 +123,11 @@ namespace fungl
 
     auto Font::measure(std::string_view utf8) const -> std::expected<Size, Error>
     {
+        return measureBytes(std::as_bytes(std::span{utf8}));
+    }
+
+    auto Font::measureBytes(std::span<const std::byte> utf8) const -> std::expected<Size, Error>
+    {
         auto text = prepare(utf8);
 
         if (!text)
@@ -123,7 +139,7 @@ namespace fungl
 
         if (!std::empty(*text) && !TTF_GetStringSizeWrapped(face_->handle.get(), text->c_str(), std::size(*text), 0, &size.width, &size.height))
         {
-            return detail::sdlError(ErrorCode::TextRenderingFailed, "TTF_GetStringSizeWrapped");
+            return detail::SDLError(ErrorCode::TextRenderingFailed, "TTF_GetStringSizeWrapped");
         }
 
         return size;

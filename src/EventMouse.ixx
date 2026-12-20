@@ -7,7 +7,7 @@ export namespace fungl
 {
     struct EventMouse
     {
-        enum class Type
+        enum class Type : std::uint8_t
         {
             Moved,
             ButtonPressed,
@@ -17,7 +17,7 @@ export namespace fungl
             Left
         };
 
-        enum class Button
+        enum class Button : std::uint8_t
         {
             Unknown,
             Left,

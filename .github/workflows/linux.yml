@@ -40,7 +40,7 @@ jobs:
           docker build --tag fungl-ci .devcontainer
           docker image save --output "$RUNNER_TEMP/devcontainer.tar" fungl-ci
 
-      - name: Save the image for both Linux jobs
+      - name: Save the image for the Linux jobs
         if: steps.image.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -48,18 +48,26 @@ jobs:
           key: ${{ steps.image.outputs.cache-primary-key }}
 
   linux:
-    name: ${{ matrix.preset }}
+    name: ${{ matrix.name || matrix.preset }}
     needs: devcontainer
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        preset: [linux-gcc-debug, linux-clang-release]
+        include:
+          - preset: linux-gcc-debug
+          - preset: linux-clang-release
+          - preset: linux-clang-debug
+            name: clang-format and clang-tidy
+          - preset: linux-clang-coverage
+            name: llvm-coverage
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Compare the PR merge commit with its base across all commits in the PR.
+          fetch-depth: ${{ matrix.preset == 'linux-clang-debug' && github.event_name == 'pull_request' && '0' || '1' }}
           submodules: true
           persist-credentials: false
 
@@ -78,7 +86,9 @@ jobs:
       - name: Load the dev container
         run: docker image load --input "$RUNNER_TEMP/devcontainer.tar"
 
-      - name: Build and run unit and GPU tests in the dev container
+      - name: Run ${{ matrix.name || matrix.preset }} in the dev container
+        env:
+          TIDY_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           docker run --rm \
             --user "$(id -u):$(id -g)" \
@@ -86,14 +96,19 @@ jobs:
             --workdir "$GITHUB_WORKSPACE" \
             --env HOME=/tmp --env CI=true \
             --env VCPKG_ROOT --env VCPKG_DEFAULT_BINARY_CACHE --env VCPKG_BINARY_SOURCES \
-            --env PRESET \
-            fungl-ci bash -euo pipefail -c '
-              ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
-              cmake --preset "$PRESET"
-              cmake --build --preset "$PRESET" --parallel 4
-              ctest --preset "$PRESET-unit"
-              SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a ctest --preset "$PRESET-gpu"
-            '
+            --env PRESET --env TIDY_BASE \
+            fungl-ci bash .github/scripts/linux.sh
+
+      - name: Upload HTML and LCOV reports
+        if: matrix.preset == 'linux-clang-coverage'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: llvm-coverage
+          path: |
+            build/${{ matrix.preset }}/coverage/html
+            build/${{ matrix.preset }}/coverage/coverage.lcov
+          if-no-files-found: error
+          retention-days: 7
 
       - uses: ./.github/actions/collect-logs
         if: failure()

@@ -4,7 +4,7 @@ module;
 #include <cstddef>
 #ifdef __EMSCRIPTEN__
 #include "triangleWgsl.h"
-#elif defined(__APPLE__)
+#elifdef __APPLE__
 #include "fragmentMsl.h"
 #include "texturedMsl.h"
 #include "vertexMsl.h"
@@ -38,124 +38,144 @@ namespace fungl::detail
     using RenderPass = std::unique_ptr<SDL_GPURenderPass, decltype(&SDL_EndGPURenderPass)>;
 
 #ifdef __EMSCRIPTEN__
-    constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_WGSL;
-#elif defined(__APPLE__)
-    constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_MSL;
-#elif defined(FUNGL_HAS_DXIL)
-    constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL;
+    constexpr auto ShaderFormats = SDL_GPU_SHADERFORMAT_WGSL;
+#elifdef __APPLE__
+    constexpr auto ShaderFormats = SDL_GPU_SHADERFORMAT_MSL;
+#elifdef FUNGL_HAS_DXIL
+    constexpr auto ShaderFormats = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL;
 #else
-    constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_SPIRV;
+    constexpr auto ShaderFormats = SDL_GPU_SHADERFORMAT_SPIRV;
 #endif
 
-    enum class ShaderEntry
+    namespace
     {
-        Vertex,
-        Fill,
-        Textured
-    };
-
-    [[nodiscard]] auto createShader(SDL_GPUDevice* device, ShaderEntry entry) -> std::expected<Shader, Error>
-    {
-        const bool vertex = entry == ShaderEntry::Vertex;
-        const bool textured = entry == ShaderEntry::Textured;
-        using Bytecode = std::span<const Uint8>;
-        SDL_GPUShaderCreateInfo info{};
-#ifdef __EMSCRIPTEN__
-        const Bytecode code{triangleWgsl};
-        info.format = shaderFormats;
-#elif defined(__APPLE__)
-        const auto code = vertex ? Bytecode{vertexMsl} : textured ? Bytecode{texturedMsl} : Bytecode{fragmentMsl};
-        info.format = shaderFormats;
-#else
-        auto code = vertex ? Bytecode{vertexSpirv} : textured ? Bytecode{texturedSpirv} : Bytecode{fragmentSpirv};
-        info.format = SDL_GPU_SHADERFORMAT_SPIRV;
-#ifdef FUNGL_HAS_DXIL
-
-        if ((SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) == 0)
+        enum class ShaderEntry : std::uint8_t
         {
-            code = vertex ? Bytecode{vertexDxil} : textured ? Bytecode{texturedDxil} : Bytecode{fragmentDxil};
-            info.format = SDL_GPU_SHADERFORMAT_DXIL;
-        }
-
-#endif
-#endif
-        info.code = std::data(code);
-        info.code_size = std::size(code);
-        info.entrypoint = vertex ? "vertexMain" : textured ? "texturedMain" : "fragmentMain";
-        info.stage = vertex ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT;
-        info.num_uniform_buffers = vertex || textured ? 1 : 0;
-        info.num_samplers = textured ? 1 : 0;
-
-        Shader shader{SDL_CreateGPUShader(device, &info), {device}};
-
-        if (!shader)
-        {
-            return sdlError(ErrorCode::ShaderCreationFailed, "SDL_CreateGPUShader");
-        }
-
-        return shader;
-    }
-
-    [[nodiscard]] auto createPipeline(SDL_GPUDevice* device, SDL_Window* window, ShaderEntry fragmentEntry = ShaderEntry::Fill)
-        -> std::expected<Pipeline, Error>
-    {
-        auto vertex = createShader(device, ShaderEntry::Vertex);
-
-        if (!vertex)
-        {
-            return std::unexpected{std::move(vertex.error())};
-        }
-
-        auto fragment = createShader(device, fragmentEntry);
-
-        if (!fragment)
-        {
-            return std::unexpected{std::move(fragment.error())};
-        }
-
-        SDL_GPUColorTargetDescription target{};
-        target.format = SDL_GetGPUSwapchainTextureFormat(device, window);
-
-        if (target.format == SDL_GPU_TEXTUREFORMAT_INVALID)
-        {
-            return sdlError(ErrorCode::PipelineCreationFailed, "SDL_GetGPUSwapchainTextureFormat");
-        }
-
-        target.blend_state.enable_blend = true;
-        target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
-        target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
-        target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-        target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
-        target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-        target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-
-        // Triangle.slang consumes window coordinates, RGBA, and texture coordinates in texels.
-        static_assert(std::is_standard_layout_v<Vertex> && sizeof(Vertex) == 8 * sizeof(float));
-        constexpr SDL_GPUVertexBufferDescription layout{0, sizeof(Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0};
-        constexpr std::array attributes{
-            SDL_GPUVertexAttribute{0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(Vertex, x)},
-            SDL_GPUVertexAttribute{1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(Vertex, color)},
-            SDL_GPUVertexAttribute{2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(Vertex, texCoord)},
+            Vertex,
+            Fill,
+            Textured
         };
 
-        SDL_GPUGraphicsPipelineCreateInfo info{};
-        info.vertex_input_state = {&layout, 1, std::data(attributes), std::size(attributes)};
-        info.vertex_shader = vertex->get();
-        info.fragment_shader = fragment->get();
-        info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-        info.target_info.color_target_descriptions = &target;
-        info.target_info.num_color_targets = 1;
-
-        Pipeline pipeline{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
-
-        if (!pipeline)
+        [[nodiscard]] auto CreateShader(SDL_GPUDevice* device, ShaderEntry entry) -> std::expected<Shader, Error>
         {
-            return sdlError(ErrorCode::PipelineCreationFailed, "SDL_CreateGPUGraphicsPipeline");
+            const bool vertex = entry == ShaderEntry::Vertex;
+            const bool textured = entry == ShaderEntry::Textured;
+            using Bytecode = std::span<const Uint8>;
+            SDL_GPUShaderCreateInfo info{};
+#ifdef __EMSCRIPTEN__
+            const Bytecode code{triangleWgsl};
+            info.format = ShaderFormats;
+#elifdef __APPLE__
+            const auto fragment = textured ? Bytecode{texturedMsl} : Bytecode{fragmentMsl};
+            const auto code = vertex ? Bytecode{vertexMsl} : fragment;
+            info.format = ShaderFormats;
+#else
+            const auto fragment = textured ? Bytecode{texturedSpirv} : Bytecode{fragmentSpirv};
+            auto code = vertex ? Bytecode{vertexSpirv} : fragment;
+            info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+#ifdef FUNGL_HAS_DXIL
+
+            if ((SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) == 0)
+            {
+                const auto dxilFragment = textured ? Bytecode{texturedDxil} : Bytecode{fragmentDxil};
+                code = vertex ? Bytecode{vertexDxil} : dxilFragment;
+                info.format = SDL_GPU_SHADERFORMAT_DXIL;
+            }
+
+#endif
+#endif
+            info.code = std::data(code);
+            info.code_size = std::size(code);
+            const auto* fragmentName = textured ? "texturedMain" : "fragmentMain";
+            info.entrypoint = vertex ? "vertexMain" : fragmentName;
+            info.stage = vertex ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT;
+            info.num_uniform_buffers = vertex || textured ? 1 : 0;
+            info.num_samplers = textured ? 1 : 0;
+
+            Shader shader{SDL_CreateGPUShader(device, &info), {device}};
+
+            if (!shader)
+            {
+                return SDLError(ErrorCode::ShaderCreationFailed, "SDL_CreateGPUShader");
+            }
+
+            return shader;
         }
 
-        return pipeline;
+        [[nodiscard]] auto CreatePipeline(SDL_GPUDevice* device, SDL_Window* window, ShaderEntry fragmentEntry) -> std::expected<Pipeline, Error>
+        {
+            auto vertex = CreateShader(device, ShaderEntry::Vertex);
+
+            if (!vertex)
+            {
+                return std::unexpected{std::move(vertex.error())};
+            }
+
+            auto fragment = CreateShader(device, fragmentEntry);
+
+            if (!fragment)
+            {
+                return std::unexpected{std::move(fragment.error())};
+            }
+
+            SDL_GPUColorTargetDescription target{};
+            target.format = SDL_GetGPUSwapchainTextureFormat(device, window);
+
+            if (target.format == SDL_GPU_TEXTUREFORMAT_INVALID)
+            {
+                return SDLError(ErrorCode::PipelineCreationFailed, "SDL_GetGPUSwapchainTextureFormat");
+            }
+
+            target.blend_state.enable_blend = true;
+            target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+            target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+
+            // Triangle.slang consumes window coordinates, RGBA, and texture coordinates in texels.
+            constexpr auto floatsPerVertex = 8;
+            static_assert(std::is_standard_layout_v<Vertex> && sizeof(Vertex) == floatsPerVertex * sizeof(float));
+            constexpr SDL_GPUVertexBufferDescription layout{
+                .slot = 0, .pitch = sizeof(Vertex), .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX, .instance_step_rate = 0};
+            constexpr std::array attributes{
+                SDL_GPUVertexAttribute{.location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, .offset = offsetof(Vertex, x)},
+                SDL_GPUVertexAttribute{
+                    .location = 1, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, .offset = offsetof(Vertex, color)},
+                SDL_GPUVertexAttribute{
+                    .location = 2, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, .offset = offsetof(Vertex, texCoord)},
+            };
+
+            SDL_GPUGraphicsPipelineCreateInfo info{};
+            info.vertex_input_state = {.vertex_buffer_descriptions = &layout,
+                                       .num_vertex_buffers = 1,
+                                       .vertex_attributes = std::data(attributes),
+                                       .num_vertex_attributes = std::size(attributes)};
+            info.vertex_shader = vertex->get();
+            info.fragment_shader = fragment->get();
+            info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            info.target_info.color_target_descriptions = &target;
+            info.target_info.num_color_targets = 1;
+
+            Pipeline pipeline{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
+
+            if (!pipeline)
+            {
+                return SDLError(ErrorCode::PipelineCreationFailed, "SDL_CreateGPUGraphicsPipeline");
+            }
+
+            return pipeline;
+        }
     }
 
+    [[nodiscard]] extern auto CreateFillPipeline(SDL_GPUDevice* device, SDL_Window* window) -> std::expected<Pipeline, Error>
+    {
+        return CreatePipeline(device, window, ShaderEntry::Fill);
+    }
+
+    // Window::Surface owns the renderer in the surface partition.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
     class TriangleRenderer
     {
     public:
@@ -178,24 +198,24 @@ namespace fungl::detail
 
             if (!commands)
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_AcquireGPUCommandBuffer");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_AcquireGPUCommandBuffer");
             }
 
             SDL_GPUColorTargetInfo target{};
 
             if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands.get(), window, &target.texture, nullptr, nullptr))
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_WaitAndAcquireGPUSwapchainTexture");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_WaitAndAcquireGPUSwapchainTexture");
             }
 
             // After acquisition SDL requires submission even if recording fails.
             commands.get_deleter() = SDL_SubmitGPUCommandBuffer;
-            const bool drawable = target.texture && size.width > 0 && size.height > 0;
+            const bool drawable = target.texture != nullptr && size.width > 0 && size.height > 0;
             const auto recorded = drawable ? recordFrame(device, window, commands.get(), target, size) : std::expected<void, Error>{};
 
             if (!SDL_SubmitGPUCommandBuffer(commands.release()))
             {
-                auto error = sdlError(ErrorCode::PresentationFailed, "SDL_SubmitGPUCommandBuffer");
+                auto error = SDLError(ErrorCode::PresentationFailed, "SDL_SubmitGPUCommandBuffer");
                 // The uploads were recorded but may never have reached the GPU.
                 textures_ = {};
                 needsUpload_ = !std::empty(frame_.triangles());
@@ -223,14 +243,14 @@ namespace fungl::detail
                 }
             }
 
-            target.clear_color = {clearColor_.r, clearColor_.g, clearColor_.b, clearColor_.a};
+            target.clear_color = {.r = clearColor_.r, .g = clearColor_.g, .b = clearColor_.b, .a = clearColor_.a};
             target.load_op = SDL_GPU_LOADOP_CLEAR;
             target.store_op = SDL_GPU_STOREOP_STORE;
             const RenderPass pass{SDL_BeginGPURenderPass(commands, &target, 1, nullptr), SDL_EndGPURenderPass};
 
             if (!pass)
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_BeginGPURenderPass");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_BeginGPURenderPass");
             }
 
             if (!std::empty(frame_.triangles()))
@@ -244,7 +264,7 @@ namespace fungl::detail
         [[nodiscard]] auto uploadFrame(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands) -> std::expected<void, Error>
         {
             auto uploaded = vertices_.upload(device, commands, frame_.triangles());
-            const auto runs = textureRuns(frame_);
+            const auto runs = TextureRuns(frame_);
 
             if (!uploaded || std::empty(runs))
             {
@@ -253,7 +273,7 @@ namespace fungl::detail
 
             if (!texturedPipeline_)
             {
-                auto pipeline = createPipeline(device, window, ShaderEntry::Textured);
+                auto pipeline = CreatePipeline(device, window, ShaderEntry::Textured);
 
                 if (!pipeline)
                 {
@@ -269,13 +289,13 @@ namespace fungl::detail
         auto drawBatch(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass, Size size) const noexcept -> void
         {
             constexpr Uint32 verticesPerTriangle = std::tuple_size_v<Triangle>;
-            const std::array transform{2.0f / static_cast<float>(size.width), -2.0f / static_cast<float>(size.height), -1.0f, 1.0f};
+            const std::array transform{2.0F / static_cast<float>(size.width), -2.0F / static_cast<float>(size.height), -1.0F, 1.0F};
             const auto triangles = frame_.triangles();
             const auto bind = [&](const Pipeline& pipeline)
             {
                 SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
                 vertices_.bind(pass);
-                SDL_PushGPUVertexUniformData(commands, 0, std::data(transform), sizeof(transform));
+                SDL_PushGPUVertexUniformData(commands, 0, std::data(transform), static_cast<Uint32>(std::span{transform}.size_bytes()));
             };
 
             // Keep each contiguous range of shapes batched, in submission order.
@@ -289,7 +309,7 @@ namespace fungl::detail
                 }
             };
 
-            for (const auto& run : textureRuns(frame_))
+            for (const auto& run : TextureRuns(frame_))
             {
                 const auto offset = static_cast<Uint32>(run.firstTriangle * verticesPerTriangle);
                 drawShapes(offset);

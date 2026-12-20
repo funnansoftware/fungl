@@ -22,21 +22,17 @@ export namespace fungl
 
         [[nodiscard]] auto measure(std::u8string_view utf8) const -> std::expected<Size, Error>
         {
-            return measure(bytes(utf8));
+            return measureBytes(std::as_bytes(std::span{utf8}));
         }
 
     private:
         friend class Text;
         struct Face;
 
-        [[nodiscard]] static auto bytes(std::u8string_view utf8) noexcept -> std::string_view
-        {
-            return {reinterpret_cast<const char*>(std::data(utf8)), std::size(utf8)};
-        }
-
         explicit Font(std::unique_ptr<Face> face) noexcept;
         [[nodiscard]] static auto fromStream(std::unique_ptr<Face> face, float size) -> std::expected<Font, Error>;
-        [[nodiscard]] auto prepare(std::string_view utf8) const -> std::expected<std::string, Error>;
+        [[nodiscard]] auto prepare(std::span<const std::byte> utf8) const -> std::expected<std::string, Error>;
+        [[nodiscard]] auto measureBytes(std::span<const std::byte> utf8) const -> std::expected<Size, Error>;
 
         std::unique_ptr<Face> face_;
     };

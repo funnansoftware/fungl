@@ -11,18 +11,42 @@ namespace
     class Triangle : public ::testing::Test
     {
     protected:
-        enum class Scene
+        enum class Scene : std::uint8_t
         {
             Gradient,
             Grid,
             Clear
         };
 
+        auto present(Scene scene) -> void
+        {
+            const auto processed = window_->processEvents();
+            ASSERT_TRUE(processed) << processed.error().message;
+            ASSERT_TRUE(window_->isOpen());
+            const auto size = window_->size();
+            ASSERT_TRUE(size) << size.error().message;
+            ASSERT_GT(size->width, 0);
+            ASSERT_GT(size->height, 0);
+            const auto presented = draw(*size, scene);
+            ASSERT_TRUE(presented) << presented.error().message;
+        }
+
+        auto closeWindow() -> void
+        {
+            window_->sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
+            ASSERT_TRUE(window_->processEvents());
+            EXPECT_FALSE(window_->isOpen());
+        }
+
+    private:
         std::expected<fungl::Window, fungl::Error> window_{fungl::Window::create()};
+        std::optional<fungl::Text> label_;
+        std::optional<fungl::Texture> texture_;
 
         [[nodiscard]] auto draw(fungl::Size size, Scene scene = Scene::Gradient) -> std::expected<void, fungl::Error>
         {
-            window_->clear({0.035f, 0.05f, 0.105f});
+            constexpr fungl::Color background{.r = 0.035F, .g = 0.05F, .b = 0.105F};
+            window_->clear(background);
 
             if (scene == Scene::Gradient)
             {
@@ -36,136 +60,159 @@ namespace
             return window_->display();
         }
 
-    private:
-        std::optional<fungl::Text> label_;
-        std::optional<fungl::Texture> texture_;
-
         auto drawGrid(fungl::Size size) -> void
         {
             constexpr int columns = 32;
             constexpr int rows = 16;
-            fungl::Rectangle cell{.size = {size.width / columns, size.height / rows}, .color = {1, 0, 0}};
+            fungl::Rectangle cell{.size = {.width = size.width / columns, .height = size.height / rows}, .color = {.r = 1, .g = 0, .b = 0}};
 
             for (int row = 0; row < rows; ++row)
             {
                 for (int column = 0; column < columns; ++column)
                 {
-                    cell.position = {static_cast<float>(column * size.width / columns), static_cast<float>(row * size.height / rows)};
+                    // Snap cell origins to whole pixels before converting to window coordinates.
+                    const int x = (column * size.width) / columns;
+                    const int y = (row * size.height) / rows;
+                    cell.position = {.x = static_cast<float>(x), .y = static_cast<float>(y)};
                     window_->draw(cell);
                 }
             }
 
             // The final cell turns purple only if both layers survive in submission order.
-            cell.color = {0, 0, 1, 0.5f};
+            constexpr fungl::Color translucentBlue{.b = 1, .a = 0.5F};
+            cell.color = translucentBlue;
             window_->draw(cell);
         }
 
-        auto drawSprites(fungl::Point position) -> void
+        auto drawSprites(fungl::Point position, const fungl::Texture& texture) -> void
         {
-            constexpr fungl::Size size{64, 64};
-            window_->draw(fungl::Rectangle{.position = position, .size = {112, 64}, .color = {0, 0, 0}});
-            window_->draw(fungl::Sprite{.texture = *texture_, .position = position, .size = size});
+            constexpr fungl::Size size{.width = 64, .height = 64};
+            const fungl::Rectangle panel{.position = position, .size = {.width = 112, .height = size.height}, .color = {.r = 0, .g = 0, .b = 0}};
+            window_->draw(panel);
+            window_->draw(fungl::Sprite{.texture = texture, .position = position, .size = size});
 
             // Overlap the first sprite with a tinted copy of its translucent white texel.
-            window_->draw(fungl::Sprite{
-                .texture = *texture_,
-                .position = {position.x + 48, position.y},
+            const fungl::Sprite tinted{
+                .texture = texture,
+                .position = {.x = position.x + 48, .y = position.y},
                 .size = size,
-                .source = {1, 1, 1, 1},
-                .color = {1, 0.5f, 0.25f, 0.5f},
-            });
-            window_->draw(fungl::Rectangle{.position = {position.x + 76, position.y}, .size = {8, 64}, .color = {0, 1, 1}});
+                .source = {.x = 1, .y = 1, .width = 1, .height = 1},
+                .color = {.r = 1, .g = 0.5F, .b = 0.25F, .a = 0.5F},
+            };
+            window_->draw(tinted);
+            const fungl::Rectangle stripe{
+                .position = {.x = position.x + 76, .y = position.y}, .size = {.width = 8, .height = 64}, .color = {.r = 0, .g = 1, .b = 1}};
+            window_->draw(stripe);
 
             // Rotate around an off-center origin so the tall result lines up with the panel.
-            window_->draw(fungl::Sprite{
-                .texture = *texture_,
-                .position = {position.x - 32, position.y + 16},
-                .size = {64, 40},
-                .origin = {16, 8},
+            const fungl::Sprite rotated{
+                .texture = texture,
+                .position = {.x = position.x - 32, .y = position.y + 16},
+                .size = {.width = 64, .height = 40},
+                .origin = {.x = 16, .y = 8},
                 .rotation = 90,
                 .flipX = true,
-            });
+            };
+            window_->draw(rotated);
         }
 
         auto drawGradient(fungl::Size size) -> void
         {
-            constexpr float halfHeightRatio = 0.34f;
+            if (!label_ || !texture_)
+            {
+                FAIL() << "The gradient scene requires a label and a texture";
+            }
+
+            auto& label = *label_;
+            constexpr float halfHeightRatio = 0.34F;
             const auto [width, height] = size;
-            const float x = static_cast<float>(width) * 0.5f;
-            const float y = static_cast<float>(height) * 0.5f;
-            const float extent = static_cast<float>(std::min(width, height));
+            const float x = static_cast<float>(width) * 0.5F;
+            const float y = static_cast<float>(height) * 0.5F;
+            const auto extent = static_cast<float>(std::min(width, height));
             const float halfHeight = extent * halfHeightRatio;
-            const float halfWidth = 2.0f * halfHeight / std::numbers::sqrt3_v<float>;
+            const float halfWidth = 2.0F * halfHeight / std::numbers::sqrt3_v<float>;
 
             // The translucent inset should show the background even at the corners.
             const fungl::Triangle triangle{
-                fungl::Vertex{x, y - halfHeight, {1.0f, 0.0f, 0.0f}},
-                fungl::Vertex{x - halfWidth, y + halfHeight, {0.0f, 0.0f, 1.0f}},
-                fungl::Vertex{x + halfWidth, y + halfHeight, {0.0f, 0.95f, 0.0f}},
-                fungl::Outline{.color = {1, 1, 1, 0.5f}, .thickness = extent * 0.02f},
+                fungl::Vertex{.x = x, .y = y - halfHeight, .color = {.r = 1.0F, .g = 0.0F, .b = 0.0F}},
+                fungl::Vertex{.x = x - halfWidth, .y = y + halfHeight, .color = {.r = 0.0F, .g = 0.0F, .b = 1.0F}},
+                fungl::Vertex{.x = x + halfWidth, .y = y + halfHeight, .color = {.r = 0.0F, .g = 0.95F, .b = 0.0F}},
+                fungl::Outline{.color = {.r = 1, .g = 1, .b = 1, .a = 0.5F}, .thickness = extent * 0.02F},
             };
 
             const fungl::Rectangle base{
-                .position = {x - halfWidth, static_cast<float>(height) * 0.9f},
-                .size = {static_cast<int>(2.0f * halfWidth), height / 20},
-                .color = {1.0f, 0.75f, 0.25f},
-                .outline = {.color = {1, 0.25f, 0}, .thickness = extent * 0.015f},
-                .radius = extent * 0.02f,
+                .position = {.x = x - halfWidth, .y = static_cast<float>(height) * 0.9F},
+                .size = {.width = static_cast<int>(2.0F * halfWidth), .height = height / 20},
+                .color = {.r = 1.0F, .g = 0.75F, .b = 0.25F},
+                .outline = {.color = {.r = 1, .g = 0.25F, .b = 0}, .thickness = extent * 0.015F},
+                .radius = extent * 0.02F,
             };
 
-            window_->draw(test::TriangleWithBase{triangle, base});
+            window_->draw(test::TriangleWithBase{.triangle = triangle, .base = base});
 
-            const float left = x * 0.25f;
+            const float left = x * 0.25F;
             const float radius = extent / 16;
-            window_->draw(fungl::Line{
-                .start = {left - radius, y * 0.5f + radius},
-                .end = {left + radius, y * 0.5f - radius},
-                .thickness = radius * 0.5f,
-                .color = {1, 0.25f, 0.5f},
-            });
+            const fungl::Line line{
+                .start = {.x = left - radius, .y = (y * 0.5F) + radius},
+                .end = {.x = left + radius, .y = (y * 0.5F) - radius},
+                .thickness = radius * 0.5F,
+                .color = {.r = 1, .g = 0.25F, .b = 0.5F},
+            };
+            window_->draw(line);
 
-            window_->draw(fungl::Circle{
-                .center = {left, y},
+            const fungl::Circle circle{
+                .center = {.x = left, .y = y},
                 .radius = radius,
-                .color = {0.25f, 1, 1},
-                .outline = {.color = {0, 0.5f, 1}, .thickness = extent * 0.01f},
-            });
+                .color = {.r = 0.25F, .g = 1, .b = 1},
+                .outline = {.color = {.r = 0, .g = 0.5F, .b = 1}, .thickness = extent * 0.01F},
+            };
+            window_->draw(circle);
 
-            window_->draw(fungl::Ellipse{
-                .center = {left, y * 1.5f},
+            const fungl::Ellipse ellipse{
+                .center = {.x = left, .y = y * 1.5F},
                 .radiusX = 2 * radius,
                 .radiusY = radius,
-                .color = {0.75f, 0.5f, 1},
-                .outline = {.color = {1, 0.25f, 0.75f}, .thickness = extent * 0.02f},
-            });
+                .color = {.r = 0.75F, .g = 0.5F, .b = 1},
+                .outline = {.color = {.r = 1, .g = 0.25F, .b = 0.75F}, .thickness = extent * 0.02F},
+            };
+            window_->draw(ellipse);
 
-            drawSprites({x * 1.5f, y * 0.5f - 32});
+            const float panelX = x * 1.5F;
+            constexpr float panelHalfHeight = 32;
+            drawSprites({.x = panelX, .y = (y / 2) - panelHalfHeight}, *texture_);
 
             // Text must blend with the panel, then the underline must cover the descender.
-            label_->position = {x * 1.5f, y - 32};
-            window_->draw(fungl::Rectangle{.position = label_->position, .size = label_->size(), .color = {0, 0.25f, 0.5f}});
-            window_->draw(*label_);
-            window_->draw(fungl::Rectangle{.position = {label_->position.x, y - 3}, .size = {label_->size().width, 2}, .color = {0, 1, 1}});
+            label.position = {.x = panelX, .y = y - panelHalfHeight};
+            const fungl::Rectangle panel{.position = label.position, .size = label.size(), .color = {.r = 0, .g = 0.25F, .b = 0.5F}};
+            window_->draw(panel);
+            window_->draw(label);
+            const fungl::Rectangle underline{.position = {.x = label.position.x, .y = y - 3},
+                                             .size = {.width = label.size().width, .height = 2},
+                                             .color = {.r = 0, .g = 1, .b = 1}};
+            window_->draw(underline);
         }
 
+    protected:
         auto SetUp() -> void override
         {
             ASSERT_TRUE(window_) << window_.error().message;
-            const auto font = fungl::Font::create(test::fontData(), 32);
+            constexpr float fontSize = 32;
+            const auto font = fungl::Font::create(test::fontData(), fontSize);
             ASSERT_TRUE(font) << font.error().message;
             auto label = fungl::Text::create(*font, u8"fungl\nT\u00E9st");
             ASSERT_TRUE(label) << label.error().message;
             label_.emplace(std::move(*label));
-            label_->color = {1, 0.5f, 0, 0.5f};
+            constexpr fungl::Color labelColor{.r = 1, .g = 0.5F, .b = 0, .a = 0.5F};
+            label_->color = labelColor;
 
             constexpr std::array pixels{
-                fungl::Pixel{255, 0, 0},
-                fungl::Pixel{0, 255, 0},
-                fungl::Pixel{0, 0, 255},
-                fungl::Pixel{255, 255, 255, 128},
+                fungl::Pixel{.r = 255, .g = 0, .b = 0},
+                fungl::Pixel{.r = 0, .g = 255, .b = 0},
+                fungl::Pixel{.r = 0, .g = 0, .b = 255},
+                fungl::Pixel{.r = 255, .g = 255, .b = 255, .a = 128},
             };
 
-            const auto image = fungl::Image::create(fungl::Size{2, 2}, pixels);
+            const auto image = fungl::Image::create(fungl::Size{.width = 2, .height = 2}, pixels);
             ASSERT_TRUE(image) << image.error().message;
             auto texture = fungl::Texture::create(*image);
             ASSERT_TRUE(texture) << texture.error().message;
@@ -193,22 +240,14 @@ GPU_TEST_F(Triangle, PresentsColoredTriangle)
 {
     // Grow the batch to 1,026 triangles, clear without drawing, then reuse the buffer.
     constexpr std::array scenes{Scene::Gradient, Scene::Grid, Scene::Clear, Scene::Gradient};
-    constexpr std::size_t frameCount = 3 * std::size(scenes);
 
-    for (std::size_t frame = 0; frame < frameCount; ++frame)
+    for (int repeat = 0; repeat < 3; ++repeat)
     {
-        const auto processed = window_->processEvents();
-        ASSERT_TRUE(processed) << processed.error().message;
-        ASSERT_TRUE(window_->isOpen());
-        const auto size = window_->size();
-        ASSERT_TRUE(size) << size.error().message;
-        ASSERT_GT(size->width, 0);
-        ASSERT_GT(size->height, 0);
-        const auto presented = draw(*size, scenes[frame % std::size(scenes)]);
-        ASSERT_TRUE(presented) << presented.error().message;
+        for (const auto scene : scenes)
+        {
+            ASSERT_NO_FATAL_FAILURE(present(scene));
+        }
     }
 
-    window_->sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
-    ASSERT_TRUE(window_->processEvents());
-    EXPECT_FALSE(window_->isOpen());
+    closeWindow();
 }

@@ -9,12 +9,15 @@ import :error;
 import :gpu_deleter;
 import :pixel;
 import :sdl_error;
+import :text_mask;
 import :texture_resource;
 import :texture_run;
 import :texture_upload;
 
 namespace fungl::detail
 {
+    // TriangleRenderer stores these bindings by value in the renderer partition.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
     class TextureBindings
     {
     public:
@@ -24,28 +27,29 @@ namespace fungl::detail
             for (const auto& run : runs)
             {
                 const auto* mask = std::get_if<Mask>(&run.source);
-                auto& sampler = mask ? linear_ : nearest_;
+                const bool isMask = mask != nullptr;
+                auto& sampler = isMask ? linear_ : nearest_;
 
                 if (!sampler)
                 {
                     SDL_GPUSamplerCreateInfo info{};
-                    info.min_filter = info.mag_filter = mask ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
+                    info.min_filter = info.mag_filter = isMask ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
                     info.address_mode_u = info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
                     sampler = Sampler{SDL_CreateGPUSampler(device, &info), {device}};
 
                     if (!sampler)
                     {
-                        return sdlError(ErrorCode::PresentationFailed, "SDL_CreateGPUSampler");
+                        return SDLError(ErrorCode::PresentationFailed, "SDL_CreateGPUSampler");
                     }
                 }
 
                 // Sprites already own their GPU texture. Only text needs a per-window upload.
-                if (!mask || masks_.contains(*mask))
+                if (!isMask || masks_.contains(*mask))
                 {
                     continue;
                 }
 
-                auto texture = uploadTexture(device, commands, (*mask)->size, std::span{(*mask)->pixels}, ErrorCode::PresentationFailed);
+                auto texture = UploadTexture(device, commands, (*mask)->size, std::span{(*mask)->pixels}, ErrorCode::PresentationFailed);
 
                 if (!texture)
                 {
@@ -67,24 +71,25 @@ namespace fungl::detail
         {
             SDL_GPUTextureSamplerBinding binding{};
             const auto* mask = std::get_if<Mask>(&run.source);
+            const bool isMask = mask != nullptr;
             Size size{};
 
-            if (mask)
+            if (isMask)
             {
-                binding = {masks_.find(*mask)->second.get(), linear_.get()};
+                binding = {.texture = masks_.find(*mask)->second.get(), .sampler = linear_.get()};
                 size = (*mask)->size;
             }
             else
             {
                 const auto& resource = *std::get<std::shared_ptr<const TextureResource>>(run.source);
-                binding = {resource.texture.get(), nearest_.get()};
+                binding = {.texture = resource.texture.get(), .sampler = nearest_.get()};
                 size = resource.size;
             }
 
             SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
-            const auto width = mask ? textureWidth<std::uint8_t>(size.width) : textureWidth<Pixel>(size.width);
-            const std::array info{1.0f / static_cast<float>(width), 1.0f / static_cast<float>(size.height), mask ? 1.0f : 0.0f, 0.0f};
-            SDL_PushGPUFragmentUniformData(commands, 0, std::data(info), sizeof(info));
+            const auto width = isMask ? TextureWidth<std::uint8_t>(size.width) : TextureWidth<Pixel>(size.width);
+            const std::array info{1.0F / static_cast<float>(width), 1.0F / static_cast<float>(size.height), isMask ? 1.0F : 0.0F, 0.0F};
+            SDL_PushGPUFragmentUniformData(commands, 0, std::data(info), static_cast<Uint32>(std::span{info}.size_bytes()));
         }
 
     private:

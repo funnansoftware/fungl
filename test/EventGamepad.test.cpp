@@ -14,8 +14,16 @@ namespace
     protected:
         using Event = fungl::EventGamepad;
 
-        SDL_JoystickID device_{};
-        bool hostInitialized_{};
+        [[nodiscard]] auto device() const -> SDL_JoystickID
+        {
+            return device_;
+        }
+
+        [[nodiscard]] auto initializeHost() -> bool
+        {
+            hostInitialized_ = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+            return hostInitialized_;
+        }
 
         [[nodiscard]] auto attachGamepad() -> bool
         {
@@ -57,10 +65,9 @@ namespace
             return SDL_PushEvent(&event);
         }
 
-    private:
         auto TearDown() -> void override
         {
-            if (device_ && SDL_IsJoystickVirtual(device_))
+            if (device_ != 0 && SDL_IsJoystickVirtual(device_))
             {
                 EXPECT_TRUE(SDL_DetachVirtualJoystick(device_)) << SDL_GetError();
             }
@@ -70,6 +77,10 @@ namespace
                 SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
             }
         }
+
+    private:
+        SDL_JoystickID device_{};
+        bool hostInitialized_{};
     };
 }
 
@@ -83,26 +94,27 @@ GPU_TEST_F(EventGamepad, BroadcastsConnectionsAndRoutesButtonsByFocus)
     const WindowList windows{SDL_GetWindows(&count), SDL_free};
     ASSERT_TRUE(windows) << SDL_GetError();
     ASSERT_EQ(count, 2);
-    const auto firstId = SDL_GetWindowID(windows[0]);
-    const auto secondId = firstId == windowId_ ? SDL_GetWindowID(windows[1]) : firstId;
-    ASSERT_NE(secondId, 0u) << SDL_GetError();
+    const std::span openWindows{windows.get(), static_cast<std::size_t>(count)};
+    const auto firstId = SDL_GetWindowID(openWindows.front());
+    const auto secondId = firstId == windowId() ? SDL_GetWindowID(openWindows.back()) : firstId;
+    ASSERT_NE(secondId, 0U) << SDL_GetError();
 
-    window_->handleEvent(collect(firstEvents));
+    window().handleEvent(collect(firstEvents));
     second->handleEvent(collect(secondEvents));
     ASSERT_TRUE(attachGamepad()) << SDL_GetError();
-    ASSERT_TRUE(window_->processEvents());
+    ASSERT_TRUE(window().processEvents());
     ASSERT_TRUE(second->processEvents());
-    ASSERT_NE(SDL_GetGamepadFromID(device_), nullptr);
-    ASSERT_EQ(std::size(firstEvents), 1u);
-    ASSERT_EQ(std::size(secondEvents), 1u);
-    EXPECT_EQ(firstEvents[0].type, Event::Type::Connected);
-    EXPECT_EQ(secondEvents[0].type, Event::Type::Connected);
+    ASSERT_NE(SDL_GetGamepadFromID(device()), nullptr);
+    ASSERT_EQ(std::size(firstEvents), 1U);
+    ASSERT_EQ(std::size(secondEvents), 1U);
+    EXPECT_EQ(firstEvents.front().type, Event::Type::Connected);
+    EXPECT_EQ(secondEvents.front().type, Event::Type::Connected);
 
     // Queue both focus changes before polling so routing has to respect event order.
-    ASSERT_TRUE(focus(windowId_)) << SDL_GetError();
+    ASSERT_TRUE(focus(windowId())) << SDL_GetError();
     SDL_Event button{};
     button.gbutton.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
-    button.gbutton.which = device_;
+    button.gbutton.which = device();
     button.gbutton.button = SDL_GAMEPAD_BUTTON_SOUTH;
     button.gbutton.down = true;
     ASSERT_TRUE(SDL_PushEvent(&button)) << SDL_GetError();
@@ -111,103 +123,104 @@ GPU_TEST_F(EventGamepad, BroadcastsConnectionsAndRoutesButtonsByFocus)
     button.gbutton.down = false;
     ASSERT_TRUE(SDL_PushEvent(&button)) << SDL_GetError();
     ASSERT_TRUE(second->processEvents());
-    ASSERT_TRUE(window_->processEvents());
-    ASSERT_EQ(std::size(firstEvents), 2u);
-    ASSERT_EQ(std::size(secondEvents), 2u);
-    EXPECT_EQ(firstEvents[1].type, Event::Type::ButtonPressed);
-    EXPECT_EQ(firstEvents[1].button, Event::Button::South);
-    EXPECT_EQ(secondEvents[1].type, Event::Type::ButtonReleased);
-    EXPECT_EQ(secondEvents[1].button, Event::Button::South);
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_EQ(std::size(firstEvents), 2U);
+    ASSERT_EQ(std::size(secondEvents), 2U);
+    EXPECT_EQ(firstEvents.back().type, Event::Type::ButtonPressed);
+    EXPECT_EQ(firstEvents.back().button, Event::Button::South);
+    EXPECT_EQ(secondEvents.back().type, Event::Type::ButtonReleased);
+    EXPECT_EQ(secondEvents.back().button, Event::Button::South);
 
-    ASSERT_TRUE(SDL_DetachVirtualJoystick(device_)) << SDL_GetError();
-    ASSERT_TRUE(window_->processEvents());
+    ASSERT_TRUE(SDL_DetachVirtualJoystick(device())) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
     ASSERT_TRUE(second->processEvents());
-    EXPECT_EQ(SDL_GetGamepadFromID(device_), nullptr);
+    EXPECT_EQ(SDL_GetGamepadFromID(device()), nullptr);
     EXPECT_EQ(firstEvents.back().type, Event::Type::Disconnected);
     EXPECT_EQ(secondEvents.back().type, Event::Type::Disconnected);
 }
 
 GPU_TEST_F(EventGamepad, FindsConnectedGamepadsAfterTheHostConsumedTheirEvents)
 {
-    hostInitialized_ = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
-    ASSERT_TRUE(hostInitialized_) << SDL_GetError();
+    ASSERT_TRUE(initializeHost()) << SDL_GetError();
     ASSERT_TRUE(attachGamepad()) << SDL_GetError();
-    ASSERT_TRUE(window_->processEvents());
-    window_->close();
+    ASSERT_TRUE(window().processEvents());
+    window().close();
     ASSERT_TRUE(SDL_WasInit(SDL_INIT_GAMEPAD));
-    ASSERT_EQ(SDL_GetGamepadFromID(device_), nullptr);
+    ASSERT_EQ(SDL_GetGamepadFromID(device()), nullptr);
 
     std::vector<Event> events;
-    window_ = fungl::Window::create();
-    ASSERT_TRUE(window_) << window_.error().message;
-    window_->handleEvent(collect(events));
-    ASSERT_TRUE(window_->processEvents());
-    ASSERT_NE(SDL_GetGamepadFromID(device_), nullptr);
-    ASSERT_EQ(std::size(events), 1u);
-    EXPECT_EQ(events[0].type, Event::Type::Connected);
+    auto reopened = fungl::Window::create();
+    ASSERT_TRUE(reopened) << reopened.error().message;
+    reopened->handleEvent(collect(events));
+    ASSERT_TRUE(reopened->processEvents());
+    ASSERT_NE(SDL_GetGamepadFromID(device()), nullptr);
+    ASSERT_EQ(std::size(events), 1U);
+    EXPECT_EQ(events.front().type, Event::Type::Connected);
 }
 
 GPU_TEST_F(EventGamepad, NewWindowReceivesExistingConnections)
 {
     ASSERT_TRUE(attachGamepad()) << SDL_GetError();
-    ASSERT_TRUE(window_->processEvents());
+    ASSERT_TRUE(window().processEvents());
     std::vector<Event> events;
     auto second = fungl::Window::create();
     ASSERT_TRUE(second) << second.error().message;
     second->handleEvent(collect(events));
     ASSERT_TRUE(second->processEvents());
-    ASSERT_EQ(std::size(events), 1u);
-    EXPECT_EQ(events[0].type, Event::Type::Connected);
+    ASSERT_EQ(std::size(events), 1U);
+    EXPECT_EQ(events.front().type, Event::Type::Connected);
 }
 
 GPU_TEST_F(EventGamepad, IgnoresInputWhileNoWindowHasFocus)
 {
     std::vector<Event> events;
-    window_->handleEvent(collect(events));
+    window().handleEvent(collect(events));
     ASSERT_TRUE(attachGamepad()) << SDL_GetError();
-    ASSERT_TRUE(window_->processEvents());
+    ASSERT_TRUE(window().processEvents());
     events.clear();
 
-    ASSERT_TRUE(focus(windowId_)) << SDL_GetError();
+    ASSERT_TRUE(focus(windowId())) << SDL_GetError();
     SDL_Event lost{};
     lost.window.type = SDL_EVENT_WINDOW_FOCUS_LOST;
-    lost.window.windowID = windowId_;
+    lost.window.windowID = windowId();
     ASSERT_TRUE(SDL_PushEvent(&lost)) << SDL_GetError();
     ASSERT_TRUE(pushAxis(SDL_GAMEPAD_AXIS_LEFTX, SDL_JOYSTICK_AXIS_MIN));
-    ASSERT_TRUE(focus(windowId_)) << SDL_GetError();
+    ASSERT_TRUE(focus(windowId())) << SDL_GetError();
     ASSERT_TRUE(pushAxis(SDL_GAMEPAD_AXIS_LEFTX, SDL_JOYSTICK_AXIS_MAX));
-    ASSERT_TRUE(window_->processEvents());
-    ASSERT_EQ(std::size(events), 1u);
-    EXPECT_EQ(events[0].type, Event::Type::AxisMoved);
-    EXPECT_FLOAT_EQ(events[0].value, 1.0f);
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_EQ(std::size(events), 1U);
+    EXPECT_EQ(events.front().type, Event::Type::AxisMoved);
+    EXPECT_FLOAT_EQ(events.front().value, 1.0F);
 }
 
 GPU_TEST_F(EventGamepad, NormalizesSignedSticksAndUnipolarTriggers)
 {
     std::vector<Event> events;
-    window_->handleEvent(collect(events));
+    window().handleEvent(collect(events));
     ASSERT_TRUE(attachGamepad()) << SDL_GetError();
-    ASSERT_TRUE(window_->processEvents());
+    ASSERT_TRUE(window().processEvents());
     events.clear();
 
-    ASSERT_TRUE(focus(windowId_)) << SDL_GetError();
+    ASSERT_TRUE(focus(windowId())) << SDL_GetError();
     ASSERT_TRUE(pushAxis(SDL_GAMEPAD_AXIS_LEFTX, SDL_JOYSTICK_AXIS_MIN));
     ASSERT_TRUE(pushAxis(SDL_GAMEPAD_AXIS_LEFTY, SDL_JOYSTICK_AXIS_MIN / 2));
     ASSERT_TRUE(pushAxis(SDL_GAMEPAD_AXIS_RIGHTX, 0));
     ASSERT_TRUE(pushAxis(SDL_GAMEPAD_AXIS_RIGHTY, SDL_JOYSTICK_AXIS_MAX));
     ASSERT_TRUE(pushAxis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER, -1));
     ASSERT_TRUE(pushAxis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MAX));
-    ASSERT_TRUE(window_->processEvents());
+    ASSERT_TRUE(window().processEvents());
 
     using enum Event::Axis;
     constexpr std::array axes{LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger};
-    constexpr std::array values{-1.0f, -0.5f, 0.0f, 1.0f, 0.0f, 1.0f};
+    constexpr std::array values{-1.0F, -0.5F, 0.0F, 1.0F, 0.0F, 1.0F};
+    static_assert(std::size(axes) == std::size(values));
     ASSERT_EQ(std::size(events), std::size(axes));
 
     for (std::size_t i = 0; i < std::size(axes); ++i)
     {
-        EXPECT_EQ(events[i].type, Event::Type::AxisMoved);
-        EXPECT_EQ(events[i].axis, axes[i]);
-        EXPECT_FLOAT_EQ(events[i].value, values[i]);
+        const auto& event = events.at(i);
+        EXPECT_EQ(event.type, Event::Type::AxisMoved);
+        EXPECT_EQ(event.axis, axes.at(i));
+        EXPECT_FLOAT_EQ(event.value, values.at(i));
     }
 }

@@ -16,7 +16,7 @@ namespace fungl
     {
         if (std::empty(image.pixels()))
         {
-            return std::unexpected{Error{ErrorCode::InvalidImage, "Cannot upload an empty image"}};
+            return std::unexpected{Error{.code = ErrorCode::InvalidImage, .message = "Cannot upload an empty image"}};
         }
 
         auto context = Window::Context::acquire();
@@ -33,10 +33,10 @@ namespace fungl
 
         if (!commands)
         {
-            return detail::sdlError(code, "SDL_AcquireGPUCommandBuffer");
+            return detail::SDLError(code, "SDL_AcquireGPUCommandBuffer");
         }
 
-        auto texture = detail::uploadTexture(device.get(), commands.get(), image.size(), image.pixels(), code);
+        auto texture = detail::UploadTexture(device.get(), commands.get(), image.size(), image.pixels(), code);
 
         if (!texture)
         {
@@ -45,7 +45,7 @@ namespace fungl
 
         if (!SDL_SubmitGPUCommandBuffer(commands.release()))
         {
-            return detail::sdlError(code, "SDL_SubmitGPUCommandBuffer");
+            return detail::SDLError(code, "SDL_SubmitGPUCommandBuffer");
         }
 
         return Texture{std::make_shared<detail::TextureResource>(std::move(device), std::move(*texture), image.size())};

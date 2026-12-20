@@ -4,6 +4,7 @@ import std;
 import :draw_list;
 import :graphics;
 import :outline;
+import :outline_point;
 import :point;
 import :triangle;
 
@@ -13,7 +14,7 @@ export namespace fungl
     {
         Point position{};
         Size size{};
-        Color color{1.0f, 1.0f, 1.0f};
+        Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
         Outline outline{};
         float radius{};
 
@@ -28,45 +29,52 @@ export namespace fungl
 
             if (radius > 0 && std::isfinite(radius))
             {
-                return drawRounded(list, inset);
+                drawRounded(list, inset);
+                return;
             }
 
-            const Point topRight{position.x + static_cast<float>(size.width), position.y};
-            const Point bottomLeft{position.x, position.y + static_cast<float>(size.height)};
-            const Point bottomRight{topRight.x, bottomLeft.y};
+            const auto width = static_cast<float>(size.width);
+            const auto height = static_cast<float>(size.height);
+            const Point topRight{.x = position.x + width, .y = position.y};
+            const Point bottomLeft{.x = position.x, .y = position.y + height};
+            const Point bottomRight{.x = topRight.x, .y = bottomLeft.y};
 
-            if (2 * inset >= size.width || 2 * inset >= size.height)
+            if (2 * inset >= width || 2 * inset >= height)
             {
                 list.draw(Triangle{position, topRight, bottomRight, outline.color});
                 list.draw(Triangle{position, bottomRight, bottomLeft, outline.color});
                 return;
             }
 
-            const Point innerTopLeft{position.x + inset, position.y + inset};
-            const Point innerTopRight{topRight.x - inset, innerTopLeft.y};
-            const Point innerBottomLeft{innerTopLeft.x, bottomLeft.y - inset};
-            const Point innerBottomRight{innerTopRight.x, innerBottomLeft.y};
+            const Point innerTopLeft{.x = position.x + inset, .y = position.y + inset};
+            const Point innerTopRight{.x = topRight.x - inset, .y = innerTopLeft.y};
+            const Point innerBottomLeft{.x = innerTopLeft.x, .y = bottomLeft.y - inset};
+            const Point innerBottomRight{.x = innerTopRight.x, .y = innerBottomLeft.y};
             list.draw(Triangle{innerTopLeft, innerTopRight, innerBottomRight, color});
             list.draw(Triangle{innerTopLeft, innerBottomRight, innerBottomLeft, color});
 
             if (inset > 0)
             {
-                detail::drawOutlineEdge(list, position, topRight, innerTopLeft, innerTopRight, outline.color);
-                detail::drawOutlineEdge(list, topRight, bottomRight, innerTopRight, innerBottomRight, outline.color);
-                detail::drawOutlineEdge(list, bottomRight, bottomLeft, innerBottomRight, innerBottomLeft, outline.color);
-                detail::drawOutlineEdge(list, bottomLeft, position, innerBottomLeft, innerTopLeft, outline.color);
+                const detail::OutlinePoint topLeftCorner{.outer = position, .inner = innerTopLeft};
+                const detail::OutlinePoint topRightCorner{.outer = topRight, .inner = innerTopRight};
+                const detail::OutlinePoint bottomRightCorner{.outer = bottomRight, .inner = innerBottomRight};
+                const detail::OutlinePoint bottomLeftCorner{.outer = bottomLeft, .inner = innerBottomLeft};
+                detail::DrawOutlineEdge(list, topLeftCorner, topRightCorner, outline.color);
+                detail::DrawOutlineEdge(list, topRightCorner, bottomRightCorner, outline.color);
+                detail::DrawOutlineEdge(list, bottomRightCorner, bottomLeftCorner, outline.color);
+                detail::DrawOutlineEdge(list, bottomLeftCorner, topLeftCorner, outline.color);
             }
         }
 
     private:
         auto drawRounded(DrawList& list, float thickness) const -> void
         {
-            const float halfWidth = static_cast<float>(size.width) * 0.5f;
-            const float halfHeight = static_cast<float>(size.height) * 0.5f;
-            const Point center{position.x + halfWidth, position.y + halfHeight};
+            const float halfWidth = static_cast<float>(size.width) * 0.5F;
+            const float halfHeight = static_cast<float>(size.height) * 0.5F;
+            const Point center{.x = position.x + halfWidth, .y = position.y + halfHeight};
             const float limit = std::min(halfWidth, halfHeight);
             const float clampedRadius = std::min(radius, limit);
-            const int segments = detail::segmentsPerQuadrant(clampedRadius);
+            const int segments = detail::SegmentsPerQuadrant(clampedRadius);
             const bool covered = thickness >= limit;
             const Color fill = covered ? outline.color : color;
             const float inset = covered ? 0 : thickness;
@@ -78,44 +86,45 @@ export namespace fungl
                 const float margin = std::max(clampedRadius, offset);
                 const float arcRadius = margin - offset;
                 return Point{
-                    center.x + corner.x * (halfWidth - margin) + normal.x * arcRadius,
-                    center.y + corner.y * (halfHeight - margin) + normal.y * arcRadius,
+                    .x = center.x + (corner.x * (halfWidth - margin)) + (normal.x * arcRadius),
+                    .y = center.y + (corner.y * (halfHeight - margin)) + (normal.y * arcRadius),
                 };
             };
 
             // Walk clockwise from the top-left tangent. The first sample of
             // each arc connects to the previous one with a straight edge.
-            constexpr std::array normals{Point{0, -1}, Point{1, 0}, Point{0, 1}, Point{-1, 0}};
-            Point previous = point({-1, -1}, normals[0], 0);
-            Point previousInner = point({-1, -1}, normals[0], inset);
+            constexpr std::array normals{Point{.x = 0, .y = -1}, Point{.x = 1, .y = 0}, Point{.x = 0, .y = 1}, Point{.x = -1, .y = 0}};
+            detail::OutlinePoint previous{
+                .outer = point({.x = -1, .y = -1}, normals.front(), 0),
+                .inner = point({.x = -1, .y = -1}, normals.front(), inset),
+            };
 
             for (std::size_t i = 0; i < std::size(normals); ++i)
             {
-                const Point from = normals[i];
-                const Point to = normals[(i + 1) % std::size(normals)];
-                const Point corner{from.x + to.x, from.y + to.y};
+                const Point from = normals.at(i);
+                const Point to = normals.at((i + 1) % std::size(normals));
+                const Point corner{.x = from.x + to.x, .y = from.y + to.y};
 
                 for (int j = 0; j <= segments; ++j)
                 {
                     const double angle = std::numbers::pi * 0.5 * j / segments;
                     const float cosine = j == segments ? 0 : static_cast<float>(std::cos(angle));
-                    const float sine = static_cast<float>(std::sin(angle));
-                    const Point normal{from.x * cosine + to.x * sine, from.y * cosine + to.y * sine};
+                    const auto sine = static_cast<float>(std::sin(angle));
+                    const Point normal{.x = (from.x * cosine) + (to.x * sine), .y = (from.y * cosine) + (to.y * sine)};
                     const Point outer = point(corner, normal, 0);
-                    const Point inner = inset > 0 ? point(corner, normal, inset) : outer;
+                    const detail::OutlinePoint current{.outer = outer, .inner = inset > 0 ? point(corner, normal, inset) : outer};
 
-                    if (inner.x != previousInner.x || inner.y != previousInner.y)
+                    if (current.inner.x != previous.inner.x || current.inner.y != previous.inner.y)
                     {
-                        list.draw(Triangle{center, previousInner, inner, fill});
+                        list.draw(Triangle{center, previous.inner, current.inner, fill});
                     }
 
-                    if (inset > 0 && (outer.x != previous.x || outer.y != previous.y))
+                    if (inset > 0 && (outer.x != previous.outer.x || outer.y != previous.outer.y))
                     {
-                        detail::drawOutlineEdge(list, previous, outer, previousInner, inner, outline.color);
+                        detail::DrawOutlineEdge(list, previous, current, outline.color);
                     }
 
-                    previous = outer;
-                    previousInner = inner;
+                    previous = current;
                 }
             }
         }

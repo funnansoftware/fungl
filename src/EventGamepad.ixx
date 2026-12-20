@@ -6,7 +6,7 @@ export namespace fungl
 {
     struct EventGamepad
     {
-        enum class Type
+        enum class Type : std::uint8_t
         {
             Unknown,
             Connected,
@@ -17,7 +17,7 @@ export namespace fungl
             AxisMoved
         };
 
-        enum class Button
+        enum class Button : std::uint8_t
         {
             Unknown,
             South,
@@ -48,7 +48,7 @@ export namespace fungl
             Misc6
         };
 
-        enum class Axis
+        enum class Axis : std::uint8_t
         {
             Unknown,
             LeftX,

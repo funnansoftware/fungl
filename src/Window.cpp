@@ -22,24 +22,27 @@ namespace fungl
         EM_ASYNC_JS(void, funglWaitForFrame, (), { await new Promise(requestAnimationFrame); });
 #endif
 
-        [[nodiscard]] auto createWindow(SDL_GPUDevice* device) -> std::expected<ClaimedWindow, Error>
+        namespace
         {
-            constexpr Size initialSize{1280, 720};
-            constexpr auto flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-            std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window{SDL_CreateWindow("fungl", initialSize.width, initialSize.height, flags),
-                                                                             SDL_DestroyWindow};
-
-            if (!window)
+            [[nodiscard]] auto CreateClaimedWindow(SDL_GPUDevice* device) -> std::expected<ClaimedWindow, Error>
             {
-                return sdlError(ErrorCode::WindowCreationFailed, "SDL_CreateWindow");
-            }
+                constexpr Size initialSize{.width = 1280, .height = 720};
+                constexpr auto flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+                std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window{
+                    SDL_CreateWindow("fungl", initialSize.width, initialSize.height, flags), SDL_DestroyWindow};
 
-            if (!SDL_ClaimWindowForGPUDevice(device, window.get()))
-            {
-                return sdlError(ErrorCode::WindowCreationFailed, "SDL_ClaimWindowForGPUDevice");
-            }
+                if (!window)
+                {
+                    return SDLError(ErrorCode::WindowCreationFailed, "SDL_CreateWindow");
+                }
 
-            return ClaimedWindow{window.release(), ReleaseWindow{device}};
+                if (!SDL_ClaimWindowForGPUDevice(device, window.get()))
+                {
+                    return SDLError(ErrorCode::WindowCreationFailed, "SDL_ClaimWindowForGPUDevice");
+                }
+
+                return ClaimedWindow{window.release(), {device}};
+            }
         }
     }
 
@@ -57,14 +60,14 @@ namespace fungl
         }
 
         auto* const device = (*context)->device.get();
-        auto window = detail::createWindow(device);
+        auto window = detail::CreateClaimedWindow(device);
 
         if (!window)
         {
             return std::unexpected{std::move(window.error())};
         }
 
-        auto pipeline = detail::createPipeline(device, window->get());
+        auto pipeline = detail::CreateFillPipeline(device, window->get());
 
         if (!pipeline)
         {
@@ -73,14 +76,14 @@ namespace fungl
 
         auto surface = std::make_shared<Surface>(std::move(*context), std::move(*window), std::move(*pipeline));
 
-        if (!surface->id)
+        if (surface->id == 0)
         {
-            return detail::sdlError(ErrorCode::WindowCreationFailed, "SDL_GetWindowID");
+            return detail::SDLError(ErrorCode::WindowCreationFailed, "SDL_GetWindowID");
         }
 
         if (!SDL_AddEventWatch(Surface::watch, surface.get()))
         {
-            return detail::sdlError(ErrorCode::WindowCreationFailed, "SDL_AddEventWatch");
+            return detail::SDLError(ErrorCode::WindowCreationFailed, "SDL_AddEventWatch");
         }
 
         surface->watching = true;
@@ -89,7 +92,7 @@ namespace fungl
         // A new window may join after the shared queue delivered the connection events.
         for (const auto id : surface->context->gamepads | std::views::keys)
         {
-            surface->events.emplace_back(EventGamepad{EventGamepad::Type::Connected, id});
+            surface->events.emplace_back(EventGamepad{.type = EventGamepad::Type::Connected, .device = id});
         }
 
         return Window{std::move(surface)};

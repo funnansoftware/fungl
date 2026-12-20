@@ -64,7 +64,7 @@ namespace fungl
 
             if (!SDL_GetWindowSize(window.get(), &dimensions.width, &dimensions.height))
             {
-                return detail::sdlError(ErrorCode::WindowOperationFailed, "SDL_GetWindowSize");
+                return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_GetWindowSize");
             }
 
             return dimensions;
@@ -121,7 +121,7 @@ namespace fungl
             catch (...)
             {
                 // Even a failure allocating a diagnostic must not unwind through SDL.
-                surface->redrawResult = std::unexpected{Error{ErrorCode::PresentationFailed, {}}};
+                surface->redrawResult = std::unexpected{Error{.code = ErrorCode::PresentationFailed, .message = {}}};
             }
 
             surface->redrawing = false;
@@ -151,7 +151,7 @@ namespace fungl
                 }
             }
 
-            if (detail::isCloseRequest(event))
+            if (detail::IsCloseRequest(event))
             {
                 closeRequested = true;
             }
@@ -160,11 +160,11 @@ namespace fungl
         }
         catch (const std::exception& error)
         {
-            return std::unexpected{Error{ErrorCode::EventHandlerFailed, error.what()}};
+            return std::unexpected{Error{.code = ErrorCode::EventHandlerFailed, .message = error.what()}};
         }
         catch (...)
         {
-            return std::unexpected{Error{ErrorCode::EventHandlerFailed, "Event handler threw an unknown exception"}};
+            return std::unexpected{Error{.code = ErrorCode::EventHandlerFailed, .message = "Event handler threw an unknown exception"}};
         }
     }
 }

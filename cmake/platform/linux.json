@@ -53,6 +53,13 @@
             ]
         },
         {
+            "name": "linux-clang-coverage",
+            "inherits": "linux-clang-debug",
+            "cacheVariables": {
+                "BUILD_ENABLE_COVERAGE": true
+            }
+        },
+        {
             "name": "linux-clang-release",
             "inherits": [
                 "config-binaryDir",
@@ -78,6 +85,10 @@
         {
             "name": "linux-clang-debug",
             "configurePreset": "linux-clang-debug"
+        },
+        {
+            "name": "linux-clang-coverage",
+            "configurePreset": "linux-clang-coverage"
         },
         {
             "name": "linux-clang-release",
@@ -123,6 +134,19 @@
         {
             "name": "linux-clang-debug-gpu",
             "inherits": ["linux-clang-debug", "test-gpu"]
+        },
+        {
+            "name": "linux-clang-coverage",
+            "configurePreset": "linux-clang-coverage",
+            "inherits": "test-all"
+        },
+        {
+            "name": "linux-clang-coverage-unit",
+            "inherits": ["linux-clang-coverage", "test-unit"]
+        },
+        {
+            "name": "linux-clang-coverage-gpu",
+            "inherits": ["linux-clang-coverage", "test-gpu"]
         },
         {
             "name": "linux-clang-release",

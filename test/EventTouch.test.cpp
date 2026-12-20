@@ -12,77 +12,90 @@ namespace
     class EventTouch : public test::InputWindow
     {
     protected:
-        static constexpr SDL_TouchID device = 0x100000001;
-        static constexpr SDL_FingerID finger = 0x200000002;
+        static constexpr SDL_TouchID Device = 0x100000001;
+        static constexpr SDL_FingerID Finger = 0x200000002;
     };
 }
 
 GPU_TEST_F(EventTouch, ScalesUnclampedCoordinatesAndPreservesIndependentFingers)
 {
-    const auto size = window_->size();
+    const auto size = window().size();
     ASSERT_TRUE(size) << size.error().message;
     std::vector<fungl::EventTouch> events;
-    window_->handleEvent(
+    window().handleEvent(
         [&events](const fungl::EventTouch& event)
         {
-            if (event.device == device || event.finger == finger + 1)
+            if (event.device == Device || event.finger == Finger + 1)
             {
                 events.push_back(event);
             }
         });
 
+    constexpr fungl::Point press{.x = 0.5F, .y = 0.25F};
+    constexpr float pressure = 0.75F;
+    constexpr fungl::Point motion{.x = -0.125F, .y = 1.125F};
+    constexpr fungl::Point delta{.x = -0.625F, .y = 0.875F};
     SDL_Event touch{};
     touch.tfinger.type = SDL_EVENT_FINGER_DOWN;
-    touch.tfinger.windowID = windowId_;
-    touch.tfinger.touchID = device;
-    touch.tfinger.fingerID = finger;
-    touch.tfinger.x = 0.5f;
-    touch.tfinger.y = 0.25f;
-    touch.tfinger.pressure = 0.75f;
+    touch.tfinger.windowID = windowId();
+    touch.tfinger.touchID = Device;
+    touch.tfinger.fingerID = Finger;
+    touch.tfinger.x = press.x;
+    touch.tfinger.y = press.y;
+    touch.tfinger.pressure = pressure;
     ASSERT_TRUE(SDL_PushEvent(&touch)) << SDL_GetError();
-    touch.tfinger.fingerID = finger + 1;
+    touch.tfinger.fingerID = Finger + 1;
     ASSERT_TRUE(SDL_PushEvent(&touch)) << SDL_GetError();
 
     touch.tfinger.type = SDL_EVENT_FINGER_MOTION;
-    touch.tfinger.x = -0.125f;
-    touch.tfinger.y = 1.125f;
-    touch.tfinger.dx = -0.625f;
-    touch.tfinger.dy = 0.875f;
+    touch.tfinger.x = motion.x;
+    touch.tfinger.y = motion.y;
+    touch.tfinger.dx = delta.x;
+    touch.tfinger.dy = delta.y;
     ASSERT_TRUE(SDL_PushEvent(&touch)) << SDL_GetError();
     touch.tfinger.type = SDL_EVENT_FINGER_CANCELED;
     ASSERT_TRUE(SDL_PushEvent(&touch)) << SDL_GetError();
     touch.tfinger.type = SDL_EVENT_FINGER_UP;
-    touch.tfinger.fingerID = finger;
+    touch.tfinger.fingerID = Finger;
     ASSERT_TRUE(SDL_PushEvent(&touch)) << SDL_GetError();
 
     touch.tfinger.type = SDL_EVENT_FINGER_DOWN;
     touch.tfinger.touchID = SDL_MOUSE_TOUCHID;
-    touch.tfinger.fingerID = finger + 1;
+    touch.tfinger.fingerID = Finger + 1;
     ASSERT_TRUE(SDL_PushEvent(&touch)) << SDL_GetError();
-    const auto result = window_->processEvents();
+    const auto result = window().processEvents();
     ASSERT_TRUE(result) << result.error().message;
 
     using enum fungl::EventTouch::Type;
-    const float width = static_cast<float>(size->width);
-    const float height = static_cast<float>(size->height);
-    ASSERT_EQ(std::size(events), 6u);
-    EXPECT_EQ(events[0].type, Pressed);
-    EXPECT_EQ(events[0].device, device);
-    EXPECT_EQ(events[0].finger, finger);
-    EXPECT_FLOAT_EQ(events[0].position.x, width * 0.5f);
-    EXPECT_FLOAT_EQ(events[0].position.y, height * 0.25f);
-    EXPECT_FLOAT_EQ(events[0].pressure, 0.75f);
-    EXPECT_FALSE(events[0].synthetic);
-    EXPECT_EQ(events[1].type, Pressed);
-    EXPECT_EQ(events[1].finger, finger + 1);
-    EXPECT_EQ(events[2].type, Moved);
-    EXPECT_FLOAT_EQ(events[2].position.x, width * -0.125f);
-    EXPECT_FLOAT_EQ(events[2].position.y, height * 1.125f);
-    EXPECT_FLOAT_EQ(events[2].delta.x, width * -0.625f);
-    EXPECT_FLOAT_EQ(events[2].delta.y, height * 0.875f);
-    EXPECT_EQ(events[3].type, Canceled);
-    EXPECT_EQ(events[3].finger, finger + 1);
-    EXPECT_EQ(events[4].type, Released);
-    EXPECT_EQ(events[4].finger, finger);
-    EXPECT_TRUE(events[5].synthetic);
+    const auto width = static_cast<float>(size->width);
+    const auto height = static_cast<float>(size->height);
+    ASSERT_EQ(std::size(events), 6U);
+    const auto& firstPress = events.front();
+    EXPECT_EQ(firstPress.type, Pressed);
+    EXPECT_EQ(firstPress.device, Device);
+    EXPECT_EQ(firstPress.finger, Finger);
+    EXPECT_FLOAT_EQ(firstPress.position.x, width * press.x);
+    EXPECT_FLOAT_EQ(firstPress.position.y, height * press.y);
+    EXPECT_FLOAT_EQ(firstPress.pressure, pressure);
+    EXPECT_FALSE(firstPress.synthetic);
+
+    const auto& secondPress = events.at(1);
+    EXPECT_EQ(secondPress.type, Pressed);
+    EXPECT_EQ(secondPress.finger, Finger + 1);
+
+    const auto& moved = events.at(2);
+    EXPECT_EQ(moved.type, Moved);
+    EXPECT_FLOAT_EQ(moved.position.x, width * motion.x);
+    EXPECT_FLOAT_EQ(moved.position.y, height * motion.y);
+    EXPECT_FLOAT_EQ(moved.delta.x, width * delta.x);
+    EXPECT_FLOAT_EQ(moved.delta.y, height * delta.y);
+
+    const auto& canceled = events.at(3);
+    EXPECT_EQ(canceled.type, Canceled);
+    EXPECT_EQ(canceled.finger, Finger + 1);
+
+    const auto& released = events.at(4);
+    EXPECT_EQ(released.type, Released);
+    EXPECT_EQ(released.finger, Finger);
+    EXPECT_TRUE(events.back().synthetic);
 }

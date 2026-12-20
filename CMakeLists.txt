@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.31)
 
 option(BUILD_ENABLE_TESTS "Build fungl tests" OFF)
+option(BUILD_ENABLE_COVERAGE "Instrument fungl and its tests for LLVM coverage" OFF)
+
 if(BUILD_ENABLE_TESTS)
     list(APPEND VCPKG_MANIFEST_FEATURES tests)
 endif()
@@ -22,4 +24,18 @@ add_subdirectory(src)
 if(BUILD_ENABLE_TESTS)
     enable_testing()
     add_subdirectory(test)
+endif()
+
+get_filename_component(compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+string(REGEX MATCH "^[0-9]+" compiler_major "${CMAKE_CXX_COMPILER_VERSION}")
+include(clang-format)
+
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT CMAKE_CROSSCOMPILING)
+    include(clang-tidy)
+
+    if(BUILD_ENABLE_COVERAGE)
+        include(llvm-coverage)
+    endif()
+elseif(BUILD_ENABLE_COVERAGE)
+    message(FATAL_ERROR "LLVM coverage requires a native Clang preset.")
 endif()

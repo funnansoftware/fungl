@@ -6,7 +6,7 @@ export namespace fungl
 {
     struct EventKeyboard
     {
-        enum class Type
+        enum class Type : std::uint8_t
         {
             Pressed,
             Released

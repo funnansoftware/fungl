@@ -3,7 +3,6 @@ export module fungl:outline;
 import std;
 import :draw_list;
 import :graphics;
-import :point;
 
 export namespace fungl
 {
@@ -21,6 +20,8 @@ export namespace fungl
 
 namespace fungl::detail
 {
-    auto drawOutlineEdge(DrawList& list, Point a, Point b, Point innerA, Point innerB, Color color) -> void;
-    auto drawOutlinedTriangle(DrawList& list, const Triangle& vertices, Outline outline) -> void;
+    struct OutlinePoint;
+
+    extern auto DrawOutlineEdge(DrawList& list, OutlinePoint start, OutlinePoint end, Color color) -> void;
+    extern auto DrawOutlinedTriangle(DrawList& list, const Triangle& vertices, Outline outline) -> void;
 }

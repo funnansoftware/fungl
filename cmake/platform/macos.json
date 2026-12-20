@@ -26,6 +26,13 @@
             ]
         },
         {
+            "name": "arm64-macos-clang-coverage",
+            "inherits": "arm64-macos-clang-debug",
+            "cacheVariables": {
+                "BUILD_ENABLE_COVERAGE": true
+            }
+        },
+        {
             "name": "arm64-macos-clang-release",
             "inherits": [
                 "compiler-homebrew-clang",
@@ -45,6 +52,10 @@
             "configurePreset": "arm64-macos-clang-debug"
         },
         {
+            "name": "arm64-macos-clang-coverage",
+            "configurePreset": "arm64-macos-clang-coverage"
+        },
+        {
             "name": "arm64-macos-clang-release",
             "configurePreset": "arm64-macos-clang-release"
         }
@@ -62,6 +73,19 @@
         {
             "name": "arm64-macos-clang-debug-gpu",
             "inherits": ["arm64-macos-clang-debug", "test-gpu"]
+        },
+        {
+            "name": "arm64-macos-clang-coverage",
+            "configurePreset": "arm64-macos-clang-coverage",
+            "inherits": "test-all"
+        },
+        {
+            "name": "arm64-macos-clang-coverage-unit",
+            "inherits": ["arm64-macos-clang-coverage", "test-unit"]
+        },
+        {
+            "name": "arm64-macos-clang-coverage-gpu",
+            "inherits": ["arm64-macos-clang-coverage", "test-gpu"]
         },
         {
             "name": "arm64-macos-clang-release",

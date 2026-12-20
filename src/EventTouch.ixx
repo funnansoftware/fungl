@@ -7,7 +7,7 @@ export namespace fungl
 {
     struct EventTouch
     {
-        enum class Type
+        enum class Type : std::uint8_t
         {
             Pressed,
             Moved,

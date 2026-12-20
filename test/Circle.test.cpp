@@ -18,33 +18,36 @@ namespace
 
 UNIT_TEST_F(Circle, FillsTheRequestedRadiusWithTheGivenColor)
 {
-    constexpr fungl::Circle circle{.center = {-3.5f, 8}, .radius = 12.5f, .color = {1, 0.5f, 0, 0.75f}};
+    constexpr fungl::Circle circle{.center = {.x = -3.5F, .y = 8}, .radius = 12.5F, .color = {.r = 1, .g = 0.5F, .b = 0, .a = 0.75F}};
     list_.draw(circle);
     ASSERT_FALSE(std::empty(list_.triangles()));
 
     for (const auto& [center, a, b] : list_.triangles())
     {
-        test::expectVertex(center, {circle.center.x, circle.center.y, circle.color});
+        test::ExpectVertex(center, {.x = circle.center.x, .y = circle.center.y, .color = circle.color});
         EXPECT_FLOAT_EQ(std::hypot(a.x - center.x, a.y - center.y), circle.radius);
         EXPECT_FLOAT_EQ(std::hypot(b.x - center.x, b.y - center.y), circle.radius);
-        test::expectColor(a.color, circle.color);
-        test::expectColor(b.color, circle.color);
+        test::ExpectColor(a.color, circle.color);
+        test::ExpectColor(b.color, circle.color);
     }
 }
 
 UNIT_TEST_F(Circle, IncreasesDetailWithRadiusUpToTheSegmentLimit)
 {
-    list_.draw(fungl::Circle{.radius = 2});
+    constexpr fungl::Circle smallCircle{.radius = 2};
+    constexpr fungl::Circle largeCircle{.radius = 200};
+    constexpr fungl::Circle beyondLimit{.radius = 1'000'000};
+    list_.draw(smallCircle);
     const auto small = std::size(list_.triangles());
-    EXPECT_GE(small, 4u);
+    EXPECT_GE(small, 4U);
 
     list_.clear();
-    list_.draw(fungl::Circle{.radius = 200});
+    list_.draw(largeCircle);
     EXPECT_GT(std::size(list_.triangles()), small);
 
     list_.clear();
-    list_.draw(fungl::Circle{.radius = 1'000'000});
-    EXPECT_EQ(std::size(list_.triangles()), 1024u);
+    list_.draw(beyondLimit);
+    EXPECT_EQ(std::size(list_.triangles()), 1024U);
 }
 
 UNIT_TEST_F(Circle, IgnoresInvalidRadii)
@@ -57,27 +60,29 @@ UNIT_TEST_F(Circle, IgnoresInvalidRadii)
 
 UNIT_TEST_F(Circle, KeepsTheOutlineInsideTheRadius)
 {
-    constexpr fungl::Outline outline{.color = {1, 0, 0, 0.5f}, .thickness = 2.5f};
-    list_.draw(fungl::Circle{.center = {3, -2}, .radius = 10, .outline = outline});
-    float closest = 10;
+    constexpr fungl::Outline outline{.color = {.r = 1, .g = 0, .b = 0, .a = 0.5F}, .thickness = 2.5F};
+    constexpr fungl::Circle circle{.center = {.x = 3, .y = -2}, .radius = 10, .outline = outline};
+    constexpr float innerRadius = circle.radius - outline.thickness;
+    list_.draw(circle);
+    float closest = circle.radius;
     float farthest{};
 
     for (const auto& v : list_.triangles() | std::views::join)
     {
-        const float distance = std::hypot(v.x - 3, v.y + 2);
+        const float distance = std::hypot(v.x - circle.center.x, v.y - circle.center.y);
 
         if (v.color.a == outline.color.a)
         {
-            test::expectColor(v.color, outline.color);
+            test::ExpectColor(v.color, outline.color);
             closest = std::min(closest, distance);
             farthest = std::max(farthest, distance);
         }
         else
         {
-            EXPECT_LE(distance, 7.5f + 1e-5f);
+            EXPECT_LE(distance, innerRadius + 1e-5F);
         }
     }
 
-    EXPECT_NEAR(closest, 7.5f, 1e-5f);
-    EXPECT_NEAR(farthest, 10, 1e-5f);
+    EXPECT_NEAR(closest, innerRadius, 1e-5F);
+    EXPECT_NEAR(farthest, circle.radius, 1e-5F);
 }

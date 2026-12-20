@@ -12,12 +12,12 @@ export namespace fungl
     {
         Point center{};
         float radius{};
-        Color color{1.0f, 1.0f, 1.0f};
+        Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
         Outline outline{};
 
         auto draw(DrawList& list) const -> void
         {
-            list.draw(Ellipse{center, radius, radius, color, outline});
+            list.draw(Ellipse{.center = center, .radiusX = radius, .radiusY = radius, .color = color, .outline = outline});
         }
     };
 }

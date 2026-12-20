@@ -7,7 +7,7 @@ import fungl;
 
 namespace test
 {
-    inline auto expectColor(const fungl::Color& actual, const fungl::Color& expected) -> void
+    inline auto ExpectColor(const fungl::Color& actual, const fungl::Color& expected) -> void
     {
         EXPECT_FLOAT_EQ(actual.r, expected.r);
         EXPECT_FLOAT_EQ(actual.g, expected.g);
@@ -15,11 +15,11 @@ namespace test
         EXPECT_FLOAT_EQ(actual.a, expected.a);
     }
 
-    inline auto expectVertex(const fungl::Vertex& actual, const fungl::Vertex& expected) -> void
+    inline auto ExpectVertex(const fungl::Vertex& actual, const fungl::Vertex& expected) -> void
     {
         EXPECT_FLOAT_EQ(actual.x, expected.x);
         EXPECT_FLOAT_EQ(actual.y, expected.y);
-        expectColor(actual.color, expected.color);
+        ExpectColor(actual.color, expected.color);
     }
 }
 

@@ -12,6 +12,8 @@ import :sdl_error;
 
 namespace fungl::detail
 {
+    // TriangleRenderer stores the vertex buffer by value in the renderer partition.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
     class VertexBuffer
     {
     public:
@@ -22,9 +24,10 @@ namespace fungl::detail
             static_assert(std::is_trivially_copyable_v<Triangle>);
             static_assert(sizeof(Triangle) == sizeof(Vertex) * std::tuple_size_v<Triangle>);
 
-            if (std::size(triangles) > maxTriangles)
+            if (std::size(triangles) > MaxTriangles)
             {
-                return std::unexpected{Error{ErrorCode::PresentationFailed, "Triangle batch exceeds the SDL GPU buffer size limit"}};
+                return std::unexpected{
+                    Error{.code = ErrorCode::PresentationFailed, .message = "Triangle batch exceeds the SDL GPU buffer size limit"}};
             }
 
             if (auto result = reserve(device, std::size(triangles)); !result)
@@ -35,9 +38,9 @@ namespace fungl::detail
             // Cycle both resources so earlier submissions can finish using their data.
             auto* mapped = SDL_MapGPUTransferBuffer(device, transfer_.get(), true);
 
-            if (!mapped)
+            if (mapped == nullptr)
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_MapGPUTransferBuffer");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_MapGPUTransferBuffer");
             }
 
             std::memcpy(mapped, std::data(triangles), triangles.size_bytes());
@@ -47,26 +50,25 @@ namespace fungl::detail
 
             if (!pass)
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_BeginGPUCopyPass");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_BeginGPUCopyPass");
             }
 
-            const SDL_GPUTransferBufferLocation source{transfer_.get(), 0};
-            const SDL_GPUBufferRegion destination{buffer_.get(), 0, static_cast<Uint32>(triangles.size_bytes())};
+            const SDL_GPUTransferBufferLocation source{.transfer_buffer = transfer_.get(), .offset = 0};
+            const SDL_GPUBufferRegion destination{.buffer = buffer_.get(), .offset = 0, .size = static_cast<Uint32>(triangles.size_bytes())};
             SDL_UploadToGPUBuffer(pass.get(), &source, &destination, true);
             return {};
         }
 
         auto bind(SDL_GPURenderPass* pass) const noexcept -> void
         {
-            const SDL_GPUBufferBinding binding{buffer_.get(), 0};
+            const SDL_GPUBufferBinding binding{.buffer = buffer_.get(), .offset = 0};
             SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
         }
 
     private:
         using Buffer = std::unique_ptr<SDL_GPUBuffer, GPUDeleter<SDL_GPUBuffer, SDL_ReleaseGPUBuffer>>;
-        using Transfer = std::unique_ptr<SDL_GPUTransferBuffer, GPUDeleter<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>>;
         using CopyPass = std::unique_ptr<SDL_GPUCopyPass, decltype(&SDL_EndGPUCopyPass)>;
-        static constexpr auto maxTriangles = std::numeric_limits<Uint32>::max() / sizeof(Triangle);
+        static constexpr auto MaxTriangles = std::numeric_limits<Uint32>::max() / sizeof(Triangle);
 
         [[nodiscard]] auto reserve(SDL_GPUDevice* device, std::size_t triangles) -> std::expected<void, Error>
         {
@@ -75,22 +77,22 @@ namespace fungl::detail
                 return {};
             }
 
-            const auto capacity = std::min(std::bit_ceil(triangles), maxTriangles);
+            const auto capacity = std::min(std::bit_ceil(triangles), MaxTriangles);
             const auto bytes = static_cast<Uint32>(capacity * sizeof(Triangle));
-            const SDL_GPUBufferCreateInfo bufferInfo{SDL_GPU_BUFFERUSAGE_VERTEX, bytes, 0};
+            const SDL_GPUBufferCreateInfo bufferInfo{.usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = bytes, .props = 0};
             Buffer buffer{SDL_CreateGPUBuffer(device, &bufferInfo), {device}};
 
             if (!buffer)
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_CreateGPUBuffer");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_CreateGPUBuffer");
             }
 
-            const SDL_GPUTransferBufferCreateInfo transferInfo{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, bytes, 0};
-            Transfer transfer{SDL_CreateGPUTransferBuffer(device, &transferInfo), {device}};
+            const SDL_GPUTransferBufferCreateInfo transferInfo{.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = bytes, .props = 0};
+            GPUTransfer transfer{SDL_CreateGPUTransferBuffer(device, &transferInfo), {device}};
 
             if (!transfer)
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_CreateGPUTransferBuffer");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_CreateGPUTransferBuffer");
             }
 
             // Keep the previous pair intact if either allocation fails.
@@ -101,7 +103,7 @@ namespace fungl::detail
         }
 
         Buffer buffer_;
-        Transfer transfer_;
+        GPUTransfer transfer_;
         std::size_t capacity_{};
     };
 }

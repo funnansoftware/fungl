@@ -7,114 +7,131 @@ import fungl;
 
 namespace
 {
-    class Outline : public ::testing::Test
+    constexpr fungl::Color Border{.a = 0.25F};
+
+    // Sum unsigned areas so overlapping triangles count twice, as they do when blending.
+    auto Areas(const fungl::DrawList& list) -> std::pair<float, float>
     {
-    protected:
-        static constexpr fungl::Color border{0, 0, 0, 0.25f};
-        fungl::DrawList list_;
+        float fill{};
+        float border{};
 
-        // Sum unsigned areas so overlapping triangles count twice, as they do when blending.
-        auto expectAreas(float expectedFill, float expectedBorder) const -> void
+        for (const auto& [a, b, c] : list.triangles())
         {
-            float fillArea{};
-            float borderArea{};
+            const float area = 0.5F * std::abs(((b.x - a.x) * (c.y - a.y)) - ((b.y - a.y) * (c.x - a.x)));
 
-            for (const auto& [a, b, c] : list_.triangles())
+            if (a.color.a == Border.a)
             {
-                const float area = 0.5f * std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
-
-                if (a.color.a == border.a)
-                {
-                    test::expectColor(a.color, border);
-                    test::expectColor(b.color, border);
-                    test::expectColor(c.color, border);
-                    borderArea += area;
-                }
-                else
-                {
-                    fillArea += area;
-                }
+                test::ExpectColor(a.color, Border);
+                test::ExpectColor(b.color, Border);
+                test::ExpectColor(c.color, Border);
+                border += area;
             }
-
-            EXPECT_FLOAT_EQ(fillArea, expectedFill);
-            EXPECT_FLOAT_EQ(borderArea, expectedBorder);
+            else
+            {
+                fill += area;
+            }
         }
-    };
+
+        return {fill, border};
+    }
+
+    auto ExpectGradient(const fungl::Vertex& v) -> void
+    {
+        EXPECT_GE(v.x, 1);
+        EXPECT_GE(v.y, 1);
+        EXPECT_LE((4 * v.x) + (3 * v.y), 19);
+        const float green = v.x / 6;
+        const float blue = v.y / 8;
+        const float alpha = 1 - (0.5F * green) - (0.25F * blue);
+        test::ExpectColor(v.color, {.r = 1 - green - blue, .g = green, .b = blue, .a = alpha});
+    }
+
+    auto ExpectInset(const fungl::Vertex& v, const fungl::Rectangle& rectangle) -> void
+    {
+        const float inset = v.color.a == Border.a ? 0.0F : rectangle.outline.thickness;
+        EXPECT_GE(v.x, inset);
+        EXPECT_LE(v.x, rectangle.size.width - inset);
+        EXPECT_GE(v.y, inset);
+        EXPECT_LE(v.y, rectangle.size.height - inset);
+    }
 }
 
-UNIT_TEST_F(Outline, PreservesTheTriangleGradientForBothWindings)
+UNIT_TEST(Outline, PreservesTheTriangleGradientForBothWindings)
 {
-    constexpr fungl::Vertex a{0, 0, {1, 0, 0}};
-    constexpr fungl::Vertex b{6, 0, {0, 1, 0, 0.5f}};
-    constexpr fungl::Vertex c{0, 8, {0, 0, 1, 0.75f}};
-    constexpr fungl::Outline outline{.color = border, .thickness = 1};
+    constexpr fungl::Vertex a{.x = 0, .y = 0, .color = {.r = 1}};
+    constexpr fungl::Vertex b{.x = 6, .y = 0, .color = {.g = 1, .a = 0.5F}};
+    constexpr fungl::Vertex c{.x = 0, .y = 8, .color = {.b = 1, .a = 0.75F}};
+    constexpr fungl::Outline outline{.color = Border, .thickness = 1};
+    fungl::DrawList list;
 
     for (const auto& triangle : {fungl::Triangle{a, b, c, outline}, fungl::Triangle{a, c, b, outline}})
     {
-        list_.clear();
-        list_.draw(triangle);
+        list.clear();
+        list.draw(triangle);
         // The original inradius is two, so a one-unit inset leaves a quarter of the area.
-        expectAreas(6, 18);
+        const auto [fill, border] = Areas(list);
+        EXPECT_FLOAT_EQ(fill, 6);
+        EXPECT_FLOAT_EQ(border, 18);
 
-        for (const auto& face : list_.triangles())
+        for (const auto& face : list.triangles())
         {
-            if (face[0].color.a == border.a)
+            if (face.front().color.a != Border.a)
             {
-                continue;
-            }
-
-            for (const auto& v : face)
-            {
-                EXPECT_GE(v.x, 1);
-                EXPECT_GE(v.y, 1);
-                EXPECT_LE(4 * v.x + 3 * v.y, 19);
-                const float green = v.x / 6;
-                const float blue = v.y / 8;
-                test::expectColor(v.color, {1 - green - blue, green, blue, 1 - 0.5f * green - 0.25f * blue});
+                std::ranges::for_each(face, ExpectGradient);
             }
         }
     }
 }
 
-UNIT_TEST_F(Outline, InsetsFractionalRectangleBordersWithoutOverdraw)
+UNIT_TEST(Outline, InsetsFractionalRectangleBordersWithoutOverdraw)
 {
-    list_.draw(fungl::Rectangle{.size = {10, 6}, .outline = {.color = border, .thickness = 1.5f}});
-    expectAreas(21, 39);
+    constexpr fungl::Rectangle rectangle{.size = {.width = 10, .height = 6}, .outline = {.color = Border, .thickness = 1.5F}};
+    fungl::DrawList list;
+    list.draw(rectangle);
+    const auto [fill, border] = Areas(list);
+    EXPECT_FLOAT_EQ(fill, 21);
+    EXPECT_FLOAT_EQ(border, 39);
 
-    for (const auto& face : list_.triangles())
+    for (const auto& vertex : list.triangles() | std::views::join)
     {
-        for (const auto& v : face)
-        {
-            const float inset = v.color.a == border.a ? 0.0f : 1.5f;
-            EXPECT_GE(v.x, inset);
-            EXPECT_LE(v.x, 10 - inset);
-            EXPECT_GE(v.y, inset);
-            EXPECT_LE(v.y, 6 - inset);
-        }
+        ExpectInset(vertex, rectangle);
     }
 }
 
-UNIT_TEST_F(Outline, FillsTheShapeOnceWhenTheOutlineConsumesTheInterior)
+UNIT_TEST(Outline, FillsTheShapeOnceWhenTheOutlineConsumesTheInterior)
 {
-    list_.draw(fungl::Triangle{{0, 0}, {6, 0}, {0, 8}, {1, 1, 1}, {.color = border, .thickness = 2}});
-    expectAreas(0, 24);
-    list_.clear();
-    list_.draw(fungl::Rectangle{.size = {10, 6}, .outline = {.color = border, .thickness = 20}});
-    expectAreas(0, 60);
+    constexpr fungl::Triangle triangle{
+        {.x = 0, .y = 0}, {.x = 6, .y = 0}, {.x = 0, .y = 8}, {.r = 1, .g = 1, .b = 1}, {.color = Border, .thickness = 2}};
+    constexpr fungl::Rectangle rectangle{.size = {.width = 10, .height = 6}, .outline = {.color = Border, .thickness = 20}};
+    fungl::DrawList list;
+    list.draw(triangle);
+    const auto [triangleFill, triangleBorder] = Areas(list);
+    EXPECT_FLOAT_EQ(triangleFill, 0);
+    EXPECT_FLOAT_EQ(triangleBorder, 24);
+    list.clear();
+    list.draw(rectangle);
+    const auto [rectangleFill, rectangleBorder] = Areas(list);
+    EXPECT_FLOAT_EQ(rectangleFill, 0);
+    EXPECT_FLOAT_EQ(rectangleBorder, 60);
 }
 
-UNIT_TEST_F(Outline, InvalidThicknessLeavesTheOriginalFillUntouched)
+UNIT_TEST(Outline, InvalidThicknessLeavesTheOriginalFillUntouched)
 {
-    fungl::Triangle triangle{{0, 0}, {6, 0}, {0, 8}, {1, 0, 0}};
+    constexpr fungl::Color red{.r = 1};
+    constexpr fungl::Point right{.x = 6, .y = 0};
+    constexpr fungl::Point bottom{.x = 0, .y = 8};
+    fungl::Triangle triangle{{.x = 0, .y = 0}, right, bottom, red};
+    fungl::DrawList list;
 
-    for (const float thickness : {0.0f, -1.0f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
+    for (const float thickness : {0.0F, -1.0F, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
     {
-        triangle.outline = {.color = border, .thickness = thickness};
-        list_.clear();
-        list_.draw(triangle);
-        ASSERT_EQ(std::size(list_.triangles()), 1u);
-        test::expectVertex(list_.triangles()[0][0], {0, 0, {1, 0, 0}});
-        test::expectVertex(list_.triangles()[0][1], {6, 0, {1, 0, 0}});
-        test::expectVertex(list_.triangles()[0][2], {0, 8, {1, 0, 0}});
+        triangle.outline = {.color = Border, .thickness = thickness};
+        list.clear();
+        list.draw(triangle);
+        ASSERT_EQ(std::size(list.triangles()), 1U);
+        const auto& [a, b, c] = list.triangles().front();
+        test::ExpectVertex(a, {.x = 0, .y = 0, .color = red});
+        test::ExpectVertex(b, {.x = right.x, .y = 0, .color = red});
+        test::ExpectVertex(c, {.x = 0, .y = bottom.y, .color = red});
     }
 }
