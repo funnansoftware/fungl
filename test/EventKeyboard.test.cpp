@@ -12,33 +12,39 @@ namespace
     class EventKeyboard : public test::InputWindow
     {
     protected:
-        static constexpr SDL_KeyboardID keyboard = 42;
-        std::vector<fungl::EventKeyboard> events_;
+        static constexpr SDL_KeyboardID Keyboard = 42;
+
+        [[nodiscard]] auto events() const -> const std::vector<fungl::EventKeyboard>&
+        {
+            return events_;
+        }
 
         [[nodiscard]] auto press(SDL_Scancode scancode) const -> SDL_Event
         {
             SDL_Event event{};
             event.key.type = SDL_EVENT_KEY_DOWN;
             event.key.windowID = windowId_;
-            event.key.which = keyboard;
+            event.key.which = Keyboard;
             event.key.scancode = scancode;
             event.key.down = true;
             return event;
         }
 
-    private:
         auto SetUp() -> void override
         {
             ASSERT_NO_FATAL_FAILURE(test::InputWindow::SetUp());
             window_->handleEvent(
                 [this](const fungl::EventKeyboard& event)
                 {
-                    if (event.device == keyboard)
+                    if (event.device == Keyboard)
                     {
                         events_.push_back(event);
                     }
                 });
         }
+
+    private:
+        std::vector<fungl::EventKeyboard> events_;
     };
 }
 
@@ -62,34 +68,37 @@ GPU_TEST_F(EventKeyboard, PreservesPhysicalKeysRepeatAndModifierSnapshots)
 
     const auto result = window_->processEvents();
     ASSERT_TRUE(result) << result.error().message;
-    ASSERT_EQ(std::size(events_), 3u);
+    ASSERT_EQ(std::size(events()), 3U);
 
-    for (const auto& key : events_)
+    for (const auto& key : events())
     {
         EXPECT_EQ(key.key, fungl::EventKeyboard::Key::A);
     }
 
-    EXPECT_EQ(events_[0].type, Type::Pressed);
-    EXPECT_FALSE(events_[0].repeat);
-    EXPECT_TRUE(events_[0].shift);
-    EXPECT_TRUE(events_[0].control);
-    EXPECT_TRUE(events_[0].capsLock);
-    EXPECT_FALSE(events_[0].alt);
+    const auto& pressed = events().front();
+    EXPECT_EQ(pressed.type, Type::Pressed);
+    EXPECT_FALSE(pressed.repeat);
+    EXPECT_TRUE(pressed.shift);
+    EXPECT_TRUE(pressed.control);
+    EXPECT_TRUE(pressed.capsLock);
+    EXPECT_FALSE(pressed.alt);
 
-    EXPECT_EQ(events_[1].type, Type::Pressed);
-    EXPECT_TRUE(events_[1].repeat);
-    EXPECT_FALSE(events_[1].shift);
-    EXPECT_FALSE(events_[1].control);
-    EXPECT_TRUE(events_[1].alt);
-    EXPECT_TRUE(events_[1].super);
-    EXPECT_TRUE(events_[1].altGr);
-    EXPECT_TRUE(events_[1].numLock);
-    EXPECT_TRUE(events_[1].scrollLock);
+    const auto& repeated = events().at(1);
+    EXPECT_EQ(repeated.type, Type::Pressed);
+    EXPECT_TRUE(repeated.repeat);
+    EXPECT_FALSE(repeated.shift);
+    EXPECT_FALSE(repeated.control);
+    EXPECT_TRUE(repeated.alt);
+    EXPECT_TRUE(repeated.super);
+    EXPECT_TRUE(repeated.altGr);
+    EXPECT_TRUE(repeated.numLock);
+    EXPECT_TRUE(repeated.scrollLock);
 
-    EXPECT_EQ(events_[2].type, Type::Released);
-    EXPECT_FALSE(events_[2].repeat);
-    EXPECT_FALSE(events_[2].alt);
-    EXPECT_FALSE(events_[2].super);
+    const auto& released = events().back();
+    EXPECT_EQ(released.type, Type::Released);
+    EXPECT_FALSE(released.repeat);
+    EXPECT_FALSE(released.alt);
+    EXPECT_FALSE(released.super);
 }
 
 GPU_TEST_F(EventKeyboard, DistinguishesNavigationFunctionAndKeypadKeys)
@@ -109,10 +118,10 @@ GPU_TEST_F(EventKeyboard, DistinguishesNavigationFunctionAndKeypadKeys)
 
     const auto result = window_->processEvents();
     ASSERT_TRUE(result) << result.error().message;
-    ASSERT_EQ(std::size(events_), std::size(keys));
+    ASSERT_EQ(std::size(events()), std::size(keys));
 
     for (std::size_t i = 0; i < std::size(keys); ++i)
     {
-        EXPECT_EQ(events_[i].key, keys[i].second);
+        EXPECT_EQ(events().at(i).key, keys.at(i).second);
     }
 }
