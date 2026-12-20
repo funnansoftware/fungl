@@ -15,36 +15,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  windows:
     name: ${{ matrix.preset }}
-    runs-on: ${{ matrix.runner }}
+    runs-on: windows-2025-vs2026
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: windows-2025-vs2026
-            preset: windows-debug
-          - runner: windows-2025-vs2026
-            preset: windows-emcc-debug
-          - runner: ubuntu-24.04
-            preset: x64-linux-gcc-debug
-          - runner: ubuntu-24.04
-            preset: x64-linux-clang-release
+        preset: [windows-debug, windows-emcc-debug]
 
-    env:
+    env: &build-env
       PRESET: ${{ matrix.preset }}
       VCPKG_ROOT: ${{ github.workspace }}/vcpkg
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.cache/vcpkg
       VCPKG_BINARY_SOURCES: clear;default,readwrite
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: true
           persist-credentials: false
 
-      - name: Cache vcpkg binaries
+      - &vcpkg-cache
+        name: Cache vcpkg binaries
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/vcpkg
@@ -52,7 +46,6 @@ jobs:
           restore-keys: vcpkg-${{ matrix.preset }}-
 
       - name: Set up CMake and Ninja
-        if: runner.os == 'Windows'
         uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
           cmakeVersion: '4.5.1'
@@ -66,13 +59,11 @@ jobs:
           .\emsdk\emsdk.ps1 activate 6.0.9
 
       - name: Bootstrap vcpkg
-        if: runner.os == 'Windows'
         run: |
           New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE
           .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
 
       - name: Configure and build in Visual Studio Developer PowerShell
-        if: runner.os == 'Windows'
         run: |
           # Keep the pinned CMake and Ninja ahead of Visual Studio's bundled copies.
           $tools = (Get-Command cmake.exe, ninja.exe).Source | Split-Path
@@ -86,15 +77,79 @@ jobs:
           cmake --build --preset $env:PRESET --parallel 4
 
       - name: Run unit tests
-        if: runner.os == 'Windows'
         run: ctest --preset "$env:PRESET-unit"
 
-      - name: Build the Linux dev container
-        if: runner.os == 'Linux'
-        run: docker build --tag fungl-ci .devcontainer
+      - &failure-logs
+        name: Collect logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-${{ matrix.preset }}
+          path: |
+            build/${{ matrix.preset }}/vcpkg-manifest-install.log
+            build/${{ matrix.preset }}/CMakeFiles/CMakeConfigureLog.yaml
+            build/${{ matrix.preset }}/Testing/Temporary/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  devcontainer:
+    name: Prepare Linux dev container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      key: ${{ steps.image.outputs.cache-primary-key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check for the Dockerfile's image without downloading it
+        id: image
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/devcontainer.tar
+          key: devcontainer-linux-amd64-${{ hashFiles('.devcontainer/Dockerfile') }}
+          lookup-only: true
+
+      - name: Build and export the dev container
+        if: steps.image.outputs.cache-hit != 'true'
+        run: |
+          docker build --tag fungl-ci .devcontainer
+          docker image save --output "$RUNNER_TEMP/devcontainer.tar" fungl-ci
+
+      - name: Save the image for both Linux jobs
+        if: steps.image.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/devcontainer.tar
+          key: ${{ steps.image.outputs.cache-primary-key }}
+
+  linux:
+    name: ${{ matrix.preset }}
+    needs: devcontainer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [x64-linux-gcc-debug, x64-linux-clang-release]
+
+    env: *build-env
+    steps:
+      - *checkout
+      - *vcpkg-cache
+
+      - name: Restore the shared dev container
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/devcontainer.tar
+          key: ${{ needs.devcontainer.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Load the dev container
+        run: docker image load --input "$RUNNER_TEMP/devcontainer.tar"
 
       - name: Build and run unit and GPU tests in the dev container
-        if: runner.os == 'Linux'
         run: |
           mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
           docker run --rm \
@@ -112,14 +167,4 @@ jobs:
               SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a ctest --preset "$PRESET-gpu"
             '
 
-      - name: Collect logs on failure
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: logs-${{ matrix.preset }}
-          path: |
-            build/${{ matrix.preset }}/vcpkg-manifest-install.log
-            build/${{ matrix.preset }}/CMakeFiles/CMakeConfigureLog.yaml
-            build/${{ matrix.preset }}/Testing/Temporary/*.log
-          if-no-files-found: ignore
-          retention-days: 7
+      - *failure-logs
