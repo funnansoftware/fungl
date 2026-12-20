@@ -512,6 +512,50 @@ The manifest enables SDL3's `webgpu` feature only for Emscripten.
 WebGPU calls. After presenting a frame, `Window::display()` yields until
 the next browser animation frame.
 
+## Code analysis
+
+Use the Linux dev container or Homebrew LLVM 22 on Apple Silicon. After
+bootstrapping vcpkg, configure a native Clang preset. On macOS, replace
+`linux-clang` with `arm64-macos-clang` in the preset names below.
+
+```sh
+cmake --preset linux-clang-debug
+cmake --build --preset linux-clang-debug --target clang-format-check
+cmake --build --preset linux-clang-debug --target clang-tidy-diff
+cmake --build --preset linux-clang-debug --target clang-tidy
+```
+
+- `clang-format-check` checks C++ sources, module interfaces and headers under
+  `src/` and `test/`. Use `--target clang-format` to apply the changes in place.
+- `clang-tidy-diff` checks changed lines in tracked files against `origin/main`.
+  To choose another base, configure with `-DFUNGL_CLANG_TIDY_BASE=HEAD~1`.
+- `clang-tidy` checks all project translation units in the compilation database.
+  Both tidy targets build the required modules and generated headers first and
+  treat warnings as errors according to [`.clang-tidy`](.clang-tidy).
+
+### LLVM coverage
+
+The coverage presets enable `BUILD_ENABLE_COVERAGE` in a separate Debug build.
+The target builds the tests and runs the unit and GPU suites, so it needs a
+display and a GPU driver. On macOS, use a machine with Metal. In the Linux
+dev container, use Xvfb and Mesa's software Vulkan driver.
+
+```sh
+cmake --preset linux-clang-coverage
+SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a \
+    cmake --build --preset linux-clang-coverage --target llvm-coverage
+```
+
+On Apple Silicon, run the target directly.
+
+```sh
+cmake --preset arm64-macos-clang-coverage
+cmake --build --preset arm64-macos-clang-coverage --target llvm-coverage
+```
+
+Each run starts with fresh profiles, prints coverage for `src/`, and writes
+`html/index.html` and `coverage.lcov` under `build/<preset>/coverage/`.
+
 ## Continuous integration
 
 The platform workflows run on pull requests targeting `main` and pushes to
@@ -521,15 +565,22 @@ The platform workflows run on pull requests targeting `main` and pushes to
 | --- | --- | --- |
 | [Android](.github/workflows/android.yml) | `linux-android-ndk-debug`, `linux-android-ndk-release` | Cross-compile and verify the linked test executable is ARM64 |
 | [Linux](.github/workflows/linux.yml) | `linux-gcc-debug`, `linux-clang-release` | Unit and GPU tests |
+| [Linux](.github/workflows/linux.yml) | `linux-clang-debug` | Formatting and clang-tidy on changed lines |
+| [Linux](.github/workflows/linux.yml) | `linux-clang-coverage` | Unit and GPU tests with HTML and LCOV reports |
 | [macOS](.github/workflows/macos.yml) | `arm64-macos-clang-debug`, `arm64-macos-clang-release` | Unit tests and GPU tests when Metal is available |
 | [WebAssembly](.github/workflows/webassembly.yml) | `windows-emcc-debug`, `windows-emcc-release` | Unit tests in Node.js |
 | [Windows](.github/workflows/windows.yml) | `windows-debug` | MSVC unit tests |
 
 A preparation job checks GitHub Actions for a Linux image keyed by the
 [dev container Dockerfile](.devcontainer/Dockerfile). On a cache miss it
-builds and saves the image once. GCC and Clang load the same image and run
+builds and saves the image once. The Linux jobs load the same image and run
 in parallel. Changes to source code leave the image key unchanged. If GitHub
 evicts the cache or the current branch cannot access it, CI rebuilds the image.
+
+CI checks formatting across the project. It runs clang-tidy on lines changed
+since the pull request base, the previous tip of `main` on a push, or the
+parent commit on a manual run. Download the `llvm-coverage` artifact to view
+the reports.
 
 Linux GPU tests run with Xvfb and Mesa's software Vulkan driver. The other
 platforms build independently of the Linux image. Both WebAssembly jobs

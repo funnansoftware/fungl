@@ -42,6 +42,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN apt-get update && apt-get install -y --no-install-recommends \
     clang-22 \
     clang-tools-22 \
+    llvm-22 \
+    libclang-rt-22-dev \
     libc++-22-dev \
     libc++abi-22-dev \
     clang-format-22 \
