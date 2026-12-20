@@ -16,6 +16,8 @@ import :texture_upload;
 
 namespace fungl::detail
 {
+    // TriangleRenderer stores these bindings by value in the renderer partition.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
     class TextureBindings
     {
     public:

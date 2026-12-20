@@ -12,6 +12,8 @@ import :sdl_error;
 
 namespace fungl::detail
 {
+    // TriangleRenderer stores the vertex buffer by value in the renderer partition.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
     class VertexBuffer
     {
     public:

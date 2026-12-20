@@ -174,6 +174,8 @@ namespace fungl::detail
         return CreatePipeline(device, window, ShaderEntry::Fill);
     }
 
+    // Window::Surface owns the renderer in the surface partition.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
     class TriangleRenderer
     {
     public:
