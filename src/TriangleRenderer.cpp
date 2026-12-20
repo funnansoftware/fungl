@@ -4,6 +4,10 @@ module;
 #include <cstddef>
 #ifdef __EMSCRIPTEN__
 #include "triangleWgsl.h"
+#elif defined(__APPLE__)
+#include "fragmentMsl.h"
+#include "texturedMsl.h"
+#include "vertexMsl.h"
 #else
 #include "fragmentDxil.h"
 #include "fragmentSpirv.h"
@@ -33,6 +37,8 @@ namespace fungl::detail
 
 #ifdef __EMSCRIPTEN__
     constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_WGSL;
+#elif defined(__APPLE__)
+    constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_MSL;
 #else
     constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL;
 #endif
@@ -48,21 +54,23 @@ namespace fungl::detail
     {
         const bool vertex = entry == ShaderEntry::Vertex;
         const bool textured = entry == ShaderEntry::Textured;
+        using Bytecode = std::span<const Uint8>;
         SDL_GPUShaderCreateInfo info{};
 #ifdef __EMSCRIPTEN__
-        info.code = std::data(triangleWgsl);
-        info.code_size = std::size(triangleWgsl);
-        info.format = SDL_GPU_SHADERFORMAT_WGSL;
+        const Bytecode code{triangleWgsl};
+        info.format = shaderFormats;
+#elif defined(__APPLE__)
+        const auto code = vertex ? Bytecode{vertexMsl} : textured ? Bytecode{texturedMsl} : Bytecode{fragmentMsl};
+        info.format = shaderFormats;
 #else
         const bool useSpirv = (SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) != 0;
-        using Bytecode = std::span<const Uint8>;
         const auto spirv = vertex ? Bytecode{vertexSpirv} : textured ? Bytecode{texturedSpirv} : Bytecode{fragmentSpirv};
         const auto dxil = vertex ? Bytecode{vertexDxil} : textured ? Bytecode{texturedDxil} : Bytecode{fragmentDxil};
         const auto code = useSpirv ? spirv : dxil;
-        info.code = std::data(code);
-        info.code_size = std::size(code);
         info.format = useSpirv ? SDL_GPU_SHADERFORMAT_SPIRV : SDL_GPU_SHADERFORMAT_DXIL;
 #endif
+        info.code = std::data(code);
+        info.code_size = std::size(code);
         info.entrypoint = vertex ? "vertexMain" : textured ? "texturedMain" : "fragmentMain";
         info.stage = vertex ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT;
         info.num_uniform_buffers = vertex || textured ? 1 : 0;

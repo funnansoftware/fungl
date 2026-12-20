@@ -2,15 +2,15 @@
     "version": 7,
     "configurePresets": [
         {
-            "name": "host-x64-linux",
+            "name": "host-windows",
             "hidden": true,
             "condition": {
                 "type": "equals",
                 "lhs": "${hostSystemName}",
-                "rhs": "Linux"
+                "rhs": "Windows"
             },
             "cacheVariables": {
-                "VCPKG_HOST_TRIPLET": "x64-linux"
+                "VCPKG_HOST_TRIPLET": "x64-windows"
             }
         }
     ]

@@ -48,4 +48,9 @@ target_sources(${discovery_target} PRIVATE
     Text.test.cpp
     Texture.test.cpp
 )
-gtest_discover_tests(${discovery_target} DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
+# A cold Node.js process can take more than five seconds to load the WebAssembly tests.
+gtest_discover_tests(${discovery_target}
+    DISCOVERY_MODE PRE_TEST
+    DISCOVERY_TIMEOUT 30
+    PROPERTIES TIMEOUT 30
+)

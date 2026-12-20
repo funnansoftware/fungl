@@ -29,6 +29,11 @@ include(fungl_shader)
 if(EMSCRIPTEN)
     fungl_shader(triangleWgsl wgsl)
     target_link_options(fungl INTERFACE -sASYNCIFY -sASYNCIFY_STACK_SIZE=131072)
+elseif(APPLE)
+    # Compile each entry separately so vertex and fragment uniforms can both use Metal buffer slot 0.
+    foreach(stage IN ITEMS vertex fragment textured)
+        fungl_shader(${stage}Msl metal -entry ${stage}Main)
+    endforeach()
 else()
     # Slang loads the DXC shared library, which can live outside the tool directory.
     find_package(directx-dxc CONFIG REQUIRED)

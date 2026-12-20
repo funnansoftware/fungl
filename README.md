@@ -397,10 +397,11 @@ Use CMake 4.5, Ninja and a C++23 compiler with `import std` support. The presets
 use vcpkg to install SDL3, SDL3_image, SDL3_ttf and FreeType for the target, and the
 Slang compiler (`shader-slang`) for the build host.
 
-Edit [Triangle.slang](src/Triangle.slang) for all three backends. CMake runs
-`slangc` at build time and embeds the results in fungl. Native builds generate
-SPIR-V for Vulkan and DXIL for Direct3D 12. Slang uses vcpkg's DXC for the DXIL
-step. WebAssembly builds generate WGSL for WebGPU.
+Edit [Triangle.slang](src/Triangle.slang) for all backends. CMake runs
+`slangc` at build time and embeds the results in fungl. Windows and Linux
+builds generate SPIR-V for Vulkan and DXIL for Direct3D 12 using vcpkg's DXC.
+macOS builds generate Metal Shading Language source for SDL to compile at
+runtime. WebAssembly builds generate WGSL for WebGPU.
 
 ### Windows
 
@@ -423,6 +424,26 @@ apply Aspire's live-resize and Direct3D 12 swapchain patches.
 If waiting for the desktop compositor causes stalls, try
 `$env:SDL_WINDOWS_LIVE_RESIZE_DWMFLUSH = "0"` before launching.
 
+### macOS on Apple Silicon
+
+Install Xcode, CMake 4.5, Ninja and Homebrew LLVM 22. The presets use
+Homebrew's Clang and libc++ under `/opt/homebrew` for C++23 `import std`.
+
+```sh
+brew install --skip-link llvm@22
+brew install ninja
+git submodule update --init vcpkg
+./vcpkg/bootstrap-vcpkg.sh
+cmake --preset arm64-macos-clang-debug
+cmake --build --preset arm64-macos-clang-debug
+ctest --preset arm64-macos-clang-debug-unit
+SDL_GPU_DRIVER=metal ctest --preset arm64-macos-clang-debug-gpu
+```
+
+For Release, replace `arm64-macos-clang-debug` with
+`arm64-macos-clang-release` in each command. The GPU suite requires a
+display and a Metal device.
+
 ### Linux
 
 The dev container includes the native X11 and Wayland development packages.
@@ -430,8 +451,8 @@ The dev container includes the native X11 and Wayland development packages.
 ```sh
 git submodule update --init vcpkg
 ./vcpkg/bootstrap-vcpkg.sh
-cmake --preset x64-linux-gcc-debug
-cmake --build --preset x64-linux-gcc-debug
+cmake --preset linux-gcc-debug
+cmake --build --preset linux-gcc-debug
 ```
 
 If a build directory predates vcpkg integration, configure once with
@@ -458,7 +479,7 @@ SDK in `emsdk/` without requiring a preconfigured shell.
 
 For Bash, use `./emsdk/emsdk install 6.0.9`, `./emsdk/emsdk activate 6.0.9`
 and `source ./emsdk/emsdk_env.sh`. The Linux host presets are
-`x64-linux-emcc-debug` and `x64-linux-emcc-release`.
+`linux-emcc-debug` and `linux-emcc-release`.
 
 The manifest enables SDL3's `webgpu` feature only for Emscripten.
 `SDL3::SDL3` supplies Emdawnwebgpu, and fungl enables Asyncify for SDL's
@@ -475,8 +496,10 @@ the project's configure, build and test presets.
 | --- | --- |
 | `windows-debug` | MSVC unit tests |
 | `windows-emcc-debug` | WebAssembly unit tests in Node.js |
-| `x64-linux-gcc-debug` | Unit and GPU tests |
-| `x64-linux-clang-release` | Unit and GPU tests |
+| `arm64-macos-clang-debug` | Unit tests and GPU tests when Metal is available |
+| `arm64-macos-clang-release` | Unit tests and GPU tests when Metal is available |
+| `linux-gcc-debug` | Unit and GPU tests |
+| `linux-clang-release` | Unit and GPU tests |
 
 A preparation job checks GitHub Actions for a Linux image keyed by the
 [dev container Dockerfile](.devcontainer/Dockerfile). On a cache miss it
@@ -484,7 +507,7 @@ builds and saves the image once. GCC and Clang load the same image and run
 in parallel. Changes to source code leave the image key unchanged. If GitHub
 evicts the cache or the current branch cannot access it, CI rebuilds the image.
 
-Linux GPU tests run with Xvfb and Mesa's software Vulkan driver. Windows
+Linux GPU tests run with Xvfb and Mesa's software Vulkan driver. Windows, macOS
 and WebAssembly builds start independently of the Linux image. The
 WebAssembly job also builds the WebGPU test executable. Run the Windows
 and VS Code GPU checks locally with the presets below.
@@ -532,10 +555,10 @@ For headless Linux tests, the dev container includes Xvfb and Mesa's software
 Vulkan driver. Run these commands from the repository root in the container.
 
 ```sh
-cmake --preset x64-linux-gcc-debug
-cmake --build --preset x64-linux-gcc-debug
-ctest --preset x64-linux-gcc-debug-unit
-SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a ctest --preset x64-linux-gcc-debug-gpu
+cmake --preset linux-gcc-debug
+cmake --build --preset linux-gcc-debug
+ctest --preset linux-gcc-debug-unit
+SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a ctest --preset linux-gcc-debug-gpu
 ```
 
 Emscripten runs unit tests in Node.js. The [WebGPU test runner](test/vscode)

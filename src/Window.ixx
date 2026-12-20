@@ -1,3 +1,7 @@
+module;
+
+#include <version>
+
 export module fungl:window;
 
 import std;
@@ -45,10 +49,10 @@ export namespace fungl
                 }
             }
 
-#ifdef __EMSCRIPTEN__
+#ifndef __cpp_lib_move_only_function
             using Handler = std::decay_t<F>;
 
-            // The SDK's libc++ lacks move_only_function. Only wrap move-only captures.
+            // std::function needs a copyable target. Only wrap move-only captures.
             if constexpr (!std::is_copy_constructible_v<Handler>)
             {
                 setEventHandler([handler = std::make_shared<Handler>(std::forward<F>(f))](const Event& event)
@@ -78,7 +82,7 @@ export namespace fungl
 
         struct Context;
         struct Surface;
-#ifdef __EMSCRIPTEN__
+#ifndef __cpp_lib_move_only_function
         using EventHandler = std::function<std::expected<bool, Error>(const Event&)>;
 #else
         using EventHandler = std::move_only_function<std::expected<bool, Error>(const Event&)>;

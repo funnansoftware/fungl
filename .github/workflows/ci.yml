@@ -45,7 +45,8 @@ jobs:
           key: vcpkg-${{ matrix.preset }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'cmake/ports/**', '.devcontainer/Dockerfile', 'emsdk/emscripten-releases-tags.json') }}
           restore-keys: vcpkg-${{ matrix.preset }}-
 
-      - name: Set up CMake and Ninja
+      - &cmake
+        name: Set up CMake and Ninja
         uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
           cmakeVersion: '4.5.1'
@@ -92,6 +93,47 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  macos:
+    name: ${{ matrix.preset }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [arm64-macos-clang-debug, arm64-macos-clang-release]
+
+    env: *build-env
+    steps:
+      - *checkout
+      - *vcpkg-cache
+      - *cmake
+
+      - name: Set up LLVM and vcpkg
+        run: |
+          brew install --skip-link llvm@22
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+
+      - name: Configure and build for Apple Silicon
+        run: |
+          cmake --preset "$PRESET"
+          cmake --build --preset "$PRESET" --parallel 3
+          lipo "build/$PRESET/test/fungl-tests" -verify_arch arm64
+
+      - name: Run unit tests
+        run: ctest --preset "$PRESET-unit"
+
+      - name: Run GPU tests when Metal is available
+        run: |
+          metal=$(xcrun swift -e 'import Metal; print(MTLCreateSystemDefaultDevice() != nil)')
+          if [[ "$metal" == true ]]; then
+            SDL_GPU_DRIVER=metal ctest --preset "$PRESET-gpu"
+          else
+            echo "::notice::No Metal device on this runner. Skipping the GPU tests."
+          fi
+
+      - *failure-logs
+
   devcontainer:
     name: Prepare Linux dev container
     runs-on: ubuntu-24.04
@@ -132,7 +174,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [x64-linux-gcc-debug, x64-linux-clang-release]
+        preset: [linux-gcc-debug, linux-clang-release]
 
     env: *build-env
     steps:

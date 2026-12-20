@@ -8,12 +8,12 @@
         "../config/release.json",
         "../config/tests.json",
         "../config/vcpkg.json",
-        "../host/x64-linux.json",
+        "../host/linux.json",
         "../target/arm64-android.json"
     ],
     "configurePresets": [
         {
-            "name": "x64-linux-android-ndk-debug",
+            "name": "linux-android-ndk-debug",
             "inherits": [
                 "config-binaryDir",
                 "config-debug",
@@ -21,12 +21,12 @@
                 "config-tests",
                 "config-vcpkg",
                 "compiler-android-ndk",
-                "host-x64-linux",
+                "host-linux",
                 "target-arm64-android"
             ]
         },
         {
-            "name": "x64-linux-android-ndk-release",
+            "name": "linux-android-ndk-release",
             "inherits": [
                 "config-binaryDir",
                 "config-release",
@@ -34,47 +34,47 @@
                 "config-tests",
                 "config-vcpkg",
                 "compiler-android-ndk",
-                "host-x64-linux",
+                "host-linux",
                 "target-arm64-android"
             ]
         }
     ],
     "buildPresets": [
         {
-            "name": "x64-linux-android-ndk-debug",
-            "configurePreset": "x64-linux-android-ndk-debug"
+            "name": "linux-android-ndk-debug",
+            "configurePreset": "linux-android-ndk-debug"
         },
         {
-            "name": "x64-linux-android-ndk-release",
-            "configurePreset": "x64-linux-android-ndk-release"
+            "name": "linux-android-ndk-release",
+            "configurePreset": "linux-android-ndk-release"
         }
     ],
     "testPresets": [
         {
-            "name": "x64-linux-android-ndk-debug",
-            "configurePreset": "x64-linux-android-ndk-debug",
+            "name": "linux-android-ndk-debug",
+            "configurePreset": "linux-android-ndk-debug",
             "inherits": "test-all"
         },
         {
-            "name": "x64-linux-android-ndk-debug-unit",
-            "inherits": ["x64-linux-android-ndk-debug", "test-unit"]
+            "name": "linux-android-ndk-debug-unit",
+            "inherits": ["linux-android-ndk-debug", "test-unit"]
         },
         {
-            "name": "x64-linux-android-ndk-debug-gpu",
-            "inherits": ["x64-linux-android-ndk-debug", "test-gpu"]
+            "name": "linux-android-ndk-debug-gpu",
+            "inherits": ["linux-android-ndk-debug", "test-gpu"]
         },
         {
-            "name": "x64-linux-android-ndk-release",
-            "configurePreset": "x64-linux-android-ndk-release",
+            "name": "linux-android-ndk-release",
+            "configurePreset": "linux-android-ndk-release",
             "inherits": "test-all"
         },
         {
-            "name": "x64-linux-android-ndk-release-unit",
-            "inherits": ["x64-linux-android-ndk-release", "test-unit"]
+            "name": "linux-android-ndk-release-unit",
+            "inherits": ["linux-android-ndk-release", "test-unit"]
         },
         {
-            "name": "x64-linux-android-ndk-release-gpu",
-            "inherits": ["x64-linux-android-ndk-release", "test-gpu"]
+            "name": "linux-android-ndk-release-gpu",
+            "inherits": ["linux-android-ndk-release", "test-gpu"]
         }
     ]
 }

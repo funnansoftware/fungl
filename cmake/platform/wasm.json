@@ -8,21 +8,21 @@
         "../config/release.json",
         "../config/tests.json",
         "../config/vcpkg.json",
-        "../host/x64-linux.json",
-        "../host/x64-windows.json",
+        "../host/linux.json",
+        "../host/windows.json",
         "../target/wasm32-emscripten.json"
     ],
     "configurePresets": [
         {
             "name": "windows-emcc-debug",
-            "inherits": ["config-binaryDir", "config-debug", "config-ninja", "config-tests", "config-vcpkg", "compiler-emcc", "host-x64-windows", "target-wasm32-emscripten"]
+            "inherits": ["config-binaryDir", "config-debug", "config-ninja", "config-tests", "config-vcpkg", "compiler-emcc", "host-windows", "target-wasm32-emscripten"]
         },
         {
             "name": "windows-emcc-release",
-            "inherits": ["config-binaryDir", "config-release", "config-ninja", "config-tests", "config-vcpkg", "compiler-emcc", "host-x64-windows", "target-wasm32-emscripten"]
+            "inherits": ["config-binaryDir", "config-release", "config-ninja", "config-tests", "config-vcpkg", "compiler-emcc", "host-windows", "target-wasm32-emscripten"]
         },
         {
-            "name": "x64-linux-emcc-debug",
+            "name": "linux-emcc-debug",
             "inherits": [
                 "config-binaryDir",
                 "config-debug",
@@ -30,12 +30,12 @@
                 "config-tests",
                 "config-vcpkg",
                 "compiler-emcc",
-                "host-x64-linux",
+                "host-linux",
                 "target-wasm32-emscripten"
             ]
         },
         {
-            "name": "x64-linux-emcc-release",
+            "name": "linux-emcc-release",
             "inherits": [
                 "config-binaryDir",
                 "config-release",
@@ -43,7 +43,7 @@
                 "config-tests",
                 "config-vcpkg",
                 "compiler-emcc",
-                "host-x64-linux",
+                "host-linux",
                 "target-wasm32-emscripten"
             ]
         }
@@ -58,12 +58,12 @@
             "configurePreset": "windows-emcc-release"
         },
         {
-            "name": "x64-linux-emcc-debug",
-            "configurePreset": "x64-linux-emcc-debug"
+            "name": "linux-emcc-debug",
+            "configurePreset": "linux-emcc-debug"
         },
         {
-            "name": "x64-linux-emcc-release",
-            "configurePreset": "x64-linux-emcc-release"
+            "name": "linux-emcc-release",
+            "configurePreset": "linux-emcc-release"
         }
     ],
     "testPresets": [
@@ -94,30 +94,30 @@
             "inherits": ["windows-emcc-release", "test-gpu"]
         },
         {
-            "name": "x64-linux-emcc-debug",
-            "configurePreset": "x64-linux-emcc-debug",
+            "name": "linux-emcc-debug",
+            "configurePreset": "linux-emcc-debug",
             "inherits": "test-all"
         },
         {
-            "name": "x64-linux-emcc-debug-unit",
-            "inherits": ["x64-linux-emcc-debug", "test-unit"]
+            "name": "linux-emcc-debug-unit",
+            "inherits": ["linux-emcc-debug", "test-unit"]
         },
         {
-            "name": "x64-linux-emcc-debug-gpu",
-            "inherits": ["x64-linux-emcc-debug", "test-gpu"]
+            "name": "linux-emcc-debug-gpu",
+            "inherits": ["linux-emcc-debug", "test-gpu"]
         },
         {
-            "name": "x64-linux-emcc-release",
-            "configurePreset": "x64-linux-emcc-release",
+            "name": "linux-emcc-release",
+            "configurePreset": "linux-emcc-release",
             "inherits": "test-all"
         },
         {
-            "name": "x64-linux-emcc-release-unit",
-            "inherits": ["x64-linux-emcc-release", "test-unit"]
+            "name": "linux-emcc-release-unit",
+            "inherits": ["linux-emcc-release", "test-unit"]
         },
         {
-            "name": "x64-linux-emcc-release-gpu",
-            "inherits": ["x64-linux-emcc-release", "test-gpu"]
+            "name": "linux-emcc-release-gpu",
+            "inherits": ["linux-emcc-release", "test-gpu"]
         }
     ]
 }

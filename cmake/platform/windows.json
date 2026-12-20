@@ -8,8 +8,8 @@
         "../config/release.json",
         "../config/tests.json",
         "../config/vcpkg.json",
-        "../host/x64-windows.json",
-        "../target/x64-windows.json"
+        "../host/windows.json",
+        "../target/windows.json"
     ],
     "configurePresets": [
         {
@@ -21,8 +21,8 @@
                 "config-ninja",
                 "config-tests",
                 "config-vcpkg",
-                "host-x64-windows",
-                "target-x64-windows"
+                "host-windows",
+                "target-windows"
             ]
         },
         {
@@ -34,8 +34,8 @@
                 "config-release",
                 "config-tests",
                 "config-vcpkg",
-                "host-x64-windows",
-                "target-x64-windows"
+                "host-windows",
+                "target-windows"
             ]
         }
     ],
