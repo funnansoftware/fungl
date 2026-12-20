@@ -468,7 +468,7 @@ the next browser animation frame.
 ## Continuous integration
 
 [Build and test](.github/workflows/ci.yml) runs on pull requests targeting
-`main`, pushes to `main` and manual runs from the Actions tab. Each job uses
+`main`, pushes to `main` and manual runs from the Actions tab. Each build uses
 the project's configure, build and test presets.
 
 | Preset | Tests |
@@ -478,10 +478,16 @@ the project's configure, build and test presets.
 | `x64-linux-gcc-debug` | Unit and GPU tests |
 | `x64-linux-clang-release` | Unit and GPU tests |
 
-Linux jobs build the [dev container](.devcontainer/Dockerfile) and run the
-GPU tests with Xvfb and Mesa's software Vulkan driver. The WebAssembly job
-also builds the WebGPU test executable. Run the Windows and VS Code GPU
-checks locally with the presets below.
+A preparation job checks GitHub Actions for a Linux image keyed by the
+[dev container Dockerfile](.devcontainer/Dockerfile). On a cache miss it
+builds and saves the image once. GCC and Clang load the same image and run
+in parallel. Changes to source code leave the image key unchanged. If GitHub
+evicts the cache or the current branch cannot access it, CI rebuilds the image.
+
+Linux GPU tests run with Xvfb and Mesa's software Vulkan driver. Windows
+and WebAssembly builds start independently of the Linux image. The
+WebAssembly job also builds the WebGPU test executable. Run the Windows
+and VS Code GPU checks locally with the presets below.
 
 The workflow caches vcpkg binaries per preset. If a job fails, check its
 step output and the available configuration, dependency and test logs in
