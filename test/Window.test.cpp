@@ -5,6 +5,8 @@
 import std;
 import fungl;
 
+#include "support/RecordCount.h"
+
 namespace
 {
     using WindowList = std::unique_ptr<SDL_Window*[], decltype(&SDL_free)>;
@@ -74,6 +76,39 @@ GPU_TEST_F(Window, CreatesAnOpenWindowAndClosesIdempotently)
     EXPECT_TRUE(window_->display());
 }
 
+GPU_TEST_F(Window, DrawsImmediatelyIntoThePendingFrame)
+{
+    std::vector<std::size_t> counts;
+    const test::RecordCount record{counts};
+    const fungl::Rectangle rectangle{.size = {20, 10}};
+    window_->draw(rectangle);
+    window_->draw(record);
+    window_->clear();
+    window_->draw(record);
+    window_->draw(rectangle);
+    ASSERT_TRUE(window_->display());
+    window_->draw(record);
+    window_->close();
+    window_->draw(record);
+    EXPECT_EQ(counts, (std::vector<std::size_t>{2, 0, 0}));
+}
+
+GPU_TEST_F(Window, RedrawKeepsTheNextBatchPending)
+{
+    window_->draw(fungl::Rectangle{.size = {80, 60}});
+    ASSERT_TRUE(window_->display());
+
+    window_->clear();
+    window_->draw(fungl::Triangle{fungl::Vertex{0, 0}, fungl::Vertex{40, 0}, fungl::Vertex{0, 40}});
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, synchronousRedraw)) << SDL_GetError();
+    ASSERT_TRUE(window_->processEvents());
+
+    std::vector<std::size_t> counts;
+    window_->draw(test::RecordCount{counts});
+    EXPECT_EQ(counts, (std::vector<std::size_t>{1}));
+    ASSERT_TRUE(window_->display());
+}
+
 GPU_TEST_F(Window, MoveConstructionTransfersHandlerAndQueuedEvents)
 {
     int delivered{};
@@ -85,6 +120,7 @@ GPU_TEST_F(Window, MoveConstructionTransfersHandlerAndQueuedEvents)
                 ++delivered;
             }
         });
+
     window_->sendEvent(fungl::EventWindow{});
     auto moved = std::move(*window_);
     EXPECT_FALSE(window_->isOpen());
@@ -108,6 +144,7 @@ GPU_TEST_F(Window, MovingDuringDispatchPreservesRemainingEvents)
                 moved.emplace(std::move(*window_));
             }
         });
+
     window_->sendEvent(fungl::EventWindow{});
     window_->sendEvent(fungl::EventWindow{});
     ASSERT_TRUE(window_->processEvents());
@@ -130,6 +167,7 @@ GPU_TEST_F(Window, MoveAssignmentReleasesDestinationAndRetainsEventRouting)
                 ++redraws;
             }
         });
+
     *destination = std::move(*window_);
     EXPECT_FALSE(window_->isOpen());
     window_->close();
@@ -160,6 +198,7 @@ GPU_TEST_F(Window, NullFunctionPointerRestoresDefaultCloseHandling)
 GPU_TEST_F(Window, CanRetryAfterDeviceCreationFails)
 {
     window_->close();
+    ASSERT_FALSE(SDL_WasInit(SDL_INIT_VIDEO));
     ASSERT_TRUE(SDL_SetHintWithPriority(SDL_HINT_GPU_DRIVER, "fungl-invalid-driver", SDL_HINT_OVERRIDE));
     const auto failed = fungl::Window::create();
     SDL_ResetHint(SDL_HINT_GPU_DRIVER);
@@ -167,10 +206,14 @@ GPU_TEST_F(Window, CanRetryAfterDeviceCreationFails)
     ASSERT_FALSE(failed);
     EXPECT_EQ(failed.error().code, fungl::ErrorCode::DeviceCreationFailed);
     EXPECT_FALSE(std::empty(failed.error().message));
+    EXPECT_FALSE(SDL_WasInit(SDL_INIT_VIDEO));
     EXPECT_FALSE(window_->isOpen());
     auto retry = fungl::Window::create();
     ASSERT_TRUE(retry) << retry.error().message;
+    EXPECT_TRUE(SDL_WasInit(SDL_INIT_VIDEO));
     EXPECT_TRUE(retry->display());
+    retry->close();
+    EXPECT_FALSE(SDL_WasInit(SDL_INIT_VIDEO));
 }
 
 GPU_TEST_F(Window, RedrawsOnlyTheResizingWindowBeforePolling)
@@ -187,6 +230,7 @@ GPU_TEST_F(Window, RedrawsOnlyTheResizingWindowBeforePolling)
                 ++otherRedraws;
             }
         });
+
     window_->handleEvent(
         [this, &redraws](const fungl::EventWindow& event) -> std::expected<void, fungl::Error>
         {
@@ -196,6 +240,7 @@ GPU_TEST_F(Window, RedrawsOnlyTheResizingWindowBeforePolling)
                 window_->clear();
                 return window_->display();
             }
+
             return {};
         });
 
@@ -218,6 +263,7 @@ GPU_TEST_F(Window, ReportsRedrawErrorsOnTheNextPoll)
             {
                 return std::unexpected{fungl::Error{fungl::ErrorCode::PresentationFailed, "redraw failed"}};
             }
+
             return {};
         });
 
@@ -239,6 +285,7 @@ GPU_TEST_F(Window, ReportsRedrawErrorsEvenWhenTheHandlerClosesTheWindow)
                 window_->close();
                 return std::unexpected{fungl::Error{fungl::ErrorCode::PresentationFailed, "closed during redraw"}};
             }
+
             return {};
         });
 
@@ -278,16 +325,20 @@ GPU_TEST_F(Window, ReportsHandlerFailureAndPreservesLaterEvents)
             {
                 return std::unexpected{fungl::Error{fungl::ErrorCode::EventHandlerFailed, std::to_string(++*state)}};
             }
+
             return {};
         });
+
     window_->sendEvent(fungl::EventWindow{});
     window_->sendEvent(fungl::EventWindow{});
+
     for (const auto* message : {"1", "2"})
     {
         const auto result = window_->processEvents();
         ASSERT_FALSE(result);
         EXPECT_EQ(result.error().message, message);
     }
+
     EXPECT_TRUE(window_->processEvents());
 }
 

@@ -1,9 +1,49 @@
 ---
 name: fungl-style-guide
-description: Apply fungl's conventions for error handling, STL free functions, C++ test filenames, and CMake function definitions when writing or reviewing C++ or CMake code.
+description: Apply fungl's conventions for C++ file organization, error handling, STL free functions, test filenames, and CMake function definitions when writing or reviewing C++ or CMake code.
 ---
 
 # fungl style guide
+
+## C++ file organization
+
+Prefer a separate file for each class, struct, and concept. Name the file
+after the unqualified name, preserving capitalization. For module interfaces,
+use `src/<Name>.ixx`.
+
+- Class `fungl::DrawList` → `src/DrawList.ixx`
+- Struct `fungl::Rectangle` → `src/Rectangle.ixx`
+- Concept `fungl::Drawable` → `src/Drawable.ixx`
+
+Register new partitions in `src/CMakeLists.txt` and re-export public ones
+through `src/Module.ixx` so callers can continue to use `import fungl;`.
+
+## Blank lines around scopes
+
+Leave one blank line before a block such as `if`, `for`, `while`, `switch`,
+or `try` when it follows a statement or declaration. If a comment introduces
+the block, put the blank line before the comment. Keep the opening brace on
+the line immediately after the block header.
+
+Leave one blank line after a closing scope brace when another statement,
+declaration, or comment follows. Keep consecutive closing braces together.
+Do not add blank lines just inside a scope or before a matching `else`,
+`catch`, or the `while` of a `do` loop.
+
+```cpp
+auto size = getSize();
+
+if (!size)
+{
+    return std::unexpected{std::move(size.error())};
+}
+
+// Start the next frame.
+window.clear();
+```
+
+Add this spacing when writing code. The project's clang-format configuration
+preserves these blank lines but does not insert them around control flow blocks.
 
 ## Error handling
 
@@ -64,5 +104,7 @@ Include the file before calling the function from `CMakeLists.txt`.
 
 ## Review checklist
 
+- [ ] Check that each class, struct, and concept has its own matching file.
+- [ ] Separate scopes from surrounding statements and declarations with one blank line.
 - [ ] Use a single-step factory for fallible construction and test ownership transfers.
 - [ ] Prefer equivalent standard free functions for STL operations.

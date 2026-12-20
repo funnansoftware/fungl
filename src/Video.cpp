@@ -1,0 +1,48 @@
+module;
+
+#include <SDL3/SDL.h>
+
+module fungl:video;
+
+import std;
+import :error;
+import :sdl_error;
+
+namespace fungl::detail
+{
+    class Video
+    {
+    public:
+        [[nodiscard]] static auto create() -> std::expected<Video, Error>
+        {
+            if (!SDL_InitSubSystem(SDL_INIT_VIDEO))
+            {
+                return sdlError(ErrorCode::InitializationFailed, "SDL_InitSubSystem");
+            }
+
+            return Video{};
+        }
+
+        ~Video()
+        {
+            if (initialized_)
+            {
+                SDL_QuitSubSystem(SDL_INIT_VIDEO);
+            }
+        }
+
+        Video(const Video&) = delete;
+
+        Video(Video&& other) noexcept : initialized_{std::exchange(other.initialized_, false)}
+        {
+        }
+
+        auto operator=(const Video&) -> Video& = delete;
+        auto operator=(Video&&) -> Video& = delete;
+
+    private:
+        Video() = default;
+
+        bool initialized_{true};
+    };
+}

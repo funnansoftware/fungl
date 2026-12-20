@@ -3,7 +3,15 @@ project(fungl)
 add_library(${PROJECT_NAME})
 target_sources(${PROJECT_NAME}
     PRIVATE Window.cpp
-    PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES TriangleRenderer.cpp
+    PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES
+        Context.cpp
+        GPUDeleter.cpp
+        ReleaseWindow.cpp
+        SDLError.cpp
+        Surface.cpp
+        TriangleRenderer.cpp
+        VertexBuffer.cpp
+        Video.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 
@@ -19,18 +27,27 @@ else()
     set(dxc_dir "$<TARGET_FILE_DIR:Microsoft::DirectXShaderCompiler>")
     foreach(stage IN ITEMS vertex fragment)
         fungl_shader(${stage}Spirv spirv -entry ${stage}Main -profile spirv_1_3
-            -fvk-use-entrypoint-name -DFUNGL_VULKAN)
+            -fvk-use-entrypoint-name)
         fungl_shader(${stage}Dxil dxil -entry ${stage}Main -profile sm_6_0 -dxc-path "${dxc_dir}")
     endforeach()
 endif()
 
 target_sources(${PROJECT_NAME} PUBLIC
     FILE_SET cxx_modules TYPE CXX_MODULES FILES
+        Color.ixx
+        Drawable.ixx
+        DrawList.ixx
         Error.ixx
         Events.ixx
+        EventWindow.ixx
         Graphics.ixx
         Module.ixx
         Overloaded.ixx
+        Point.ixx
+        Rectangle.ixx
+        Size.ixx
+        Triangle.ixx
+        Vertex.ixx
         Window.ixx
 )
 

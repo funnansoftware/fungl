@@ -1,0 +1,152 @@
+module;
+
+#include <SDL3/SDL.h>
+
+module fungl:surface;
+
+import std;
+import :context;
+import :draw_list;
+import :error;
+import :events;
+import :graphics;
+import :release_window;
+import :renderer;
+import :sdl_error;
+import :window;
+
+namespace fungl
+{
+    struct Window::Surface : std::enable_shared_from_this<Surface>
+    {
+        std::shared_ptr<Context> context;
+        detail::ClaimedWindow window;
+        detail::TriangleRenderer renderer;
+        const SDL_WindowID id{SDL_GetWindowID(window.get())};
+        EventHandler handler;
+        std::vector<Event> events;
+        Color clearColor{};
+        DrawList pending;
+        std::expected<void, Error> redrawResult;
+        bool watching{};
+        bool redrawing{};
+        bool closeRequested{};
+
+        Surface(std::shared_ptr<Context> sharedContext, detail::ClaimedWindow claimedWindow, detail::Pipeline graphicsPipeline)
+            : context{std::move(sharedContext)}, window{std::move(claimedWindow)}, renderer{std::move(graphicsPipeline)}
+        {
+        }
+
+        ~Surface()
+        {
+            if (watching)
+            {
+                SDL_RemoveEventWatch(watch, this);
+                context->windows.erase(id);
+            }
+        }
+
+        Surface(const Surface&) = delete;
+        Surface(Surface&&) = delete;
+        auto operator=(const Surface&) -> Surface& = delete;
+        auto operator=(Surface&&) -> Surface& = delete;
+
+        [[nodiscard]] auto dispatchEvent(EventWindow event) -> std::expected<void, Error>;
+
+        [[nodiscard]] auto getSize() const -> std::expected<Size, Error>
+        {
+            Size size{};
+
+            if (!SDL_GetWindowSize(window.get(), &size.width, &size.height))
+            {
+                return detail::sdlError(ErrorCode::WindowOperationFailed, "SDL_GetWindowSize");
+            }
+
+            return size;
+        }
+
+        [[nodiscard]] auto present() -> std::expected<void, Error>
+        {
+            auto size = getSize();
+
+            if (!size)
+            {
+                return std::unexpected{std::move(size.error())};
+            }
+
+            return renderer.present(context->device.get(), window.get(), *size);
+        }
+
+        // A modal resize can block SDL_PollEvent until the user lets go of the border.
+        static auto SDLCALL watch(void* userdata, SDL_Event* event) noexcept -> bool
+        {
+            constexpr int synchronousRedraw = 1;
+
+            if (event->type != SDL_EVENT_WINDOW_EXPOSED || event->window.data1 != synchronousRedraw || !SDL_IsMainThread())
+            {
+                return true;
+            }
+
+            auto* const target = static_cast<Surface*>(userdata);
+
+            if (event->window.windowID != target->id || target->redrawing || target->closeRequested || !target->redrawResult)
+            {
+                return true;
+            }
+
+            const auto surface = target->weak_from_this().lock();
+
+            if (!surface)
+            {
+                return true;
+            }
+
+            surface->redrawing = true;
+
+            try
+            {
+                surface->redrawResult = surface->dispatchEvent(EventWindow{EventWindow::Type::RedrawRequested});
+
+                // Present once, reusing the last submitted frame if the handler didn't draw.
+                if (surface->redrawResult && !surface->closeRequested)
+                {
+                    surface->redrawResult = surface->present();
+                }
+            }
+            catch (...)
+            {
+                // Even a failure allocating a diagnostic must not unwind through SDL.
+                surface->redrawResult = std::unexpected{Error{ErrorCode::PresentationFailed, {}}};
+            }
+
+            surface->redrawing = false;
+            return true;
+        }
+    };
+
+    auto Window::Surface::dispatchEvent(EventWindow event) -> std::expected<void, Error>
+    {
+        if (!handler)
+        {
+            if (event.type == EventWindow::Type::Closed)
+            {
+                closeRequested = true;
+            }
+
+            return {};
+        }
+
+        try
+        {
+            return handler(event);
+        }
+        catch (const std::exception& error)
+        {
+            return std::unexpected{Error{ErrorCode::EventHandlerFailed, error.what()}};
+        }
+        catch (...)
+        {
+            return std::unexpected{Error{ErrorCode::EventHandlerFailed, "Event handler threw an unknown exception"}};
+        }
+    }
+}

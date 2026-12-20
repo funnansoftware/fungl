@@ -3,33 +3,83 @@
 import std;
 import fungl;
 
+#include "support/TriangleWithBase.h"
+
 namespace
 {
     class Triangle : public ::testing::Test
     {
     protected:
+        enum class Scene
+        {
+            Gradient,
+            Grid,
+            Clear
+        };
+
         std::expected<fungl::Window, fungl::Error> window_{fungl::Window::create()};
 
-        [[nodiscard]] auto draw(fungl::Size size) -> std::expected<void, fungl::Error>
+        [[nodiscard]] auto draw(fungl::Size size, Scene scene = Scene::Gradient) -> std::expected<void, fungl::Error>
+        {
+            window_->clear({0.035f, 0.05f, 0.105f});
+
+            if (scene == Scene::Gradient)
+            {
+                drawGradient(size);
+            }
+            else if (scene == Scene::Grid)
+            {
+                drawGrid(size);
+            }
+
+            return window_->display();
+        }
+
+    private:
+        auto drawGrid(fungl::Size size) -> void
+        {
+            constexpr int columns = 32;
+            constexpr int rows = 16;
+            fungl::Rectangle cell{.size = {size.width / columns, size.height / rows}, .color = {1, 0, 0}};
+
+            for (int row = 0; row < rows; ++row)
+            {
+                for (int column = 0; column < columns; ++column)
+                {
+                    cell.position = {static_cast<float>(column * size.width / columns), static_cast<float>(row * size.height / rows)};
+                    window_->draw(cell);
+                }
+            }
+
+            // The final cell turns purple only if both layers survive in submission order.
+            cell.color = {0, 0, 1, 0.5f};
+            window_->draw(cell);
+        }
+
+        auto drawGradient(fungl::Size size) -> void
         {
             constexpr float halfHeightRatio = 0.34f;
-            constexpr fungl::Color background{0.035f, 0.05f, 0.105f};
             const auto [width, height] = size;
             const float x = static_cast<float>(width) * 0.5f;
             const float y = static_cast<float>(height) * 0.5f;
             const float halfHeight = static_cast<float>(std::min(width, height)) * halfHeightRatio;
             const float halfWidth = 2.0f * halfHeight / std::numbers::sqrt3_v<float>;
 
-            window_->clear(background);
-            window_->draw(fungl::Triangle{
+            const fungl::Triangle triangle{
                 fungl::Vertex{x, y - halfHeight, {1.0f, 0.0f, 0.0f}},
                 fungl::Vertex{x - halfWidth, y + halfHeight, {0.0f, 0.0f, 1.0f}},
                 fungl::Vertex{x + halfWidth, y + halfHeight, {0.0f, 0.95f, 0.0f}},
-            });
-            return window_->display();
+            };
+
+            const fungl::Rectangle base{
+                .position = {x - halfWidth, static_cast<float>(height) * 0.9f},
+                .size = {static_cast<int>(2.0f * halfWidth), height / 20},
+                .color = {1.0f, 0.75f, 0.25f},
+            };
+
+            window_->draw(test::TriangleWithBase{triangle, base});
         }
 
-    private:
         auto SetUp() -> void override
         {
             ASSERT_TRUE(window_) << window_.error().message;
@@ -44,6 +94,7 @@ namespace
                     {
                         return window_->getSize().and_then([this](fungl::Size size) { return draw(size); });
                     }
+
                     return {};
                 });
         }
@@ -52,9 +103,11 @@ namespace
 
 GPU_TEST_F(Triangle, PresentsColoredTriangle)
 {
-    // Exercise multiple swapchain images and return control to the test runner.
-    constexpr int frameCount = 12;
-    for (int frame = 0; frame < frameCount; ++frame)
+    // Grow from 3 triangles to 1,026, clear without drawing, then reuse the buffer.
+    constexpr std::array scenes{Scene::Gradient, Scene::Grid, Scene::Clear, Scene::Gradient};
+    constexpr std::size_t frameCount = 3 * std::size(scenes);
+
+    for (std::size_t frame = 0; frame < frameCount; ++frame)
     {
         const auto processed = window_->processEvents();
         ASSERT_TRUE(processed) << processed.error().message;
@@ -63,7 +116,7 @@ GPU_TEST_F(Triangle, PresentsColoredTriangle)
         ASSERT_TRUE(size) << size.error().message;
         ASSERT_GT(size->width, 0);
         ASSERT_GT(size->height, 0);
-        const auto presented = draw(*size);
+        const auto presented = draw(*size, scenes[frame % std::size(scenes)]);
         ASSERT_TRUE(presented) << presented.error().message;
     }
 

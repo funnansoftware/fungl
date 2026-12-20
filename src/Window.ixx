@@ -1,6 +1,8 @@
 export module fungl:window;
 
 import std;
+import :draw_list;
+import :drawable;
 import :error;
 import :events;
 import :graphics;
@@ -37,6 +39,7 @@ export namespace fungl
         auto handleEvent(F&& f) -> void
         {
             using Handler = std::decay_t<F>;
+
             if constexpr (std::is_void_v<std::invoke_result_t<Handler&, EventWindow>>)
             {
                 // Preserve nullable handlers before adapting void to a successful result.
@@ -47,6 +50,7 @@ export namespace fungl
                         return handleEvent(nullptr);
                     }
                 }
+
                 handleEvent(
                     [handler = std::forward<F>(f)](EventWindow e) mutable -> std::expected<void, Error>
                     {
@@ -69,7 +73,15 @@ export namespace fungl
         }
 
         auto clear(Color color = {}) noexcept -> void;
-        auto draw(const Triangle& triangle) -> void;
+
+        auto draw(const Drawable auto& object) -> void
+        {
+            if (auto list = pendingDrawList())
+            {
+                list->draw(object);
+            }
+        }
+
         [[nodiscard]] auto display() -> std::expected<void, Error>;
 
     private:
@@ -82,6 +94,7 @@ export namespace fungl
 #endif
         explicit Window(std::shared_ptr<Surface> surface) noexcept;
         auto setEventHandler(EventHandler handler) noexcept -> void;
+        [[nodiscard]] auto pendingDrawList() noexcept -> std::shared_ptr<DrawList>;
 
         // Event dispatch keeps the surface alive if a handler closes or replaces the window.
         std::shared_ptr<Surface> surface_;

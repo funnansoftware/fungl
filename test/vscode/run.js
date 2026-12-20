@@ -9,10 +9,12 @@ exports.run = async () => {
         enableScripts: true,
         localResourceRoots: [media]
     });
+
     const view = panel.webview;
     const resource = name => view.asWebviewUri(vscode.Uri.joinPath(media, name));
     const nonce = randomBytes(16).toString('hex');
     let timer;
+
     try {
         await new Promise((resolve, reject) => {
             timer = setTimeout(() => reject(new Error('WebGPU test timed out')), 40000);
@@ -22,6 +24,7 @@ exports.run = async () => {
                 if (message.error) reject(new Error(message.error));
                 if (message.passed) resolve();
             });
+
             view.html = `<!doctype html>
                 <meta charset="utf-8">
                 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}' 'wasm-unsafe-eval'; connect-src ${view.cspSource}; style-src 'nonce-${nonce}'">

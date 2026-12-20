@@ -1,7 +1,8 @@
 # fungl
 
 fungl is a C++23 window and drawing library. Use `import fungl` to access its
-public API. The [triangle test](test/Triangle.test.cpp) shows how to draw a frame.
+public API. The [triangle test](test/Triangle.test.cpp) combines a gradient
+triangle and a rectangle in a custom drawable.
 
 Create and use windows on the main thread. `fungl::Window::create()` returns
 `std::expected<fungl::Window, fungl::Error>`. A successful result contains
@@ -14,10 +15,17 @@ import fungl;
 auto run() -> std::expected<void, fungl::Error>
 {
     auto window = fungl::Window::create();
+
     if (!window)
     {
         return std::unexpected{std::move(window.error())};
     }
+
+    constexpr fungl::Rectangle panel{
+        .position = {100, 100},
+        .size = {200, 150},
+        .color = {0.25f, 0.5f, 1.0f},
+    };
 
     while (window->isOpen())
     {
@@ -25,16 +33,21 @@ auto run() -> std::expected<void, fungl::Error>
         {
             return processed;
         }
+
         if (!window->isOpen())
         {
             break;
         }
+
         window->clear({0.035f, 0.05f, 0.105f});
+        window->draw(panel);
+
         if (auto presented = window->display(); !presented)
         {
             return presented;
         }
     }
+
     return {};
 }
 ```
@@ -49,15 +62,61 @@ and drawing state. The source behaves like a closed window. Move assignment
 releases the destination's previous window. If a handler captures a window by
 reference, register it after moving the window into its final location.
 
-Use `clear(color)` to start a frame, `draw(triangle)` to queue each triangle,
-and `display()` to present the frame. Vertex positions use the same units as
-`getSize()`, with the origin at the top left. RGBA values range from 0 to 1.
+## Drawing shapes
+
+Use `clear(color)` to start a frame, `draw(shape)` to record each shape in
+order, and `display()` to present the frame. Drawing captures the geometry
+immediately, so you can reuse or change a shape before presenting it.
+
+- `Point{x, y}` uses floating-point coordinates measured from the top left
+  in the same units as `getSize()`.
+- `Color` uses RGBA components from 0 to 1, with alpha defaulting to 1.
+- `Rectangle` takes a top-left position, an integer `Size` and a fill color.
+  A nonpositive width or height produces no geometry.
+- `Triangle` takes three points and a fill color, or three `Vertex` objects
+  for interpolated colors. To edit a vertex, use `triangle.vertices[i]`.
+
+Any C++ object with a `draw(fungl::DrawList&) const` method returning `void`
+satisfies `fungl::Drawable`. For example, a house can draw its walls and roof
+with the same `draw()` calls you use on a window.
+
+```cpp
+struct House
+{
+    fungl::Rectangle walls;
+    fungl::Triangle roof;
+
+    auto draw(fungl::DrawList& list) const -> void
+    {
+        list.draw(walls);
+        list.draw(roof);
+    }
+};
+
+static_assert(fungl::Drawable<House>);
+
+constexpr House house{
+    .walls = {.position = {100, 150}, .size = {200, 150}, .color = {1, 1, 1}},
+    .roof = {{100, 150}, {200, 50}, {300, 150}, {1, 0, 0}},
+};
+```
+
+Use `window->draw(house)` in the loop above. You can also create a standalone
+`fungl::DrawList` to test a shape without a GPU. Its `triangles()` method
+returns a read-only view of the recorded vertex arrays. The view is valid
+until the list changes or is destroyed.
+
+Each window batches its triangles in draw order, preserving alpha blending.
+`display()` uploads the batch to a reusable vertex buffer and issues one draw.
+The vertex and upload buffers grow together when the batch exceeds capacity.
+A clear-only frame skips the upload and draw.
 
 During a live resize, the OS can pause the main loop. `fungl` redraws the last
-submitted frame at its original window coordinates. For responsive layouts,
-handle `EventWindow::Type::RedrawRequested` by calling the same drawing function
-as the main loop, including `display()`. This event runs synchronously during
-the resize. Keep the handler focused on drawing and leave polling to the main loop.
+submitted frame from the vertex buffer at its original window coordinates.
+For responsive layouts, handle `EventWindow::Type::RedrawRequested` by calling
+the same drawing function as the main loop, including `display()`. This event
+runs synchronously during the resize. Keep the handler focused on drawing
+and leave polling to the main loop.
 
 ## Error handling
 
@@ -170,10 +229,12 @@ Include [Test.h](test/Test.h) and use `UNIT_TEST(Suite, Name)` or
 fixture class name. The macros add the suite prefixes used by the test presets.
 The native executable also accepts `--gtest_filter=UNIT_*` or `--gtest_filter=GPU_*`.
 
-`UNIT_` tests run without a display. `GPU_` tests open windows and require a
-display and a supported GPU driver. The triangle test presents 12 frames and
-closes automatically. Native GPU tests also cover event routing, live redraws,
-deferred redraw errors and window lifetime.
+`UNIT_` tests run without a display and cover shape geometry and composition.
+`GPU_` tests open windows and require a display and a supported GPU driver.
+The triangle test cycles through a small scene, a 1,026-triangle grid with
+overlapping colors, a clear-only frame and the small scene again. It presents
+12 frames and closes automatically. Native GPU tests also cover event routing,
+live redraws, deferred redraw errors and window lifetime.
 
 For headless Linux tests, the dev container includes Xvfb and Mesa's software
 Vulkan driver. Run these commands from the repository root in the container.
@@ -187,8 +248,8 @@ SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a ctest --preset x64-linux-
 
 Emscripten runs unit tests in Node.js. The [WebGPU test runner](test/vscode)
 runs the triangle test in an isolated desktop VS Code webview and checks
-pixels on the canvas. CTest
-launches and closes the test host. Only this test requires VS Code with
+the blend order, clearing, triangle gradient and both halves of the rectangle.
+CTest launches and closes the test host. Only this test requires VS Code with
 WebGPU support. If CMake cannot locate it, set `FUNGL_VSCODE_EXECUTABLE`
 to the path of the desktop executable.
 

@@ -1,0 +1,17 @@
+module;
+
+#include <SDL3/SDL.h>
+
+module fungl:sdl_error;
+
+import std;
+import :error;
+
+namespace fungl::detail
+{
+    [[nodiscard]] auto sdlError(ErrorCode code, std::string_view operation) -> std::unexpected<Error>
+    {
+        // Copy SDL's diagnostic before cleanup can overwrite it.
+        return std::unexpected{Error{code, std::format("{} failed: {}", operation, SDL_GetError())}};
+    }
+}
