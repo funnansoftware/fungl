@@ -4,7 +4,7 @@ import std;
 
 export namespace fungl
 {
-    enum class ErrorCode
+    enum class ErrorCode : std::uint8_t
     {
         InitializationFailed,
         DeviceCreationFailed,

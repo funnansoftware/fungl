@@ -1,10 +1,12 @@
 export module fungl:event_window;
 
+import std;
+
 export namespace fungl
 {
     struct EventWindow
     {
-        enum class Type
+        enum class Type : std::uint8_t
         {
             Unknown,
             Closed,
