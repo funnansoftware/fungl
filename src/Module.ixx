@@ -11,6 +11,7 @@ export import :graphics;
 export import :image;
 export import :line;
 export import :outline;
+export import :outline_point;
 export import :overloaded;
 export import :pixel;
 export import :point;

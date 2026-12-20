@@ -72,6 +72,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         Line.ixx
         Module.ixx
         Outline.ixx
+        OutlinePoint.ixx
         Overloaded.ixx
         Pixel.ixx
         Point.ixx

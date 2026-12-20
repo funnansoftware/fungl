@@ -35,7 +35,7 @@ export namespace fungl
         {
             if (outline.visible())
             {
-                detail::drawOutlinedTriangle(list, vertices, outline);
+                detail::DrawOutlinedTriangle(list, vertices, outline);
                 return;
             }
 

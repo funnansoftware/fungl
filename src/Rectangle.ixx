@@ -4,6 +4,7 @@ import std;
 import :draw_list;
 import :graphics;
 import :outline;
+import :outline_point;
 import :point;
 import :triangle;
 
@@ -54,10 +55,14 @@ export namespace fungl
 
             if (inset > 0)
             {
-                detail::drawOutlineEdge(list, position, topRight, innerTopLeft, innerTopRight, outline.color);
-                detail::drawOutlineEdge(list, topRight, bottomRight, innerTopRight, innerBottomRight, outline.color);
-                detail::drawOutlineEdge(list, bottomRight, bottomLeft, innerBottomRight, innerBottomLeft, outline.color);
-                detail::drawOutlineEdge(list, bottomLeft, position, innerBottomLeft, innerTopLeft, outline.color);
+                const detail::OutlinePoint topLeftCorner{.outer = position, .inner = innerTopLeft};
+                const detail::OutlinePoint topRightCorner{.outer = topRight, .inner = innerTopRight};
+                const detail::OutlinePoint bottomRightCorner{.outer = bottomRight, .inner = innerBottomRight};
+                const detail::OutlinePoint bottomLeftCorner{.outer = bottomLeft, .inner = innerBottomLeft};
+                detail::DrawOutlineEdge(list, topLeftCorner, topRightCorner, outline.color);
+                detail::DrawOutlineEdge(list, topRightCorner, bottomRightCorner, outline.color);
+                detail::DrawOutlineEdge(list, bottomRightCorner, bottomLeftCorner, outline.color);
+                detail::DrawOutlineEdge(list, bottomLeftCorner, topLeftCorner, outline.color);
             }
         }
 
@@ -89,8 +94,10 @@ export namespace fungl
             // Walk clockwise from the top-left tangent. The first sample of
             // each arc connects to the previous one with a straight edge.
             constexpr std::array normals{Point{.x = 0, .y = -1}, Point{.x = 1, .y = 0}, Point{.x = 0, .y = 1}, Point{.x = -1, .y = 0}};
-            Point previous = point({.x = -1, .y = -1}, normals.front(), 0);
-            Point previousInner = point({.x = -1, .y = -1}, normals.front(), inset);
+            detail::OutlinePoint previous{
+                .outer = point({.x = -1, .y = -1}, normals.front(), 0),
+                .inner = point({.x = -1, .y = -1}, normals.front(), inset),
+            };
 
             for (std::size_t i = 0; i < std::size(normals); ++i)
             {
@@ -105,20 +112,19 @@ export namespace fungl
                     const auto sine = static_cast<float>(std::sin(angle));
                     const Point normal{.x = (from.x * cosine) + (to.x * sine), .y = (from.y * cosine) + (to.y * sine)};
                     const Point outer = point(corner, normal, 0);
-                    const Point inner = inset > 0 ? point(corner, normal, inset) : outer;
+                    const detail::OutlinePoint current{.outer = outer, .inner = inset > 0 ? point(corner, normal, inset) : outer};
 
-                    if (inner.x != previousInner.x || inner.y != previousInner.y)
+                    if (current.inner.x != previous.inner.x || current.inner.y != previous.inner.y)
                     {
-                        list.draw(Triangle{center, previousInner, inner, fill});
+                        list.draw(Triangle{center, previous.inner, current.inner, fill});
                     }
 
-                    if (inset > 0 && (outer.x != previous.x || outer.y != previous.y))
+                    if (inset > 0 && (outer.x != previous.outer.x || outer.y != previous.outer.y))
                     {
-                        detail::drawOutlineEdge(list, previous, outer, previousInner, inner, outline.color);
+                        detail::DrawOutlineEdge(list, previous, current, outline.color);
                     }
 
-                    previous = outer;
-                    previousInner = inner;
+                    previous = current;
                 }
             }
         }

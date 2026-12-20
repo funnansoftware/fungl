@@ -2,20 +2,21 @@ module fungl;
 
 import std;
 import :outline;
+import :outline_point;
 
 namespace fungl::detail
 {
-    auto drawOutlineEdge(DrawList& list, Point a, Point b, Point innerA, Point innerB, Color color) -> void
+    auto DrawOutlineEdge(DrawList& list, OutlinePoint start, OutlinePoint end, Color color) -> void
     {
-        list.draw(fungl::Triangle{a, b, innerB, color});
+        list.draw(fungl::Triangle{start.outer, end.outer, end.inner, color});
 
-        if (innerA.x != innerB.x || innerA.y != innerB.y)
+        if (start.inner.x != end.inner.x || start.inner.y != end.inner.y)
         {
-            list.draw(fungl::Triangle{a, innerB, innerA, color});
+            list.draw(fungl::Triangle{start.outer, end.inner, start.inner, color});
         }
     }
 
-    auto drawOutlinedTriangle(DrawList& list, const Triangle& vertices, Outline outline) -> void
+    auto DrawOutlinedTriangle(DrawList& list, const Triangle& vertices, Outline outline) -> void
     {
         const auto& [a, b, c] = vertices;
         const double twiceArea = std::abs(((double{b.x} - a.x) * (double{c.y} - a.y)) - ((double{b.y} - a.y) * (double{c.x} - a.x)));
@@ -71,8 +72,12 @@ namespace fungl::detail
         const auto innerB = inset(b);
         const auto innerC = inset(c);
         list.draw(fungl::Triangle{innerA, innerB, innerC});
-        drawOutlineEdge(list, pa, pb, {.x = innerA.x, .y = innerA.y}, {.x = innerB.x, .y = innerB.y}, outline.color);
-        drawOutlineEdge(list, pb, pc, {.x = innerB.x, .y = innerB.y}, {.x = innerC.x, .y = innerC.y}, outline.color);
-        drawOutlineEdge(list, pc, pa, {.x = innerC.x, .y = innerC.y}, {.x = innerA.x, .y = innerA.y}, outline.color);
+
+        const OutlinePoint cornerA{.outer = pa, .inner = {.x = innerA.x, .y = innerA.y}};
+        const OutlinePoint cornerB{.outer = pb, .inner = {.x = innerB.x, .y = innerB.y}};
+        const OutlinePoint cornerC{.outer = pc, .inner = {.x = innerC.x, .y = innerC.y}};
+        DrawOutlineEdge(list, cornerA, cornerB, outline.color);
+        DrawOutlineEdge(list, cornerB, cornerC, outline.color);
+        DrawOutlineEdge(list, cornerC, cornerA, outline.color);
     }
 }

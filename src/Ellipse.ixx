@@ -4,6 +4,7 @@ import std;
 import :draw_list;
 import :graphics;
 import :outline;
+import :outline_point;
 import :point;
 import :triangle;
 
@@ -35,37 +36,34 @@ export namespace fungl
             // Keep the same outer contour with or without an outline.
             const int segments = 4 * detail::SegmentsPerQuadrant(std::max(radiusX, radiusY));
             const double step = 2 * std::numbers::pi / segments;
-            const Point first{.x = center.x + radiusX, .y = center.y};
-            const Point firstInner = hasBorder ? inset(1, 0) : first;
-            Point previous = first;
-            Point previousInner = firstInner;
+            const Point start{.x = center.x + radiusX, .y = center.y};
+            const detail::OutlinePoint first{.outer = start, .inner = hasBorder ? inset(1, 0) : start};
+            auto previous = first;
 
             for (int i = 1; i <= segments; ++i)
             {
-                Point next = first;
-                Point inner = firstInner;
+                auto next = first;
 
                 if (i < segments)
                 {
                     const double angle = step * i;
                     const auto cosine = static_cast<float>(std::cos(angle));
                     const auto sine = static_cast<float>(std::sin(angle));
-                    next = {.x = center.x + (radiusX * cosine), .y = center.y + (radiusY * sine)};
-                    inner = hasBorder ? inset(cosine, sine) : next;
+                    next.outer = {.x = center.x + (radiusX * cosine), .y = center.y + (radiusY * sine)};
+                    next.inner = hasBorder ? inset(cosine, sine) : next.outer;
                 }
 
-                if (inner.x != previousInner.x || inner.y != previousInner.y)
+                if (next.inner.x != previous.inner.x || next.inner.y != previous.inner.y)
                 {
-                    list.draw(Triangle{center, previousInner, inner, fill});
+                    list.draw(Triangle{center, previous.inner, next.inner, fill});
                 }
 
                 if (hasBorder)
                 {
-                    detail::drawOutlineEdge(list, previous, next, previousInner, inner, outline.color);
+                    detail::DrawOutlineEdge(list, previous, next, outline.color);
                 }
 
                 previous = next;
-                previousInner = inner;
             }
         }
 
