@@ -41,25 +41,6 @@ namespace fungl
 
             return ClaimedWindow{window.release(), ReleaseWindow{device}};
         }
-
-        constexpr auto windowEvent(Uint32 type) noexcept -> EventWindow::Type
-        {
-            using enum EventWindow::Type;
-
-            switch (type)
-            {
-                case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-                    return Closed;
-                case SDL_EVENT_WINDOW_RESIZED:
-                    return Resized;
-                case SDL_EVENT_WINDOW_FOCUS_GAINED:
-                    return Focused;
-                case SDL_EVENT_WINDOW_FOCUS_LOST:
-                    return LostFocus;
-                default:
-                    return Unknown;
-            }
-        }
     }
 
     Window::Window(std::shared_ptr<Surface> surface) noexcept : surface_{std::move(surface)}
@@ -104,6 +85,13 @@ namespace fungl
 
         surface->watching = true;
         surface->context->windows.emplace(surface->id, surface.get());
+
+        // A new window may join after the shared queue delivered the connection events.
+        for (const auto id : surface->context->gamepads | std::views::keys)
+        {
+            surface->events.emplace_back(EventGamepad{EventGamepad::Type::Connected, id});
+        }
+
         return Window{std::move(surface)};
     }
 
@@ -153,40 +141,6 @@ namespace fungl
         }
     }
 
-    auto Window::Context::pollEvents() -> void
-    {
-        SDL_Event event{};
-
-        while (SDL_PollEvent(&event))
-        {
-            if (event.type == SDL_EVENT_QUIT)
-            {
-                // SDL may also send a close request for the last window.
-                constexpr auto isClose = [](const Event& e) { return std::get<EventWindow>(e).type == EventWindow::Type::Closed; };
-
-                for (auto* window : windows | std::views::values)
-                {
-                    if (!std::ranges::any_of(window->events, isClose))
-                    {
-                        window->events.push_back(EventWindow{EventWindow::Type::Closed});
-                    }
-                }
-
-                continue;
-            }
-
-            const auto type = detail::windowEvent(event.type);
-
-            if (type != EventWindow::Type::Unknown)
-            {
-                if (const auto it = windows.find(event.window.windowID); it != std::end(windows))
-                {
-                    it->second->events.push_back(EventWindow{type});
-                }
-            }
-        }
-    }
-
     auto Window::processEvents() -> std::expected<void, Error>
     {
         if (!surface_ || surface_->redrawing)
@@ -195,7 +149,12 @@ namespace fungl
         }
 
         const auto surface = surface_;
-        surface->context->pollEvents();
+        auto polled = surface->context->pollEvents();
+
+        if (!polled)
+        {
+            return polled;
+        }
 
         if (surface != surface_)
         {
@@ -220,9 +179,9 @@ namespace fungl
         // Callbacks may close the window or enqueue events for the next poll.
         const auto pending = std::exchange(surface->events, {});
 
-        for (auto it = std::begin(pending); it != std::end(pending); ++it)
+        for (auto current = std::begin(pending); current != std::end(pending); ++current)
         {
-            auto result = surface->dispatchEvent(std::get<EventWindow>(*it));
+            auto result = surface->dispatchEvent(*current);
 
             if (surface->closeRequested)
             {
@@ -237,7 +196,7 @@ namespace fungl
             if (!result || surface != surface_)
             {
                 // Resume with the undelivered events first, even after a move.
-                surface->events.insert(std::begin(surface->events), std::next(it), std::end(pending));
+                surface->events.insert(std::begin(surface->events), std::next(current), std::end(pending));
                 return result;
             }
         }

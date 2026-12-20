@@ -43,6 +43,11 @@ namespace fungl
             {
                 SDL_RemoveEventWatch(watch, this);
                 context->windows.erase(id);
+
+                if (context->focused == id)
+                {
+                    context->focused = 0;
+                }
             }
         }
 
@@ -51,7 +56,7 @@ namespace fungl
         auto operator=(const Surface&) -> Surface& = delete;
         auto operator=(Surface&&) -> Surface& = delete;
 
-        [[nodiscard]] auto dispatchEvent(EventWindow event) -> std::expected<void, Error>;
+        [[nodiscard]] auto dispatchEvent(const Event& event) -> std::expected<void, Error>;
 
         [[nodiscard]] auto size() const -> std::expected<Size, Error>
         {
@@ -124,24 +129,34 @@ namespace fungl
         }
     };
 
-    auto Window::Surface::dispatchEvent(EventWindow event) -> std::expected<void, Error>
+    auto Window::Surface::dispatchEvent(const Event& event) -> std::expected<void, Error>
     {
         // A callback can replace itself. Its captures must survive until it returns.
         const auto current = handler;
 
-        if (!current)
+        try
         {
-            if (event.type == EventWindow::Type::Closed)
+            if (current)
+            {
+                auto handled = (*current)(event);
+
+                if (!handled)
+                {
+                    return std::unexpected{std::move(handled.error())};
+                }
+
+                if (*handled)
+                {
+                    return {};
+                }
+            }
+
+            if (detail::isCloseRequest(event))
             {
                 closeRequested = true;
             }
 
             return {};
-        }
-
-        try
-        {
-            return (*current)(event);
         }
         catch (const std::exception& error)
         {

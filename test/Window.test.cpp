@@ -6,19 +6,16 @@ import std;
 import fungl;
 
 #include "TestFont.h"
+#include "support/InputWindow.h"
 #include "support/RecordCount.h"
 
 namespace
 {
-    using WindowList = std::unique_ptr<SDL_Window*[], decltype(&SDL_free)>;
     constexpr int synchronousRedraw = 1;
 
-    class Window : public ::testing::Test
+    class Window : public test::InputWindow
     {
     protected:
-        std::expected<fungl::Window, fungl::Error> window_{fungl::Window::create()};
-        SDL_WindowID windowId_{};
-
         [[nodiscard]] auto pushWindowEvent(SDL_EventType type, Sint32 data1 = 0) const -> bool
         {
             SDL_Event event{};
@@ -26,20 +23,6 @@ namespace
             event.window.windowID = windowId_;
             event.window.data1 = data1;
             return SDL_PushEvent(&event);
-        }
-
-    private:
-        auto SetUp() -> void override
-        {
-            ASSERT_TRUE(window_) << window_.error().message;
-
-            // Identify the fixture window before a test opens any other windows.
-            int count{};
-            const WindowList windows{SDL_GetWindows(&count), SDL_free};
-            ASSERT_TRUE(windows) << SDL_GetError();
-            ASSERT_EQ(count, 1);
-            windowId_ = SDL_GetWindowID(windows[0]);
-            ASSERT_NE(windowId_, 0u) << SDL_GetError();
         }
     };
 }
@@ -75,6 +58,84 @@ GPU_TEST_F(Window, CreatesAnOpenWindowAndClosesIdempotently)
     EXPECT_EQ(size->height, 0);
     EXPECT_TRUE(window_->processEvents());
     EXPECT_TRUE(window_->display());
+}
+
+GPU_TEST_F(Window, InputOnlyHandlerPreservesDefaultCloseBehavior)
+{
+    int presses{};
+    window_->handleEvent(
+        [&presses](const fungl::EventKeyboard& event)
+        {
+            if (event.key == fungl::EventKeyboard::Key::Escape)
+            {
+                ++presses;
+            }
+        });
+    window_->sendEvent(fungl::EventKeyboard{.type = fungl::EventKeyboard::Type::Pressed, .key = fungl::EventKeyboard::Key::Escape});
+    window_->sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
+    ASSERT_TRUE(window_->processEvents());
+    EXPECT_EQ(presses, 1);
+    EXPECT_FALSE(window_->isOpen());
+}
+
+GPU_TEST_F(Window, QuitDoesNotDuplicateACloseQueuedAfterInput)
+{
+    int requests{};
+    window_->handleEvent(
+        [&requests](fungl::EventWindow event)
+        {
+            if (event.type == fungl::EventWindow::Type::Closed)
+            {
+                ++requests;
+            }
+        });
+    window_->sendEvent(fungl::EventMouse{});
+    window_->sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
+    SDL_Event quit{};
+    quit.type = SDL_EVENT_QUIT;
+    ASSERT_TRUE(SDL_PushEvent(&quit)) << SDL_GetError();
+    ASSERT_TRUE(window_->processEvents());
+    EXPECT_EQ(requests, 1);
+    EXPECT_TRUE(window_->isOpen());
+}
+
+GPU_TEST_F(Window, RoutesInputToTheOwningWindowWhenAnotherPollsFirst)
+{
+    auto second = fungl::Window::create();
+    ASSERT_TRUE(second) << second.error().message;
+    std::vector<fungl::Event> received;
+    int misrouted{};
+    constexpr SDL_MouseID device = 0x11223344;
+    window_->handleEvent(
+        [&received](const fungl::Event& event)
+        {
+            if (const auto* mouse = std::get_if<fungl::EventMouse>(&event); mouse && mouse->device == device)
+            {
+                received.push_back(event);
+            }
+        });
+    second->handleEvent(
+        [&misrouted](const fungl::EventMouse& event)
+        {
+            if (event.device == device)
+            {
+                ++misrouted;
+            }
+        });
+
+    SDL_Event motion{};
+    motion.motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.windowID = windowId_;
+    motion.motion.which = device;
+    motion.motion.x = 123;
+    ASSERT_TRUE(SDL_PushEvent(&motion)) << SDL_GetError();
+    ASSERT_TRUE(second->processEvents());
+    EXPECT_EQ(misrouted, 0);
+    EXPECT_TRUE(std::empty(received));
+    auto moved = std::move(*window_);
+    ASSERT_TRUE(moved.processEvents());
+    ASSERT_EQ(std::size(received), 1u);
+    EXPECT_FLOAT_EQ(std::get<fungl::EventMouse>(received[0]).position.x, 123);
 }
 
 GPU_TEST_F(Window, DrawsImmediatelyIntoThePendingFrame)

@@ -2,12 +2,15 @@ project(fungl)
 
 add_library(${PROJECT_NAME})
 target_sources(${PROJECT_NAME}
-    PRIVATE Font.cpp Image.cpp Outline.cpp Text.cpp Texture.cpp Window.cpp
+    PRIVATE EventPump.cpp Font.cpp Image.cpp Outline.cpp Text.cpp Texture.cpp Window.cpp
     PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES
         Context.cpp
         Face.cpp
         File.cpp
+        GamepadEvent.cpp
         GPUDeleter.cpp
+        KeyboardEvent.cpp
+        PointerEvents.cpp
         ReleaseWindow.cpp
         SDLError.cpp
         Surface.cpp
@@ -45,7 +48,12 @@ target_sources(${PROJECT_NAME} PUBLIC
         DrawList.ixx
         Ellipse.ixx
         Error.ixx
+        EventGamepad.ixx
+        EventHandler.ixx
+        EventKeyboard.ixx
+        EventMouse.ixx
         Events.ixx
+        EventTouch.ixx
         EventWindow.ixx
         Font.ixx
         Graphics.ixx

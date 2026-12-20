@@ -6,6 +6,7 @@ module fungl:context;
 
 import std;
 import :error;
+import :events;
 import :renderer;
 import :sdl_error;
 import :video;
@@ -16,12 +17,18 @@ namespace fungl
     struct Window::Context
     {
         using Device = std::unique_ptr<SDL_GPUDevice, decltype(&SDL_DestroyGPUDevice)>;
+        using Gamepad = std::unique_ptr<SDL_Gamepad, decltype(&SDL_CloseGamepad)>;
 
         detail::Video video;
         Device device;
         std::unordered_map<SDL_WindowID, Surface*> windows{};
+        std::unordered_map<SDL_JoystickID, Gamepad> gamepads{};
+        SDL_WindowID focused{};
+        bool scanGamepads{};
 
-        auto pollEvents() -> void;
+        [[nodiscard]] auto pollEvents() -> std::expected<void, Error>;
+        [[nodiscard]] auto routeGamepad(EventGamepad event) -> std::expected<void, Error>;
+        [[nodiscard]] auto findWindow(SDL_WindowID id) const -> Surface*;
 
         // All windows on the main thread share one device and SDL event queue.
         [[nodiscard]] static auto acquire() -> std::expected<std::shared_ptr<Context>, Error>
@@ -33,6 +40,7 @@ namespace fungl
                 return context;
             }
 
+            const bool hostUsesGamepads = SDL_WasInit(SDL_INIT_GAMEPAD) != 0;
             auto video = detail::Video::create();
 
             if (!video)
@@ -48,6 +56,7 @@ namespace fungl
             }
 
             auto context = std::make_shared<Context>(std::move(*video), std::move(device));
+            context->scanGamepads = hostUsesGamepads;
             current = context;
             return context;
         }

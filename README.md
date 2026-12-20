@@ -53,14 +53,73 @@ auto run() -> std::expected<void, fungl::Error>
 ```
 
 Call `processEvents()` on each open window. A close request closes the window
-by default. If you register a handler with `handleEvent`, call `close()` there
-to accept the request. Call `Window::create()` again to create a new window
-after closing one or to retry a failed creation.
+by default. If your handler accepts `EventWindow`, call `close()` to accept
+`EventWindow::Type::Closed`. An input-only handler keeps the default behavior.
+Call `Window::create()` again to create a new window after closing one or to
+retry a failed creation.
 
 `Window` is move-only. Moving a window transfers its handler, queued events
 and drawing state. The source behaves like a closed window. Move assignment
 releases the destination's previous window. If a handler captures a window by
 reference, register it after moving the window into its final location.
+
+## Input events
+
+Use `handleEvent()` to register one callback per window. Pass a lambda for a
+single event type or combine several with `fungl::Overloaded`. For example,
+this handler moves a rectangle with the mouse and closes the window on Escape.
+Keep the rectangle alive while the handler is installed.
+
+```cpp
+auto attachInput(fungl::Window& window, fungl::Rectangle& panel) -> void
+{
+    window.handleEvent(fungl::Overloaded{
+        [&panel](const fungl::EventMouse& mouse)
+        {
+            if (mouse.type == fungl::EventMouse::Type::Moved && !mouse.synthetic)
+            {
+                panel.position = mouse.position;
+            }
+        },
+        [&window](const fungl::EventKeyboard& key)
+        {
+            using Keyboard = fungl::EventKeyboard;
+
+            if (key.type == Keyboard::Type::Pressed && !key.repeat && key.key == Keyboard::Key::Escape)
+            {
+                window.close();
+            }
+        },
+    });
+}
+```
+
+Each call replaces the previous handler. Pass `nullptr` to remove it. A
+callback taking `const fungl::Event&` receives every event as a variant,
+including window events. Use `sendEvent(event)` to queue an event directly
+on a particular window. Events queued by a handler wait until the next poll.
+
+- [EventMouse](src/EventMouse.ixx) reports movement, button presses and
+  releases with click counts, wheel scrolling, and window entry and exit.
+  Movement uses window coordinates. For wheel events, positive `delta.x`
+  scrolls right and positive `delta.y` scrolls up.
+- [EventKeyboard](src/EventKeyboard.ixx) reports physical key positions
+  named for a US keyboard, with `Pressed` and `Released` events. Repeated
+  presses have `repeat` set. Each event carries the modifier and lock state
+  at the time of the event. Text input is outside this API.
+- [EventGamepad](src/EventGamepad.ixx) identifies a controller by `device`.
+  Every open window receives connections, disconnections and remappings.
+  New windows also receive a connection for each already open controller.
+  Only the focused window receives button and axis changes. Input is ignored
+  while no window has focus. Stick values range from −1 to 1 and triggers
+  from 0 to 1.
+- [EventTouch](src/EventTouch.ixx) reports presses, motion, releases and
+  cancellations. Track contacts by `device` and `finger`. Each event includes
+  `pressure`, `position` and `delta`. Coordinates use the same units as
+  drawing and can extend outside the window.
+
+Mouse and touch events mark emulated input with `synthetic`. If you handle
+both, use this flag to avoid acting twice on a single gesture.
 
 ## Drawing shapes
 
@@ -438,6 +497,8 @@ The triangle test cycles through a scene with shapes, text and sprites, a 1,026-
 grid with overlapping colors, a clear-only frame and the first scene again. It presents
 12 frames and closes automatically. Native GPU tests also cover event routing,
 live redraws, deferred redraw errors, sprite geometry and texture lifetime across windows.
+Input tests inject mouse, keyboard and touch events and attach a virtual
+gamepad to check connections and focus changes without physical controllers.
 
 For headless Linux tests, the dev container includes Xvfb and Mesa's software
 Vulkan driver. Run these commands from the repository root in the container.
@@ -450,13 +511,15 @@ SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a ctest --preset x64-linux-
 ```
 
 Emscripten runs unit tests in Node.js. The [WebGPU test runner](test/vscode)
-runs the triangle test in an isolated desktop VS Code webview and checks
-the blend order, clearing, triangle gradient, line thickness, rounded
+runs the [mixed input test](test/Event.test.cpp) and the triangle test in an
+isolated desktop VS Code webview. The input test queues all four input types
+and checks that dispatch resumes in order after a handler returns an error.
+The triangle test checks blend order, clearing, triangle gradient, line thickness, rounded
 rectangle corners and all four outlines, including the translucent join
 at the triangle's tip. It samples the foreground, gaps and accent in multiline
 UTF-8 text and checks sprite cropping, tint, alpha blending, flipping and
 rotation around an off-center origin.
-CTest launches and closes the test host. Only this test requires VS Code with
+CTest launches and closes the test host. Only the WebGPU suite requires VS Code with
 WebGPU support. If CMake cannot locate it, set `FUNGL_VSCODE_EXECUTABLE`
 to the path of the desktop executable.
 

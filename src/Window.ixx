@@ -4,6 +4,7 @@ import std;
 import :draw_list;
 import :drawable;
 import :error;
+export import :event_handler;
 import :events;
 import :graphics;
 
@@ -32,14 +33,9 @@ export namespace fungl
             setEventHandler(nullptr);
         }
 
-        template <typename F>
-            requires std::invocable<std::decay_t<F>&, EventWindow>
-                     && (std::is_void_v<std::invoke_result_t<std::decay_t<F>&, EventWindow>>
-                         || std::is_invocable_r_v<std::expected<void, Error>, std::decay_t<F>&, EventWindow>)
+        template <detail::EventHandler F>
         auto handleEvent(F&& f) -> void
         {
-            using Handler = std::decay_t<F>;
-
             // An empty callback must stay empty when adapted to a different function type.
             if constexpr (std::is_pointer_v<std::remove_cvref_t<F>> || requires { f.operator bool(); })
             {
@@ -49,26 +45,19 @@ export namespace fungl
                 }
             }
 
-            if constexpr (std::is_void_v<std::invoke_result_t<Handler&, EventWindow>>)
-            {
-                handleEvent(
-                    [handler = std::forward<F>(f)](EventWindow e) mutable -> std::expected<void, Error>
-                    {
-                        std::invoke(handler, std::move(e));
-                        return {};
-                    });
-            }
 #ifdef __EMSCRIPTEN__
+            using Handler = std::decay_t<F>;
+
             // The SDK's libc++ lacks move_only_function. Only wrap move-only captures.
-            else if constexpr (!std::is_copy_constructible_v<Handler>)
+            if constexpr (!std::is_copy_constructible_v<Handler>)
             {
-                setEventHandler([handler = std::make_shared<Handler>(std::forward<F>(f))](EventWindow e)
-                                { return std::invoke(*handler, std::move(e)); });
+                setEventHandler([handler = std::make_shared<Handler>(std::forward<F>(f))](const Event& event)
+                                { return detail::invokeHandler(*handler, event); });
             }
-#endif
             else
+#endif
             {
-                setEventHandler(std::forward<F>(f));
+                setEventHandler([handler = std::forward<F>(f)](const Event& event) mutable { return detail::invokeHandler(handler, event); });
             }
         }
 
@@ -90,9 +79,9 @@ export namespace fungl
         struct Context;
         struct Surface;
 #ifdef __EMSCRIPTEN__
-        using EventHandler = std::function<std::expected<void, Error>(EventWindow)>;
+        using EventHandler = std::function<std::expected<bool, Error>(const Event&)>;
 #else
-        using EventHandler = std::move_only_function<std::expected<void, Error>(EventWindow)>;
+        using EventHandler = std::move_only_function<std::expected<bool, Error>(const Event&)>;
 #endif
         explicit Window(std::shared_ptr<Surface> surface) noexcept;
         auto setEventHandler(EventHandler handler) -> void;

@@ -9,7 +9,7 @@ file(READ "${test_font}" font_bytes HEX)
 string(REGEX REPLACE "(..)" "0x\\1," font_bytes "${font_bytes}")
 configure_file(support/TestFont.h.in TestFont.h @ONLY)
 
-add_executable(fungl-tests Triangle.test.cpp)
+add_executable(fungl-tests Event.test.cpp Triangle.test.cpp)
 target_link_libraries(fungl-tests PRIVATE fungl GTest::gtest_main)
 target_include_directories(fungl-tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
@@ -23,7 +23,14 @@ if(EMSCRIPTEN)
     set(discovery_target fungl-unit-tests)
 else()
     # The native event tests create multiple windows and inject SDL events.
-    target_sources(fungl-tests PRIVATE Sprite.test.cpp Window.test.cpp)
+    target_sources(fungl-tests PRIVATE
+        EventGamepad.test.cpp
+        EventKeyboard.test.cpp
+        EventMouse.test.cpp
+        EventTouch.test.cpp
+        Sprite.test.cpp
+        Window.test.cpp
+    )
     target_link_libraries(fungl-tests PRIVATE SDL3::SDL3)
     set(discovery_target fungl-tests)
 endif()
