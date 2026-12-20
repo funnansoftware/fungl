@@ -110,7 +110,7 @@ jobs:
 
       - name: Set up LLVM and vcpkg
         run: |
-          brew install llvm@22
+          brew install --skip-link llvm@22
           mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
           ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
 

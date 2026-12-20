@@ -430,7 +430,8 @@ Install Xcode, CMake 4.5, Ninja and Homebrew LLVM 22. The presets use
 Homebrew's Clang and libc++ under `/opt/homebrew` for C++23 `import std`.
 
 ```sh
-brew install llvm@22 ninja
+brew install --skip-link llvm@22
+brew install ninja
 git submodule update --init vcpkg
 ./vcpkg/bootstrap-vcpkg.sh
 cmake --preset arm64-macos-clang-debug
