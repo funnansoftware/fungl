@@ -54,7 +54,7 @@ namespace fungl::detail
         }
     }
 
-    [[nodiscard]] auto mouseEvent(const SDL_Event& event) noexcept -> EventMouse
+    [[nodiscard]] extern auto MouseEvent(const SDL_Event& event) noexcept -> EventMouse
     {
         using enum EventMouse::Type;
         EventMouse result{};
@@ -99,7 +99,7 @@ namespace fungl::detail
         return result;
     }
 
-    [[nodiscard]] auto touchEvent(const SDL_TouchFingerEvent& event, Size size) noexcept -> EventTouch
+    [[nodiscard]] extern auto TouchEvent(const SDL_TouchFingerEvent& event, Size size) noexcept -> EventTouch
     {
         const auto width = static_cast<float>(size.width);
         const auto height = static_cast<float>(size.height);

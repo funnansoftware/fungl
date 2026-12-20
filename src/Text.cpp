@@ -32,7 +32,7 @@ namespace fungl
 
         if (!surface)
         {
-            return detail::sdlError(ErrorCode::TextRenderingFailed, "TTF_RenderText_Blended_Wrapped");
+            return detail::SDLError(ErrorCode::TextRenderingFailed, "TTF_RenderText_Blended_Wrapped");
         }
 
         // The blended surface contains ARGB8888 pixels with possibly padded rows.

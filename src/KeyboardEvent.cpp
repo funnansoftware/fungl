@@ -155,7 +155,7 @@ namespace fungl::detail
         return keys;
     }();
 
-    [[nodiscard]] auto keyboardEvent(const SDL_KeyboardEvent& event) noexcept -> EventKeyboard
+    [[nodiscard]] extern auto KeyboardEvent(const SDL_KeyboardEvent& event) noexcept -> EventKeyboard
     {
         const bool pressed = event.type == SDL_EVENT_KEY_DOWN;
         const auto index = static_cast<std::size_t>(event.scancode);

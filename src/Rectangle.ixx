@@ -69,7 +69,7 @@ export namespace fungl
             const Point center{.x = position.x + halfWidth, .y = position.y + halfHeight};
             const float limit = std::min(halfWidth, halfHeight);
             const float clampedRadius = std::min(radius, limit);
-            const int segments = detail::segmentsPerQuadrant(clampedRadius);
+            const int segments = detail::SegmentsPerQuadrant(clampedRadius);
             const bool covered = thickness >= limit;
             const Color fill = covered ? outline.color : color;
             const float inset = covered ? 0 : thickness;

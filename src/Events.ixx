@@ -15,7 +15,7 @@ export namespace fungl
 
 namespace fungl::detail
 {
-    [[nodiscard]] constexpr auto isCloseRequest(const Event& event) noexcept -> bool
+    [[nodiscard]] extern constexpr auto IsCloseRequest(const Event& event) noexcept -> bool
     {
         const auto* window = std::get_if<EventWindow>(&event);
         return window != nullptr && window->type == EventWindow::Type::Closed;

@@ -64,7 +64,7 @@ namespace fungl
 
             if (!SDL_GetWindowSize(window.get(), &dimensions.width, &dimensions.height))
             {
-                return detail::sdlError(ErrorCode::WindowOperationFailed, "SDL_GetWindowSize");
+                return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_GetWindowSize");
             }
 
             return dimensions;
@@ -151,7 +151,7 @@ namespace fungl
                 }
             }
 
-            if (detail::isCloseRequest(event))
+            if (detail::IsCloseRequest(event))
             {
                 closeRequested = true;
             }

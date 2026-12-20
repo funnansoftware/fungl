@@ -50,19 +50,19 @@ export namespace fungl
                 }
             }
 
-#ifndef __cpp_lib_move_only_function
             using Handler = std::decay_t<F>;
 
+#ifndef __cpp_lib_move_only_function
             // std::function needs a copyable target. Only wrap move-only captures.
             if constexpr (!std::is_copy_constructible_v<Handler>)
             {
-                setEventHandler([handler = std::make_shared<Handler>(std::forward<F>(f))](const Event& event)
-                                { return detail::invokeHandler(*handler, event); });
+                auto handler = std::make_shared<Handler>(std::forward<F>(f));
+                setEventHandler([handler = std::move(handler)](const Event& event) { return detail::InvokeHandler(*handler, event); });
             }
             else
 #endif
             {
-                setEventHandler([handler = std::forward<F>(f)](const Event& event) mutable { return detail::invokeHandler(handler, event); });
+                setEventHandler(std::bind_front(detail::InvokeHandler<Handler>, std::forward<F>(f)));
             }
         }
 

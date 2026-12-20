@@ -33,12 +33,12 @@ namespace fungl
 
                 if (!window)
                 {
-                    return sdlError(ErrorCode::WindowCreationFailed, "SDL_CreateWindow");
+                    return SDLError(ErrorCode::WindowCreationFailed, "SDL_CreateWindow");
                 }
 
                 if (!SDL_ClaimWindowForGPUDevice(device, window.get()))
                 {
-                    return sdlError(ErrorCode::WindowCreationFailed, "SDL_ClaimWindowForGPUDevice");
+                    return SDLError(ErrorCode::WindowCreationFailed, "SDL_ClaimWindowForGPUDevice");
                 }
 
                 return ClaimedWindow{window.release(), ReleaseWindow{device}};
@@ -78,12 +78,12 @@ namespace fungl
 
         if (surface->id == 0)
         {
-            return detail::sdlError(ErrorCode::WindowCreationFailed, "SDL_GetWindowID");
+            return detail::SDLError(ErrorCode::WindowCreationFailed, "SDL_GetWindowID");
         }
 
         if (!SDL_AddEventWatch(Surface::watch, surface.get()))
         {
-            return detail::sdlError(ErrorCode::WindowCreationFailed, "SDL_AddEventWatch");
+            return detail::SDLError(ErrorCode::WindowCreationFailed, "SDL_AddEventWatch");
         }
 
         surface->watching = true;

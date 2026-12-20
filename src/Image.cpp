@@ -42,7 +42,7 @@ namespace fungl
 
             if (!surface)
             {
-                return detail::sdlError(ErrorCode::ImageLoadFailed, "IMG_Load_IO");
+                return detail::SDLError(ErrorCode::ImageLoadFailed, "IMG_Load_IO");
             }
 
             if (surface->format != SDL_PIXELFORMAT_RGBA32 || SDL_SurfaceHasColorKey(surface.get()))
@@ -51,7 +51,7 @@ namespace fungl
 
                 if (!converted)
                 {
-                    return detail::sdlError(ErrorCode::ImageLoadFailed, "SDL_ConvertSurface");
+                    return detail::SDLError(ErrorCode::ImageLoadFailed, "SDL_ConvertSurface");
                 }
 
                 surface = std::move(converted);
@@ -66,7 +66,7 @@ namespace fungl
 
             if (!SDL_LockSurface(surface.get()))
             {
-                return detail::sdlError(ErrorCode::ImageLoadFailed, "SDL_LockSurface");
+                return detail::SDLError(ErrorCode::ImageLoadFailed, "SDL_LockSurface");
             }
 
             const std::unique_ptr<SDL_Surface, decltype(&SDL_UnlockSurface)> lock{surface.get(), SDL_UnlockSurface};
@@ -103,19 +103,19 @@ namespace fungl
 
             if (!surface)
             {
-                return detail::sdlError(code, "SDL_CreateSurfaceFrom");
+                return detail::SDLError(code, "SDL_CreateSurfaceFrom");
             }
 
             detail::File stream{SDL_IOFromDynamicMem(), SDL_CloseIO};
 
             if (!stream)
             {
-                return detail::sdlError(code, "SDL_IOFromDynamicMem");
+                return detail::SDLError(code, "SDL_IOFromDynamicMem");
             }
 
             if (!IMG_SavePNG_IO(surface.get(), stream.get(), false))
             {
-                return detail::sdlError(code, "IMG_SavePNG_IO");
+                return detail::SDLError(code, "IMG_SavePNG_IO");
             }
 
             return stream;
@@ -129,7 +129,7 @@ namespace fungl
 
             if (byteCount < 0)
             {
-                return detail::sdlError(code, "SDL_GetIOSize");
+                return detail::SDLError(code, "SDL_GetIOSize");
             }
 
             if (byteCount == 0)
@@ -141,7 +141,7 @@ namespace fungl
 
             if (properties == 0)
             {
-                return detail::sdlError(code, "SDL_GetIOProperties");
+                return detail::SDLError(code, "SDL_GetIOProperties");
             }
 
             const auto* bytes = static_cast<const std::byte*>(SDL_GetPointerProperty(properties, SDL_PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER, nullptr));
@@ -186,7 +186,7 @@ namespace fungl
 
     auto Image::create(const std::filesystem::path& path) -> std::expected<Image, Error>
     {
-        auto file = detail::openFile(path, ErrorCode::ImageLoadFailed);
+        auto file = detail::OpenFile(path, ErrorCode::ImageLoadFailed);
 
         if (!file)
         {
@@ -207,7 +207,7 @@ namespace fungl
 
         if (!stream)
         {
-            return detail::sdlError(ErrorCode::ImageLoadFailed, "SDL_IOFromConstMem");
+            return detail::SDLError(ErrorCode::ImageLoadFailed, "SDL_IOFromConstMem");
         }
 
         return DecodeImage(stream.get());
@@ -254,7 +254,7 @@ namespace fungl
         }
 
         constexpr auto code = ErrorCode::ImageSaveFailed;
-        auto file = detail::openFile(path, code, "wb");
+        auto file = detail::OpenFile(path, code, "wb");
 
         if (!file)
         {
@@ -263,12 +263,12 @@ namespace fungl
 
         if (SDL_WriteIO(file->get(), std::data(*encoded), std::size(*encoded)) != std::size(*encoded))
         {
-            return detail::sdlError(code, "SDL_WriteIO");
+            return detail::SDLError(code, "SDL_WriteIO");
         }
 
         if (!SDL_CloseIO(file->release()))
         {
-            return detail::sdlError(code, "SDL_CloseIO");
+            return detail::SDLError(code, "SDL_CloseIO");
         }
 
         return {};

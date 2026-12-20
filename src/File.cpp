@@ -12,7 +12,7 @@ namespace fungl::detail
 {
     using File = std::unique_ptr<SDL_IOStream, decltype(&SDL_CloseIO)>;
 
-    [[nodiscard]] auto openFile(const std::filesystem::path& path, ErrorCode code, const char* mode = "rb") -> std::expected<File, Error>
+    [[nodiscard]] extern auto OpenFile(const std::filesystem::path& path, ErrorCode code, const char* mode = "rb") -> std::expected<File, Error>
     {
         std::u8string utf8;
 
@@ -34,7 +34,7 @@ namespace fungl::detail
 
         if (!file)
         {
-            return sdlError(code, "SDL_IOFromFile");
+            return SDLError(code, "SDL_IOFromFile");
         }
 
         return file;

@@ -19,7 +19,7 @@ namespace fungl::detail
     // Pad the texture to the transfer pitch and keep the padding outside the UVs.
     template <typename T>
         requires(std::same_as<T, Pixel> || std::same_as<T, std::uint8_t>)
-    [[nodiscard]] constexpr auto textureWidth(int width) noexcept -> Uint32
+    [[nodiscard]] extern constexpr auto TextureWidth(int width) noexcept -> Uint32
     {
         constexpr Uint32 rowAlignment = 256;
         constexpr Uint32 alignment = rowAlignment / sizeof(T);
@@ -28,8 +28,8 @@ namespace fungl::detail
 
     template <typename T>
         requires(std::same_as<T, Pixel> || std::same_as<T, std::uint8_t>)
-    [[nodiscard]] auto uploadTexture(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, Size size, std::span<const T> pixels, ErrorCode code)
-        -> std::expected<GPUTexture, Error>
+    [[nodiscard]] extern auto UploadTexture(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, Size size, std::span<const T> pixels,
+                                            ErrorCode code) -> std::expected<GPUTexture, Error>
     {
         using Transfer = std::unique_ptr<SDL_GPUTransferBuffer, GPUDeleter<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>>;
         using CopyPass = std::unique_ptr<SDL_GPUCopyPass, decltype(&SDL_EndGPUCopyPass)>;
@@ -48,7 +48,7 @@ namespace fungl::detail
         }
 
         constexpr Uint32 bytesPerPixel = sizeof(T);
-        const Uint32 width = textureWidth<T>(size.width);
+        const Uint32 width = TextureWidth<T>(size.width);
         const auto height = static_cast<Uint32>(size.height);
 
         // Both dimension limits are multiples of the alignment and fit in a 32-bit transfer.
@@ -73,7 +73,7 @@ namespace fungl::detail
 
         if (!texture)
         {
-            return sdlError(code, "SDL_CreateGPUTexture");
+            return SDLError(code, "SDL_CreateGPUTexture");
         }
 
         const SDL_GPUTransferBufferCreateInfo transferInfo{.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = pitch * height, .props = 0};
@@ -81,14 +81,14 @@ namespace fungl::detail
 
         if (!transfer)
         {
-            return sdlError(code, "SDL_CreateGPUTransferBuffer");
+            return SDLError(code, "SDL_CreateGPUTransferBuffer");
         }
 
         auto* mapped = static_cast<Uint8*>(SDL_MapGPUTransferBuffer(device, transfer.get(), false));
 
         if (mapped == nullptr)
         {
-            return sdlError(code, "SDL_MapGPUTransferBuffer");
+            return SDLError(code, "SDL_MapGPUTransferBuffer");
         }
 
         const auto bytes = std::as_bytes(pixels);
@@ -107,7 +107,7 @@ namespace fungl::detail
 
         if (!pass)
         {
-            return sdlError(code, "SDL_BeginGPUCopyPass");
+            return SDLError(code, "SDL_BeginGPUCopyPass");
         }
 
         const SDL_GPUTextureTransferInfo source{.transfer_buffer = transfer.get(), .offset = 0, .pixels_per_row = width, .rows_per_layer = height};

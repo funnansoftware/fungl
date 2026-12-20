@@ -17,7 +17,7 @@ namespace fungl::detail
         {
             if (!SDL_InitSubSystem(Subsystems))
             {
-                return sdlError(ErrorCode::InitializationFailed, "SDL_InitSubSystem");
+                return SDLError(ErrorCode::InitializationFailed, "SDL_InitSubSystem");
             }
 
             return Video{};

@@ -22,7 +22,7 @@ namespace fungl
 
     auto Font::create(const std::filesystem::path& path, float size) -> std::expected<Font, Error>
     {
-        auto file = detail::openFile(path, ErrorCode::FontLoadFailed);
+        auto file = detail::OpenFile(path, ErrorCode::FontLoadFailed);
 
         if (!file)
         {
@@ -47,7 +47,7 @@ namespace fungl
 
         if (!face->stream)
         {
-            return detail::sdlError(ErrorCode::FontLoadFailed, "SDL_IOFromConstMem");
+            return detail::SDLError(ErrorCode::FontLoadFailed, "SDL_IOFromConstMem");
         }
 
         return fromStream(std::move(face), size);
@@ -67,14 +67,14 @@ namespace fungl
 
         if (!face->initialized)
         {
-            return detail::sdlError(ErrorCode::FontLoadFailed, "TTF_Init");
+            return detail::SDLError(ErrorCode::FontLoadFailed, "TTF_Init");
         }
 
         face->handle.reset(TTF_OpenFontIO(face->stream.get(), false, size));
 
         if (!face->handle)
         {
-            return detail::sdlError(ErrorCode::FontLoadFailed, "TTF_OpenFontIO");
+            return detail::SDLError(ErrorCode::FontLoadFailed, "TTF_OpenFontIO");
         }
 
         return Font{std::move(face)};
@@ -125,7 +125,7 @@ namespace fungl
 
         if (!std::empty(*text) && !TTF_GetStringSizeWrapped(face_->handle.get(), text->c_str(), std::size(*text), 0, &size.width, &size.height))
         {
-            return detail::sdlError(ErrorCode::TextRenderingFailed, "TTF_GetStringSizeWrapped");
+            return detail::SDLError(ErrorCode::TextRenderingFailed, "TTF_GetStringSizeWrapped");
         }
 
         return size;

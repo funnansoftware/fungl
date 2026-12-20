@@ -26,7 +26,7 @@ namespace fungl::detail
 
     // False leaves the event to the default window behavior.
     template <EventHandler F>
-    [[nodiscard]] auto invokeHandler(F& handler, const Event& event) -> std::expected<bool, Error>
+    [[nodiscard]] extern auto InvokeHandler(F& handler, const Event& event) -> std::expected<bool, Error>
     {
         return std::visit(
             [&handler]<typename T>(T value) -> std::expected<bool, Error>

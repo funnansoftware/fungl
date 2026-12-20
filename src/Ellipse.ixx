@@ -33,7 +33,7 @@ export namespace fungl
             const Color fill = covered ? outline.color : color;
 
             // Keep the same outer contour with or without an outline.
-            const int segments = 4 * detail::segmentsPerQuadrant(std::max(radiusX, radiusY));
+            const int segments = 4 * detail::SegmentsPerQuadrant(std::max(radiusX, radiusY));
             const double step = 2 * std::numbers::pi / segments;
             const Point first{.x = center.x + radiusX, .y = center.y};
             const Point firstInner = hasBorder ? inset(1, 0) : first;

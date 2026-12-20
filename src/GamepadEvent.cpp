@@ -108,7 +108,7 @@ namespace fungl::detail
         }
     }
 
-    [[nodiscard]] auto gamepadEvent(const SDL_Event& event) noexcept -> EventGamepad
+    [[nodiscard]] extern auto GamepadEvent(const SDL_Event& event) noexcept -> EventGamepad
     {
         using enum EventGamepad::Type;
 

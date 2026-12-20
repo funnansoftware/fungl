@@ -36,7 +36,7 @@ namespace fungl::detail
 
                     if (!sampler)
                     {
-                        return sdlError(ErrorCode::PresentationFailed, "SDL_CreateGPUSampler");
+                        return SDLError(ErrorCode::PresentationFailed, "SDL_CreateGPUSampler");
                     }
                 }
 
@@ -46,7 +46,7 @@ namespace fungl::detail
                     continue;
                 }
 
-                auto texture = uploadTexture(device, commands, (*mask)->size, std::span{(*mask)->pixels}, ErrorCode::PresentationFailed);
+                auto texture = UploadTexture(device, commands, (*mask)->size, std::span{(*mask)->pixels}, ErrorCode::PresentationFailed);
 
                 if (!texture)
                 {
@@ -84,7 +84,7 @@ namespace fungl::detail
             }
 
             SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
-            const auto width = isMask ? textureWidth<std::uint8_t>(size.width) : textureWidth<Pixel>(size.width);
+            const auto width = isMask ? TextureWidth<std::uint8_t>(size.width) : TextureWidth<Pixel>(size.width);
             const std::array info{1.0F / static_cast<float>(width), 1.0F / static_cast<float>(size.height), isMask ? 1.0F : 0.0F, 0.0F};
             SDL_PushGPUFragmentUniformData(commands, 0, std::data(info), static_cast<Uint32>(std::span{info}.size_bytes()));
         }

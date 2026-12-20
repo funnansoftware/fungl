@@ -9,7 +9,7 @@ export import :texture_run;
 
 namespace fungl::detail
 {
-    [[nodiscard]] auto textureRuns(const DrawList& list) noexcept -> std::span<const TextureRun>;
+    [[nodiscard]] extern auto TextureRuns(const DrawList& list) noexcept -> std::span<const TextureRun>;
 }
 
 export namespace fungl
@@ -42,7 +42,7 @@ export namespace fungl
         friend struct Triangle;
         friend struct Sprite;
         friend class Text;
-        friend auto detail::textureRuns(const DrawList& list) noexcept -> std::span<const detail::TextureRun>;
+        friend auto detail::TextureRuns(const DrawList& list) noexcept -> std::span<const detail::TextureRun>;
 
         [[nodiscard]] static constexpr auto makeQuad(Point position, Size size, Color color, TextureRect rect) noexcept -> std::array<Vertex, 4>
         {
@@ -89,7 +89,7 @@ export namespace fungl
 
 namespace fungl::detail
 {
-    auto textureRuns(const DrawList& list) noexcept -> std::span<const TextureRun>
+    auto TextureRuns(const DrawList& list) noexcept -> std::span<const TextureRun>
     {
         return list.textures_;
     }

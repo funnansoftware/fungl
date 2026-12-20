@@ -54,7 +54,7 @@ namespace fungl
 
             if (!device)
             {
-                return detail::sdlError(ErrorCode::DeviceCreationFailed, "SDL_CreateGPUDevice");
+                return detail::SDLError(ErrorCode::DeviceCreationFailed, "SDL_CreateGPUDevice");
             }
 
             auto context = std::make_shared<Context>(std::move(*video), std::move(device));

@@ -96,7 +96,7 @@ namespace fungl::detail
 
             if (!shader)
             {
-                return sdlError(ErrorCode::ShaderCreationFailed, "SDL_CreateGPUShader");
+                return SDLError(ErrorCode::ShaderCreationFailed, "SDL_CreateGPUShader");
             }
 
             return shader;
@@ -125,7 +125,7 @@ namespace fungl::detail
 
         if (target.format == SDL_GPU_TEXTUREFORMAT_INVALID)
         {
-            return sdlError(ErrorCode::PipelineCreationFailed, "SDL_GetGPUSwapchainTextureFormat");
+            return SDLError(ErrorCode::PipelineCreationFailed, "SDL_GetGPUSwapchainTextureFormat");
         }
 
         target.blend_state.enable_blend = true;
@@ -163,7 +163,7 @@ namespace fungl::detail
 
         if (!pipeline)
         {
-            return sdlError(ErrorCode::PipelineCreationFailed, "SDL_CreateGPUGraphicsPipeline");
+            return SDLError(ErrorCode::PipelineCreationFailed, "SDL_CreateGPUGraphicsPipeline");
         }
 
         return pipeline;
@@ -191,14 +191,14 @@ namespace fungl::detail
 
             if (!commands)
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_AcquireGPUCommandBuffer");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_AcquireGPUCommandBuffer");
             }
 
             SDL_GPUColorTargetInfo target{};
 
             if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands.get(), window, &target.texture, nullptr, nullptr))
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_WaitAndAcquireGPUSwapchainTexture");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_WaitAndAcquireGPUSwapchainTexture");
             }
 
             // After acquisition SDL requires submission even if recording fails.
@@ -208,7 +208,7 @@ namespace fungl::detail
 
             if (!SDL_SubmitGPUCommandBuffer(commands.release()))
             {
-                auto error = sdlError(ErrorCode::PresentationFailed, "SDL_SubmitGPUCommandBuffer");
+                auto error = SDLError(ErrorCode::PresentationFailed, "SDL_SubmitGPUCommandBuffer");
                 // The uploads were recorded but may never have reached the GPU.
                 textures_ = {};
                 needsUpload_ = !std::empty(frame_.triangles());
@@ -243,7 +243,7 @@ namespace fungl::detail
 
             if (!pass)
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_BeginGPURenderPass");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_BeginGPURenderPass");
             }
 
             if (!std::empty(frame_.triangles()))
@@ -257,7 +257,7 @@ namespace fungl::detail
         [[nodiscard]] auto uploadFrame(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands) -> std::expected<void, Error>
         {
             auto uploaded = vertices_.upload(device, commands, frame_.triangles());
-            const auto runs = textureRuns(frame_);
+            const auto runs = TextureRuns(frame_);
 
             if (!uploaded || std::empty(runs))
             {
@@ -302,7 +302,7 @@ namespace fungl::detail
                 }
             };
 
-            for (const auto& run : textureRuns(frame_))
+            for (const auto& run : TextureRuns(frame_))
             {
                 const auto offset = static_cast<Uint32>(run.firstTriangle * verticesPerTriangle);
                 drawShapes(offset);

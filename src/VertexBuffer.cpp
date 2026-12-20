@@ -38,7 +38,7 @@ namespace fungl::detail
 
             if (mapped == nullptr)
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_MapGPUTransferBuffer");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_MapGPUTransferBuffer");
             }
 
             std::memcpy(mapped, std::data(triangles), triangles.size_bytes());
@@ -48,7 +48,7 @@ namespace fungl::detail
 
             if (!pass)
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_BeginGPUCopyPass");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_BeginGPUCopyPass");
             }
 
             const SDL_GPUTransferBufferLocation source{.transfer_buffer = transfer_.get(), .offset = 0};
@@ -83,7 +83,7 @@ namespace fungl::detail
 
             if (!buffer)
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_CreateGPUBuffer");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_CreateGPUBuffer");
             }
 
             const SDL_GPUTransferBufferCreateInfo transferInfo{.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = bytes, .props = 0};
@@ -91,7 +91,7 @@ namespace fungl::detail
 
             if (!transfer)
             {
-                return sdlError(ErrorCode::PresentationFailed, "SDL_CreateGPUTransferBuffer");
+                return SDLError(ErrorCode::PresentationFailed, "SDL_CreateGPUTransferBuffer");
             }
 
             // Keep the previous pair intact if either allocation fails.

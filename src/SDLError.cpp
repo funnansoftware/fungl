@@ -9,7 +9,7 @@ import :error;
 
 namespace fungl::detail
 {
-    [[nodiscard]] auto sdlError(ErrorCode code, std::string_view operation) -> std::unexpected<Error>
+    [[nodiscard]] extern auto SDLError(ErrorCode code, std::string_view operation) -> std::unexpected<Error>
     {
         // Copy SDL's diagnostic before cleanup can overwrite it.
         return std::unexpected{Error{.code = code, .message = std::format("{} failed: {}", operation, SDL_GetError())}};
