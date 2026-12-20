@@ -51,12 +51,6 @@ jobs:
           key: vcpkg-${{ matrix.preset }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'cmake/ports/**', '.devcontainer/Dockerfile', 'emsdk/emscripten-releases-tags.json') }}
           restore-keys: vcpkg-${{ matrix.preset }}-
 
-      - name: Set up x64 MSVC
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
-        with:
-          arch: amd64
-
       - name: Set up CMake and Ninja
         if: runner.os == 'Windows'
         uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
@@ -77,13 +71,19 @@ jobs:
           New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE
           .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
 
-      - name: Configure
+      - name: Configure and build in Visual Studio Developer PowerShell
         if: runner.os == 'Windows'
-        run: cmake --preset $env:PRESET
+        run: |
+          # Keep the pinned CMake and Ninja ahead of Visual Studio's bundled copies.
+          $tools = (Get-Command cmake.exe, ninja.exe).Source | Split-Path
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $devShell = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find Common7\Tools\Launch-VsDevShell.ps1
+          & $devShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          $env:PATH = ($tools + $env:PATH) -join ';'
 
-      - name: Build
-        if: runner.os == 'Windows'
-        run: cmake --build --preset $env:PRESET --parallel 4
+          cmake --preset $env:PRESET
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build --preset $env:PRESET --parallel 4
 
       - name: Run unit tests
         if: runner.os == 'Windows'
