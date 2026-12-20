@@ -23,7 +23,7 @@ namespace fungl
         detail::ClaimedWindow window;
         detail::TriangleRenderer renderer;
         const SDL_WindowID id{SDL_GetWindowID(window.get())};
-        EventHandler handler;
+        std::shared_ptr<EventHandler> handler;
         std::vector<Event> events;
         Color clearColor{};
         DrawList pending;
@@ -53,28 +53,28 @@ namespace fungl
 
         [[nodiscard]] auto dispatchEvent(EventWindow event) -> std::expected<void, Error>;
 
-        [[nodiscard]] auto getSize() const -> std::expected<Size, Error>
+        [[nodiscard]] auto size() const -> std::expected<Size, Error>
         {
-            Size size{};
+            Size dimensions{};
 
-            if (!SDL_GetWindowSize(window.get(), &size.width, &size.height))
+            if (!SDL_GetWindowSize(window.get(), &dimensions.width, &dimensions.height))
             {
                 return detail::sdlError(ErrorCode::WindowOperationFailed, "SDL_GetWindowSize");
             }
 
-            return size;
+            return dimensions;
         }
 
         [[nodiscard]] auto present() -> std::expected<void, Error>
         {
-            auto size = getSize();
+            auto windowSize = size();
 
-            if (!size)
+            if (!windowSize)
             {
-                return std::unexpected{std::move(size.error())};
+                return std::unexpected{std::move(windowSize.error())};
             }
 
-            return renderer.present(context->device.get(), window.get(), *size);
+            return renderer.present(context->device.get(), window.get(), *windowSize);
         }
 
         // A modal resize can block SDL_PollEvent until the user lets go of the border.
@@ -126,7 +126,10 @@ namespace fungl
 
     auto Window::Surface::dispatchEvent(EventWindow event) -> std::expected<void, Error>
     {
-        if (!handler)
+        // A callback can replace itself. Its captures must survive until it returns.
+        const auto current = handler;
+
+        if (!current)
         {
             if (event.type == EventWindow::Type::Closed)
             {
@@ -138,7 +141,7 @@ namespace fungl
 
         try
         {
-            return handler(event);
+            return (*current)(event);
         }
         catch (const std::exception& error)
         {

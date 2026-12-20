@@ -12,7 +12,7 @@ namespace fungl::detail
         requires std::invocable<decltype(Release), SDL_GPUDevice*, T*>
     struct GPUDeleter
     {
-        SDL_GPUDevice* device;
+        SDL_GPUDevice* device{};
 
         auto operator()(T* resource) const noexcept -> void
         {

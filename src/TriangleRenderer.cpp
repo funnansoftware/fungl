@@ -7,8 +7,8 @@ module;
 #else
 #include "fragmentDxil.h"
 #include "fragmentSpirv.h"
-#include "textDxil.h"
-#include "textSpirv.h"
+#include "texturedDxil.h"
+#include "texturedSpirv.h"
 #include "vertexDxil.h"
 #include "vertexSpirv.h"
 #endif
@@ -20,8 +20,8 @@ import :error;
 import :gpu_deleter;
 import :graphics;
 import :sdl_error;
-import :text_run;
-import :text_textures;
+import :texture_bindings;
+import :texture_run;
 import :vertex_buffer;
 
 namespace fungl::detail
@@ -41,13 +41,13 @@ namespace fungl::detail
     {
         Vertex,
         Fill,
-        Text
+        Textured
     };
 
     [[nodiscard]] auto createShader(SDL_GPUDevice* device, ShaderEntry entry) -> std::expected<Shader, Error>
     {
         const bool vertex = entry == ShaderEntry::Vertex;
-        const bool text = entry == ShaderEntry::Text;
+        const bool textured = entry == ShaderEntry::Textured;
         SDL_GPUShaderCreateInfo info{};
 #ifdef __EMSCRIPTEN__
         info.code = std::data(triangleWgsl);
@@ -56,17 +56,17 @@ namespace fungl::detail
 #else
         const bool useSpirv = (SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) != 0;
         using Bytecode = std::span<const Uint8>;
-        const auto spirv = vertex ? Bytecode{vertexSpirv} : text ? Bytecode{textSpirv} : Bytecode{fragmentSpirv};
-        const auto dxil = vertex ? Bytecode{vertexDxil} : text ? Bytecode{textDxil} : Bytecode{fragmentDxil};
+        const auto spirv = vertex ? Bytecode{vertexSpirv} : textured ? Bytecode{texturedSpirv} : Bytecode{fragmentSpirv};
+        const auto dxil = vertex ? Bytecode{vertexDxil} : textured ? Bytecode{texturedDxil} : Bytecode{fragmentDxil};
         const auto code = useSpirv ? spirv : dxil;
         info.code = std::data(code);
         info.code_size = std::size(code);
         info.format = useSpirv ? SDL_GPU_SHADERFORMAT_SPIRV : SDL_GPU_SHADERFORMAT_DXIL;
 #endif
-        info.entrypoint = vertex ? "vertexMain" : text ? "textMain" : "fragmentMain";
+        info.entrypoint = vertex ? "vertexMain" : textured ? "texturedMain" : "fragmentMain";
         info.stage = vertex ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT;
-        info.num_uniform_buffers = vertex || text ? 1 : 0;
-        info.num_samplers = text ? 1 : 0;
+        info.num_uniform_buffers = vertex || textured ? 1 : 0;
+        info.num_samplers = textured ? 1 : 0;
 
         Shader shader{SDL_CreateGPUShader(device, &info), {device}};
 
@@ -97,6 +97,12 @@ namespace fungl::detail
 
         SDL_GPUColorTargetDescription target{};
         target.format = SDL_GetGPUSwapchainTextureFormat(device, window);
+
+        if (target.format == SDL_GPU_TEXTUREFORMAT_INVALID)
+        {
+            return sdlError(ErrorCode::PipelineCreationFailed, "SDL_GetGPUSwapchainTextureFormat");
+        }
+
         target.blend_state.enable_blend = true;
         target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
         target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
@@ -105,12 +111,13 @@ namespace fungl::detail
         target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
         target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
 
-        // Triangle.slang consumes window coordinates at location 0 and RGBA at 1.
-        static_assert(std::is_standard_layout_v<Vertex> && sizeof(Vertex) == 6 * sizeof(float));
+        // Triangle.slang consumes window coordinates, RGBA, and texture coordinates in texels.
+        static_assert(std::is_standard_layout_v<Vertex> && sizeof(Vertex) == 8 * sizeof(float));
         constexpr SDL_GPUVertexBufferDescription layout{0, sizeof(Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0};
         constexpr std::array attributes{
             SDL_GPUVertexAttribute{0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(Vertex, x)},
             SDL_GPUVertexAttribute{1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, offsetof(Vertex, color)},
+            SDL_GPUVertexAttribute{2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(Vertex, texCoord)},
         };
 
         SDL_GPUGraphicsPipelineCreateInfo info{};
@@ -220,30 +227,29 @@ namespace fungl::detail
         {
             auto uploaded = vertices_.upload(device, commands, frame_.triangles());
 
-            if (!uploaded || std::empty(frame_.text_))
+            if (!uploaded || std::empty(frame_.textures_))
             {
                 return uploaded;
             }
 
-            if (!textPipeline_)
+            if (!texturedPipeline_)
             {
-                auto pipeline = createPipeline(device, window, ShaderEntry::Text);
+                auto pipeline = createPipeline(device, window, ShaderEntry::Textured);
 
                 if (!pipeline)
                 {
                     return std::unexpected{std::move(pipeline.error())};
                 }
 
-                textPipeline_ = std::move(*pipeline);
+                texturedPipeline_ = std::move(*pipeline);
             }
 
-            return textures_.prepare(device, commands, frame_.text_);
+            return textures_.prepare(device, commands, frame_.textures_);
         }
 
         auto drawBatch(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass, Size size) const noexcept -> void
         {
             constexpr Uint32 verticesPerTriangle = std::tuple_size_v<Triangle>;
-            constexpr Uint32 verticesPerLabel = 2 * verticesPerTriangle;
             const std::array transform{2.0f / static_cast<float>(size.width), -2.0f / static_cast<float>(size.height), -1.0f, 1.0f};
             const auto triangles = frame_.triangles();
             const auto bind = [&](const Pipeline& pipeline)
@@ -264,23 +270,23 @@ namespace fungl::detail
                 }
             };
 
-            for (const auto& run : frame_.text_)
+            for (const auto& run : frame_.textures_)
             {
                 const auto offset = static_cast<Uint32>(run.firstTriangle * verticesPerTriangle);
                 drawShapes(offset);
-                const auto& origin = triangles[run.firstTriangle][0];
-                bind(textPipeline_);
-                textures_.bind(commands, pass, run, origin.x, origin.y);
-                SDL_DrawGPUPrimitives(pass, verticesPerLabel, 1, offset, 0);
-                first = offset + verticesPerLabel;
+                const auto count = static_cast<Uint32>(run.triangleCount * verticesPerTriangle);
+                bind(texturedPipeline_);
+                textures_.bind(commands, pass, run);
+                SDL_DrawGPUPrimitives(pass, count, 1, offset, 0);
+                first = offset + count;
             }
 
             drawShapes(static_cast<Uint32>(std::size(triangles) * verticesPerTriangle));
         }
 
         Pipeline pipeline_;
-        Pipeline textPipeline_;
-        TextTextures textures_;
+        Pipeline texturedPipeline_;
+        TextureBindings textures_;
         VertexBuffer vertices_;
         Color clearColor_{};
         DrawList frame_;

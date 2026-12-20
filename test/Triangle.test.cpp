@@ -38,6 +38,7 @@ namespace
 
     private:
         std::optional<fungl::Text> label_;
+        std::optional<fungl::Texture> texture_;
 
         auto drawGrid(fungl::Size size) -> void
         {
@@ -57,6 +58,33 @@ namespace
             // The final cell turns purple only if both layers survive in submission order.
             cell.color = {0, 0, 1, 0.5f};
             window_->draw(cell);
+        }
+
+        auto drawSprites(fungl::Point position) -> void
+        {
+            constexpr fungl::Size size{64, 64};
+            window_->draw(fungl::Rectangle{.position = position, .size = {112, 64}, .color = {0, 0, 0}});
+            window_->draw(fungl::Sprite{.texture = *texture_, .position = position, .size = size});
+
+            // Overlap the first sprite with a tinted copy of its translucent white texel.
+            window_->draw(fungl::Sprite{
+                .texture = *texture_,
+                .position = {position.x + 48, position.y},
+                .size = size,
+                .source = {1, 1, 1, 1},
+                .color = {1, 0.5f, 0.25f, 0.5f},
+            });
+            window_->draw(fungl::Rectangle{.position = {position.x + 76, position.y}, .size = {8, 64}, .color = {0, 1, 1}});
+
+            // Rotate around an off-center origin so the tall result lines up with the panel.
+            window_->draw(fungl::Sprite{
+                .texture = *texture_,
+                .position = {position.x - 32, position.y + 16},
+                .size = {64, 40},
+                .origin = {16, 8},
+                .rotation = 90,
+                .flipX = true,
+            });
         }
 
         auto drawGradient(fungl::Size size) -> void
@@ -111,11 +139,13 @@ namespace
                 .outline = {.color = {1, 0.25f, 0.75f}, .thickness = extent * 0.02f},
             });
 
+            drawSprites({x * 1.5f, y * 0.5f - 32});
+
             // Text must blend with the panel, then the underline must cover the descender.
             label_->position = {x * 1.5f, y - 32};
-            window_->draw(fungl::Rectangle{.position = label_->position, .size = label_->getSize(), .color = {0, 0.25f, 0.5f}});
+            window_->draw(fungl::Rectangle{.position = label_->position, .size = label_->size(), .color = {0, 0.25f, 0.5f}});
             window_->draw(*label_);
-            window_->draw(fungl::Rectangle{.position = {label_->position.x, y - 3}, .size = {label_->getSize().width, 2}, .color = {0, 1, 1}});
+            window_->draw(fungl::Rectangle{.position = {label_->position.x, y - 3}, .size = {label_->size().width, 2}, .color = {0, 1, 1}});
         }
 
         auto SetUp() -> void override
@@ -128,6 +158,19 @@ namespace
             label_.emplace(std::move(*label));
             label_->color = {1, 0.5f, 0, 0.5f};
 
+            constexpr std::array pixels{
+                fungl::Pixel{255, 0, 0},
+                fungl::Pixel{0, 255, 0},
+                fungl::Pixel{0, 0, 255},
+                fungl::Pixel{255, 255, 255, 128},
+            };
+
+            const auto image = fungl::Image::create(fungl::Size{2, 2}, pixels);
+            ASSERT_TRUE(image) << image.error().message;
+            auto texture = fungl::Texture::create(*image);
+            ASSERT_TRUE(texture) << texture.error().message;
+            texture_.emplace(std::move(*texture));
+
             window_->handleEvent(
                 [this](const fungl::EventWindow& event) -> std::expected<void, fungl::Error>
                 {
@@ -137,7 +180,7 @@ namespace
                     }
                     else if (event.type == fungl::EventWindow::Type::RedrawRequested)
                     {
-                        return window_->getSize().and_then([this](fungl::Size size) { return draw(size); });
+                        return window_->size().and_then([this](fungl::Size size) { return draw(size); });
                     }
 
                     return {};
@@ -157,7 +200,7 @@ GPU_TEST_F(Triangle, PresentsColoredTriangle)
         const auto processed = window_->processEvents();
         ASSERT_TRUE(processed) << processed.error().message;
         ASSERT_TRUE(window_->isOpen());
-        const auto size = window_->getSize();
+        const auto size = window_->size();
         ASSERT_TRUE(size) << size.error().message;
         ASSERT_GT(size->width, 0);
         ASSERT_GT(size->height, 0);

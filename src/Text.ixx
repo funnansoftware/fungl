@@ -6,7 +6,6 @@ import :draw_list;
 import :error;
 import :font;
 import :point;
-import :rectangle;
 import :size;
 import :text_mask;
 
@@ -25,7 +24,7 @@ export namespace fungl
             return create(font, Font::bytes(utf8));
         }
 
-        [[nodiscard]] auto getSize() const noexcept -> Size
+        [[nodiscard]] auto size() const noexcept -> Size
         {
             return mask_ ? mask_->size : Size{};
         }
@@ -37,9 +36,8 @@ export namespace fungl
                 return;
             }
 
-            const auto first = std::size(list.triangles_);
-            list.draw(Rectangle{.position = position, .size = mask_->size, .color = color});
-            list.text_.push_back({first, mask_});
+            const auto [width, height] = mask_->size;
+            list.drawQuad(DrawList::makeQuad(position, mask_->size, color, {0, 0, width, height}), mask_);
         }
 
     private:

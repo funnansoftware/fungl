@@ -11,7 +11,7 @@ namespace test
 
     [[nodiscard]] inline auto fontData() noexcept -> std::span<const std::byte>
     {
-        static constexpr unsigned char bytes[]{@font_bytes@};
+        static constexpr std::array<unsigned char, @font_size@> bytes{@font_bytes@};
         return std::as_bytes(std::span{bytes});
     }
 }

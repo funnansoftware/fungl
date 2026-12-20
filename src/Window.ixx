@@ -22,7 +22,7 @@ export namespace fungl
 
         [[nodiscard]] auto isOpen() const noexcept -> bool;
         auto close() noexcept -> void;
-        [[nodiscard]] auto getSize() const -> std::expected<Size, Error>;
+        [[nodiscard]] auto size() const -> std::expected<Size, Error>;
 
         [[nodiscard]] auto processEvents() -> std::expected<void, Error>;
         auto sendEvent(const Event& e) -> void;
@@ -40,17 +40,17 @@ export namespace fungl
         {
             using Handler = std::decay_t<F>;
 
+            // An empty callback must stay empty when adapted to a different function type.
+            if constexpr (std::is_pointer_v<std::remove_cvref_t<F>> || requires { f.operator bool(); })
+            {
+                if (!f)
+                {
+                    return handleEvent(nullptr);
+                }
+            }
+
             if constexpr (std::is_void_v<std::invoke_result_t<Handler&, EventWindow>>)
             {
-                // Preserve nullable handlers before adapting void to a successful result.
-                if constexpr (std::is_pointer_v<std::remove_cvref_t<F>> || requires { f.operator bool(); })
-                {
-                    if (!f)
-                    {
-                        return handleEvent(nullptr);
-                    }
-                }
-
                 handleEvent(
                     [handler = std::forward<F>(f)](EventWindow e) mutable -> std::expected<void, Error>
                     {
@@ -85,6 +85,8 @@ export namespace fungl
         [[nodiscard]] auto display() -> std::expected<void, Error>;
 
     private:
+        friend class Texture;
+
         struct Context;
         struct Surface;
 #ifdef __EMSCRIPTEN__
@@ -93,7 +95,7 @@ export namespace fungl
         using EventHandler = std::move_only_function<std::expected<void, Error>(EventWindow)>;
 #endif
         explicit Window(std::shared_ptr<Surface> surface) noexcept;
-        auto setEventHandler(EventHandler handler) noexcept -> void;
+        auto setEventHandler(EventHandler handler) -> void;
         [[nodiscard]] auto pendingDrawList() noexcept -> std::shared_ptr<DrawList>;
 
         // Event dispatch keeps the surface alive if a handler closes or replaces the window.

@@ -60,6 +60,14 @@
             // Sample each fill, its outline and the background beyond it.
             [92, 211, 64, 255, 255], [80, 223, 0, 128, 255], [80, 227, ...background], [100, 220, ...background],
             [108, 306, 191, 128, 255], [80, 320, 255, 64, 191], [80, 327, ...background], [122, 321, ...background],
+            // The first sprite shows all four texels, with translucent white over black.
+            [492, 80, 255, 0, 0], [520, 80, 0, 255, 0], [492, 120, 0, 0, 255], [520, 120, 128, 128, 128],
+            // The cropped texel blends over green and black, then a cyan bar covers the center.
+            [536, 80, 64, 223, 16], [548, 80, 64, 32, 16], [584, 120, 64, 32, 16], [560, 98, 0, 255, 255],
+            // The horizontal flip and clockwise quarter turn put white above blue and green above red.
+            [424, 82, 132, 134, 141], [448, 82, 0, 255, 0], [424, 117, 0, 0, 255], [448, 117, 255, 0, 0],
+            // The offset origin places the rotated bounds at (416, 68) with size 40 by 64.
+            [412, 80, ...background], [460, 80, ...background], [426, 64, ...background], [426, 136, ...background],
             // The f stem blends over the panel, the gap stays clear, and the underline covers the g.
             [486, 188, 128, 96, 64], [494, 188, 0, 64, 128], [566, 197, 0, 255, 255],
             // The second line contains the accent and open counter of a UTF-8 é.
@@ -71,7 +79,7 @@
             if (error) return fail(error);
         }
 
-        vscode.postMessage({ passed: true, log: 'Verified WebGPU batch order, clear, shapes, outlines and multiline UTF-8 text' });
+        vscode.postMessage({ passed: true, log: 'Verified WebGPU batch order, clear, shapes, outlines, sprites and multiline UTF-8 text' });
     }
 
     window.Module = {

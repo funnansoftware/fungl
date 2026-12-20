@@ -4,6 +4,14 @@
     "builtin-baseline": "577fda3d913263b81bcc78412d82d025ad31b516",
     "dependencies": [
         {
+            "name": "sdl3-image",
+            "default-features": false,
+            "features": [
+                "jpeg",
+                "png"
+            ]
+        },
+        {
             "name": "sdl3-ttf",
             "default-features": false
         },

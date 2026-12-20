@@ -34,8 +34,8 @@ UNIT_TEST_F(Text, EmptyTextHasNoSizeOrGeometry)
     ASSERT_TRUE(text) << text.error().message;
     EXPECT_EQ(size->width, 0);
     EXPECT_EQ(size->height, 0);
-    EXPECT_EQ(text->getSize().width, 0);
-    EXPECT_EQ(text->getSize().height, 0);
+    EXPECT_EQ(text->size().width, 0);
+    EXPECT_EQ(text->size().height, 0);
     list_.draw(*text);
     EXPECT_TRUE(std::empty(list_.triangles()));
 }
@@ -50,8 +50,8 @@ UNIT_TEST_F(Text, MatchesMeasuredUtf8AndLineBreaks)
         ASSERT_TRUE(text) << text.error().message;
         EXPECT_EQ(size->width, 120);
         EXPECT_EQ(size->height, 96);
-        EXPECT_EQ(text->getSize().width, size->width);
-        EXPECT_EQ(text->getSize().height, size->height);
+        EXPECT_EQ(text->size().width, size->width);
+        EXPECT_EQ(text->size().height, size->height);
     }
 }
 
@@ -59,7 +59,7 @@ UNIT_TEST_F(Text, WhitespaceHasMetricsWithoutVisibleTriangles)
 {
     const auto text = fungl::Text::create(*font_, " ");
     ASSERT_TRUE(text) << text.error().message;
-    EXPECT_EQ(text->getSize().width, 24);
+    EXPECT_EQ(text->size().width, 24);
     list_.draw(*text);
     EXPECT_TRUE(std::empty(list_.triangles()));
 }
@@ -80,7 +80,7 @@ UNIT_TEST_F(Text, CapturesPositionAndColorInDrawOrderAfterFontDestruction)
     auto text = fungl::Text::create(*font_, "AB");
     ASSERT_TRUE(text) << text.error().message;
     font_.reset();
-    const auto size = text->getSize();
+    const auto size = text->size();
     constexpr fungl::Color tint{0.5f, 1, 0, 0.75f};
     text->position = {-2.5f, 3};
     text->color = tint;

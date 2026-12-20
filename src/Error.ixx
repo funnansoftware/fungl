@@ -15,7 +15,11 @@ export namespace fungl
         PresentationFailed,
         EventHandlerFailed,
         FontLoadFailed,
-        TextRenderingFailed
+        TextRenderingFailed,
+        InvalidImage,
+        ImageLoadFailed,
+        ImageSaveFailed,
+        TextureCreationFailed
     };
 
     struct Error

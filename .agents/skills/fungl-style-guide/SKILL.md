@@ -31,7 +31,7 @@ Do not add blank lines just inside a scope or before a matching `else`,
 `catch`, or the `while` of a `do` loop.
 
 ```cpp
-auto size = getSize();
+auto size = window.size();
 
 if (!size)
 {
@@ -69,6 +69,12 @@ throw for operational failures (E.2).
   callback boundaries and report failures through the owning operation.
   A result type alone does not justify marking a function `noexcept`.
 - Test returned error codes, cleanup and recovery, including deferred errors.
+
+## Accessor names
+
+Prefer a noun for a read-only accessor, such as `Texture::size()`. Reserve
+the `get` prefix for accessors with a matching setter, such as
+`Image::getPixel()` and `Image::setPixel()`.
 
 ## Filesystem paths
 

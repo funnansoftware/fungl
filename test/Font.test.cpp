@@ -9,6 +9,7 @@ namespace
 {
     static_assert(!std::is_copy_constructible_v<fungl::Font>);
     static_assert(std::is_nothrow_move_constructible_v<fungl::Font>);
+    static_assert(std::is_nothrow_move_assignable_v<fungl::Font>);
 
     class Font : public ::testing::Test
     {
@@ -43,10 +44,29 @@ UNIT_TEST_F(Font, OwnsTheFontBytesAcrossMoves)
 
     const auto label = fungl::Text::create(font, "fungl");
     ASSERT_TRUE(label) << label.error().message;
-    EXPECT_GT(label->getSize().width, 0);
+    EXPECT_GT(label->size().width, 0);
     const auto movedFrom = created->measure("A");
     ASSERT_FALSE(movedFrom);
     EXPECT_EQ(movedFrom.error().code, fungl::ErrorCode::TextRenderingFailed);
+}
+
+UNIT_TEST_F(Font, KeepsTheActiveFaceUsableAcrossFailureAndMoveAssignment)
+{
+    auto font = fungl::Font::create(test::fontData(), size);
+    ASSERT_TRUE(font) << font.error().message;
+    const auto failed = fungl::Font::create(test::fontData().first(4), size);
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, fungl::ErrorCode::FontLoadFailed);
+    const auto before = font->measure("A");
+    ASSERT_TRUE(before) << before.error().message;
+
+    auto replacement = fungl::Font::create(test::fontData(), size * 2);
+    ASSERT_TRUE(replacement) << replacement.error().message;
+    *font = std::move(*replacement);
+    const auto after = font->measure("A");
+    ASSERT_TRUE(after) << after.error().message;
+    EXPECT_GT(after->width, before->width);
+    EXPECT_FALSE(replacement->measure("A"));
 }
 
 UNIT_TEST_F(Font, MeasuresUtf8UsingTheWidestLine)

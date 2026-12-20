@@ -1,0 +1,63 @@
+module;
+
+#include <SDL3/SDL.h>
+#include <SDL3_ttf/SDL_ttf.h>
+
+module fungl;
+
+import std;
+import :face;
+import :sdl_error;
+import :text_mask;
+
+namespace fungl
+{
+    auto Text::create(const Font& font, std::string_view utf8) -> std::expected<Text, Error>
+    {
+        auto text = font.prepare(utf8);
+
+        if (!text)
+        {
+            return std::unexpected{std::move(text.error())};
+        }
+
+        if (std::empty(*text))
+        {
+            return Text{nullptr};
+        }
+
+        constexpr SDL_Color white{255, 255, 255, 255};
+        const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface{
+            TTF_RenderText_Blended_Wrapped(font.face_->handle.get(), text->c_str(), std::size(*text), white, 0), SDL_DestroySurface};
+
+        if (!surface)
+        {
+            return detail::sdlError(ErrorCode::TextRenderingFailed, "TTF_RenderText_Blended_Wrapped");
+        }
+
+        // The blended surface contains ARGB8888 pixels with possibly padded rows.
+        auto mask = std::make_shared<detail::TextMask>();
+        mask->size = {surface->w, surface->h};
+        const auto width = static_cast<std::size_t>(surface->w);
+        const auto height = static_cast<std::size_t>(surface->h);
+        const auto pitch = static_cast<std::size_t>(surface->pitch) / sizeof(Uint32);
+        mask->pixels.resize(width * height);
+
+        for (std::size_t y = 0; y < height; ++y)
+        {
+            const auto* row = static_cast<const Uint32*>(surface->pixels) + y * pitch;
+
+            for (std::size_t x = 0; x < width; ++x)
+            {
+                mask->pixels[y * width + x] = static_cast<std::uint8_t>(row[x] >> 24);
+            }
+        }
+
+        if (std::ranges::all_of(mask->pixels, [](auto alpha) { return alpha == 0; }))
+        {
+            mask->pixels.clear();
+        }
+
+        return Text{std::move(mask)};
+    }
+}

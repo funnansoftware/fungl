@@ -127,21 +127,21 @@ namespace fungl
         }
     }
 
-    auto Window::getSize() const -> std::expected<Size, Error>
+    auto Window::size() const -> std::expected<Size, Error>
     {
         if (!isOpen())
         {
             return Size{};
         }
 
-        return surface_->getSize();
+        return surface_->size();
     }
 
-    auto Window::setEventHandler(EventHandler handler) noexcept -> void
+    auto Window::setEventHandler(EventHandler handler) -> void
     {
         if (isOpen())
         {
-            surface_->handler = std::move(handler);
+            surface_->handler = handler ? std::make_shared<EventHandler>(std::move(handler)) : nullptr;
         }
     }
 

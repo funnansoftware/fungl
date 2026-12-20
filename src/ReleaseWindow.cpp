@@ -10,7 +10,7 @@ namespace fungl::detail
 {
     struct ReleaseWindow
     {
-        SDL_GPUDevice* device;
+        SDL_GPUDevice* device{};
 
         auto operator()(SDL_Window* window) const noexcept -> void
         {

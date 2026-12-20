@@ -1,8 +1,8 @@
 # fungl
 
 fungl is a C++23 window and drawing library. Use `import fungl` to access its
-public API. The [triangle test](test/Triangle.test.cpp) combines a gradient
-triangle and a rectangle in a custom drawable.
+public API. The [triangle test](test/Triangle.test.cpp) draws shapes, sprites
+and multiline text in one frame.
 
 Create and use windows on the main thread. `fungl::Window::create()` returns
 `std::expected<fungl::Window, fungl::Error>`. A successful result contains
@@ -69,7 +69,7 @@ order, and `display()` to present the frame. Drawing captures the geometry
 immediately, so you can reuse or change a shape before presenting it.
 
 - `Point{x, y}` uses floating-point coordinates measured from the top left
-  in the same units as `getSize()`.
+  in the same units as `Window::size()`.
 - `Color` uses RGBA components from 0 to 1, with alpha defaulting to 1.
 - `Line` runs from `start` to `end` with flat ends. Its `thickness` defaults
   to 1 and is centered on the segment.
@@ -125,6 +125,101 @@ just the outline, as in the circle above. Translucent borders blend directly
 with the background. If the outline consumes the entire interior, the shape
 uses the outline color throughout.
 
+## Images, textures and sprites
+
+An `Image` owns editable pixels in CPU memory. `Texture::create` uploads a
+snapshot of those pixels to the GPU. A `Sprite` draws all or part of that
+texture. You can share one texture across sprites and windows.
+
+```cpp
+auto loadSprite(const std::filesystem::path& path) -> std::expected<fungl::Sprite, fungl::Error>
+{
+    auto image = fungl::Image::create(path);
+
+    if (!image)
+    {
+        return std::unexpected{std::move(image.error())};
+    }
+
+    auto texture = fungl::Texture::create(*image);
+
+    if (!texture)
+    {
+        return std::unexpected{std::move(texture.error())};
+    }
+
+    return fungl::Sprite{.texture = std::move(*texture), .position = {40, 60}};
+}
+```
+
+Load the sprite once. After checking the result, call `window->draw(*sprite)`
+in the frame loop. The sprite keeps the texture alive. Editing or destroying
+the original image has no effect on the texture. Create another texture to
+upload new pixels. Create and release textures on the main thread, including
+the last sprite or draw list that holds a copy.
+
+### Working with pixels
+
+`Image::create` accepts a `std::filesystem::path` or encoded PNG or JPEG
+data as a `std::span<const std::byte>`. You can also supply a `Size` with a
+fill `Pixel` (opaque black by default) or a `std::span<const Pixel>` containing
+exactly one pixel per position. The image copies the supplied pixels.
+
+```cpp
+auto image = fungl::Image::create({64, 32}, fungl::Pixel{0, 0, 0, 0});
+
+if (image)
+{
+    std::ranges::fill(image->pixels().first(64), fungl::Pixel{255, 128, 0});
+}
+```
+
+`pixels()` exposes contiguous rows from top to bottom. Each `Pixel` stores
+red, green, blue and straight alpha as bytes from 0 to 255. For checked
+access, use `getPixel(x, y)` and `setPixel(x, y, pixel)`. Both return
+`std::expected` and report `InvalidImage` for coordinates outside the image.
+
+Call `image->savePng(path)` to write a PNG to a `std::filesystem::path`,
+replacing any existing file. Use `image->encodePng()` for a PNG in memory.
+The latter returns `std::expected<std::vector<std::byte>, fungl::Error>`.
+Both preserve all four channels, including RGB values in transparent pixels.
+Image loading and saving work without a window or GPU.
+
+### Drawing a sprite
+
+By default a sprite draws the full texture at its original size with the
+top-left corner at `position`. For a sprite sheet, specify the source in
+texture pixels and the destination size in window units.
+
+```cpp
+window->draw(fungl::Sprite{
+    .texture = *texture,
+    .position = {120, 80},
+    .size = {64, 64},
+    .source = {32, 0, 16, 16},
+    .color = {1, 0.75f, 0.5f, 0.8f},
+    .origin = {32, 32},
+    .rotation = 30,
+    .flipX = true,
+});
+```
+
+`source` is a `TextureRect{x, y, width, height}` measured from the top left.
+An all-zero source selects the full texture. An all-zero size uses the
+selected region's dimensions. Other empty or out-of-bounds regions and
+nonpositive destination dimensions draw nothing. Scaling uses nearest
+sampling. The sprite's `color` multiplies the sampled RGBA, with opaque
+white as the default.
+
+`position` places the sprite's `origin` in the window. Measure the origin
+from the top left of the scaled sprite in window units. The example above
+centers the sprite at (120, 80) and rotates it 30 degrees clockwise.
+`flipX` and `flipY` mirror the selected pixels horizontally and vertically
+before rotation, leaving the pivot in place.
+
+Textures are limited to 16,384 pixels per dimension
+on native builds and 8,192 on WebGPU. Devices may have lower limits.
+
 ## Fonts and text
 
 Load a font once, then prepare a `Text` object for each label. Both operations
@@ -164,7 +259,7 @@ before rendering. Measurement and label creation accept UTF-8 strings and
 line. Use the font on the thread where it was created.
 
 After checking the result of `makeLabel`, call `window->draw(*label)` in the
-frame loop. Position is the top-left of the text block. `label->getSize()`
+frame loop. Position is the top-left of the text block. `label->size()`
 returns its dimensions in window units. You can move or recolor a label
 between draws without rasterizing it again. A label retains its own coverage
 mask and can outlive its font. Create a new label to change the string or font.
@@ -202,15 +297,16 @@ constexpr House house{
 Use `window->draw(house)` in the loop above. You can also create a standalone
 `fungl::DrawList` to test a shape without a GPU. Its `triangles()` method
 returns a read-only view of the recorded vertex arrays. Each visible label
-contributes two triangles for its bounding rectangle. The view is valid
+or sprite contributes two triangles with texture coordinates in pixels. The view is valid
 until the list changes or is destroyed.
 
 ## Rendering
 
 Each window batches its triangles in draw order, preserving alpha blending.
 `display()` uploads geometry to a reusable vertex buffer. A shapes-only
-frame uses one draw. Each label draws its cached mask between adjacent
-shape batches, preserving the order of semi-transparent layers.
+frame uses one draw. Consecutive sprites sharing a texture use one draw,
+even when their source rectangles or tints differ. Text uses cached masks.
+A change of texture or a shape between sprites starts a new batch.
 The vertex and upload buffers grow together when the batch exceeds capacity.
 A clear-only frame skips the upload and draw.
 
@@ -224,9 +320,9 @@ and leave polling to the main loop.
 ## Error handling
 
 `display()` and `processEvents()` return `std::expected<void, fungl::Error>`.
-`getSize()` returns `std::expected<fungl::Size, fungl::Error>`. On failure,
+`Window::size()` returns `std::expected<fungl::Size, fungl::Error>`. On failure,
 check `result.error().code` for a [fungl error code](src/Error.ixx) and
-`result.error().message` for diagnostic text. On a closed window, `getSize()`
+`result.error().message` for diagnostic text. On a closed window, `Window::size()`
 returns a zero size and polling and presenting do nothing.
 
 Event handlers can return `void` or `std::expected<void, fungl::Error>`.
@@ -239,7 +335,7 @@ remain enabled, and operations such as memory allocation can still throw.
 ## Building
 
 Use CMake 4.5, Ninja and a C++23 compiler with `import std` support. The presets
-use vcpkg to install SDL3, SDL3_ttf and FreeType for the target, and the
+use vcpkg to install SDL3, SDL3_image, SDL3_ttf and FreeType for the target, and the
 Slang compiler (`shader-slang`) for the build host.
 
 Edit [Triangle.slang](src/Triangle.slang) for all three backends. CMake runs
@@ -333,14 +429,15 @@ Include [Test.h](test/Test.h) and use `UNIT_TEST(Suite, Name)` or
 fixture class name. The macros add the suite prefixes used by the test presets.
 The native executable also accepts `--gtest_filter=UNIT_*` or `--gtest_filter=GPU_*`.
 
-`UNIT_` tests run without a display and cover shape geometry, font loading,
-text measurement and composition. The [test font](test/assets/README.md)
+`UNIT_` tests run without a display and cover shape geometry, image decoding,
+pixel edits, PNG round trips, font loading, text measurement and composition.
+The [test font](test/assets/README.md)
 is embedded only in test targets.
 `GPU_` tests open windows and require a display and a supported GPU driver.
-The triangle test cycles through a scene with all five shapes, a 1,026-triangle
+The triangle test cycles through a scene with shapes, text and sprites, a 1,026-triangle
 grid with overlapping colors, a clear-only frame and the first scene again. It presents
 12 frames and closes automatically. Native GPU tests also cover event routing,
-live redraws, deferred redraw errors and window lifetime.
+live redraws, deferred redraw errors, sprite geometry and texture lifetime across windows.
 
 For headless Linux tests, the dev container includes Xvfb and Mesa's software
 Vulkan driver. Run these commands from the repository root in the container.
@@ -356,8 +453,9 @@ Emscripten runs unit tests in Node.js. The [WebGPU test runner](test/vscode)
 runs the triangle test in an isolated desktop VS Code webview and checks
 the blend order, clearing, triangle gradient, line thickness, rounded
 rectangle corners and all four outlines, including the translucent join
-at the triangle's tip. It also samples the foreground, gaps and accent in
-multiline UTF-8 text drawn between two shapes.
+at the triangle's tip. It samples the foreground, gaps and accent in multiline
+UTF-8 text and checks sprite cropping, tint, alpha blending, flipping and
+rotation around an off-center origin.
 CTest launches and closes the test host. Only this test requires VS Code with
 WebGPU support. If CMake cannot locate it, set `FUNGL_VSCODE_EXECUTABLE`
 to the path of the desktop executable.

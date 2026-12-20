@@ -4,6 +4,7 @@ include(GoogleTest)
 # Embed the same small font in native, Node and browser tests.
 set(test_font "${CMAKE_CURRENT_SOURCE_DIR}/assets/FunglTest.ttf")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${test_font}")
+file(SIZE "${test_font}" font_size)
 file(READ "${test_font}" font_bytes HEX)
 string(REGEX REPLACE "(..)" "0x\\1," font_bytes "${font_bytes}")
 configure_file(support/TestFont.h.in TestFont.h @ONLY)
@@ -22,7 +23,7 @@ if(EMSCRIPTEN)
     set(discovery_target fungl-unit-tests)
 else()
     # The native event tests create multiple windows and inject SDL events.
-    target_sources(fungl-tests PRIVATE Window.test.cpp)
+    target_sources(fungl-tests PRIVATE Sprite.test.cpp Window.test.cpp)
     target_link_libraries(fungl-tests PRIVATE SDL3::SDL3)
     set(discovery_target fungl-tests)
 endif()
@@ -32,10 +33,12 @@ target_sources(${discovery_target} PRIVATE
     DrawList.test.cpp
     Ellipse.test.cpp
     Font.test.cpp
+    Image.test.cpp
     Line.test.cpp
     Outline.test.cpp
     Overloaded.test.cpp
     Rectangle.test.cpp
     Text.test.cpp
+    Texture.test.cpp
 )
 gtest_discover_tests(${discovery_target} DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)

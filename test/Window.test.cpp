@@ -69,7 +69,7 @@ GPU_TEST_F(Window, CreatesAnOpenWindowAndClosesIdempotently)
     window_->close();
     window_->close();
     EXPECT_FALSE(window_->isOpen());
-    const auto size = window_->getSize();
+    const auto size = window_->size();
     ASSERT_TRUE(size);
     EXPECT_EQ(size->width, 0);
     EXPECT_EQ(size->height, 0);
@@ -107,6 +107,28 @@ GPU_TEST_F(Window, RedrawKeepsTheNextBatchPending)
     std::vector<std::size_t> counts;
     window_->draw(test::RecordCount{counts});
     EXPECT_EQ(counts, (std::vector<std::size_t>{1}));
+    ASSERT_TRUE(window_->display());
+}
+
+GPU_TEST_F(Window, RetainsSpritesForPresentationAndResizeAfterTextureDestruction)
+{
+    {
+        auto image = fungl::Image::create({3, 2}, fungl::Pixel{255, 128, 0});
+        ASSERT_TRUE(image) << image.error().message;
+        const auto first = fungl::Texture::create(*image);
+        ASSERT_TRUE(first) << first.error().message;
+        ASSERT_TRUE(image->setPixel(0, 0, {0, 255, 0}));
+        const auto second = fungl::Texture::create(*image);
+        ASSERT_TRUE(second) << second.error().message;
+        window_->draw(fungl::Sprite{.texture = *first, .size = {60, 40}});
+        window_->draw(fungl::Sprite{.texture = *second, .position = {30, 10}, .size = {60, 40}});
+        window_->draw(fungl::Sprite{.texture = *first, .position = {60, 20}, .size = {60, 40}});
+    }
+
+    ASSERT_TRUE(window_->display());
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, synchronousRedraw)) << SDL_GetError();
+    ASSERT_TRUE(window_->processEvents());
+    window_->clear();
     ASSERT_TRUE(window_->display());
 }
 
@@ -218,6 +240,45 @@ GPU_TEST_F(Window, NullFunctionPointerRestoresDefaultCloseHandling)
     window_->sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
     ASSERT_TRUE(window_->processEvents());
     EXPECT_FALSE(window_->isOpen());
+}
+
+GPU_TEST_F(Window, EmptyFallibleHandlerRestoresDefaultCloseHandling)
+{
+    window_->handleEvent([](fungl::EventWindow) {});
+    const std::function<std::expected<void, fungl::Error>(fungl::EventWindow)> handler;
+    window_->handleEvent(handler);
+    window_->sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
+    ASSERT_TRUE(window_->processEvents());
+    EXPECT_FALSE(window_->isOpen());
+}
+
+GPU_TEST_F(Window, ReplacingTheActiveHandlerKeepsItsCapturesAliveUntilReturn)
+{
+    int replacements{};
+    auto token = std::make_shared<int>();
+    const std::weak_ptr lifetime{token};
+    window_->handleEvent(
+        [this, &replacements, token = std::move(token)](fungl::EventWindow event)
+        {
+            if (event.type == fungl::EventWindow::Type::Unknown)
+            {
+                const std::weak_ptr active{token};
+                window_->handleEvent(
+                    [&replacements](fungl::EventWindow next)
+                    {
+                        if (next.type == fungl::EventWindow::Type::Unknown)
+                        {
+                            ++replacements;
+                        }
+                    });
+                EXPECT_FALSE(active.expired());
+            }
+        });
+    window_->sendEvent(fungl::EventWindow{});
+    window_->sendEvent(fungl::EventWindow{});
+    ASSERT_TRUE(window_->processEvents());
+    EXPECT_TRUE(lifetime.expired());
+    EXPECT_EQ(replacements, 1);
 }
 
 GPU_TEST_F(Window, CanRetryAfterDeviceCreationFails)
