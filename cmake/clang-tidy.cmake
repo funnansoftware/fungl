@@ -19,7 +19,6 @@ add_custom_target(clang-tidy
     COMMAND "${RUN_CLANG_TIDY_EXECUTABLE}" "-clang-tidy-binary=${CLANG_TIDY_EXECUTABLE}"
         -p "${PROJECT_BINARY_DIR}" -quiet -use-color=false -j 4
         "-source-filter=^.*/(src|test)/.*[.](cpp|ixx)$"
-        "-exclude-header-filter=.*/(build|vcpkg_installed)/.*"
     DEPENDS ${tidy_dependencies}
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     USES_TERMINAL
@@ -27,20 +26,39 @@ add_custom_target(clang-tidy
 )
 
 find_package(Git QUIET)
+
+if(NOT Git_FOUND)
+    return()
+endif()
+
+set(FUNGL_CLANG_TIDY_BASE origin/main CACHE STRING "Git base for clang-tidy-changed and clang-tidy-diff")
+set(tidy_git_command "${CMAKE_COMMAND}"
+    "-DGIT=${GIT_EXECUTABLE}"
+    "-DBASE=${FUNGL_CLANG_TIDY_BASE}"
+    "-DTIDY=${CLANG_TIDY_EXECUTABLE}"
+    "-DBUILD_DIR=${PROJECT_BINARY_DIR}")
+
+find_program(XARGS_EXECUTABLE NAMES xargs)
+
+if(XARGS_EXECUTABLE)
+    add_custom_target(clang-tidy-changed
+        COMMAND ${tidy_git_command} "-DXARGS=${XARGS_EXECUTABLE}"
+            -P "${CMAKE_CURRENT_LIST_DIR}/run-clang-tidy-git.cmake"
+        DEPENDS ${tidy_dependencies}
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+        USES_TERMINAL
+        VERBATIM
+    )
+endif()
+
 find_program(CLANG_TIDY_DIFF_EXECUTABLE
     NAMES "clang-tidy-diff-${compiler_major}.py" clang-tidy-diff.py clang-tidy-diff
     NAMES_PER_DIR HINTS "${compiler_dir}" "${compiler_dir}/../share/clang")
 
-if(Git_FOUND AND CLANG_TIDY_DIFF_EXECUTABLE)
-    set(FUNGL_CLANG_TIDY_BASE origin/main CACHE STRING "Git revision for clang-tidy-diff")
+if(CLANG_TIDY_DIFF_EXECUTABLE)
     add_custom_target(clang-tidy-diff
-        COMMAND "${CMAKE_COMMAND}"
-            "-DGIT=${GIT_EXECUTABLE}"
-            "-DBASE=${FUNGL_CLANG_TIDY_BASE}"
-            "-DTIDY=${CLANG_TIDY_EXECUTABLE}"
-            "-DTIDY_DIFF=${CLANG_TIDY_DIFF_EXECUTABLE}"
-            "-DBUILD_DIR=${PROJECT_BINARY_DIR}"
-            -P "${CMAKE_CURRENT_LIST_DIR}/run-clang-tidy-diff.cmake"
+        COMMAND ${tidy_git_command} "-DTIDY_DIFF=${CLANG_TIDY_DIFF_EXECUTABLE}"
+            -P "${CMAKE_CURRENT_LIST_DIR}/run-clang-tidy-git.cmake"
         DEPENDS ${tidy_dependencies}
         WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
         USES_TERMINAL

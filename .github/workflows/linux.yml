@@ -66,8 +66,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # clang-tidy-diff needs the base of the pull request or push.
-          fetch-depth: ${{ matrix.preset == 'linux-clang-debug' && '0' || '1' }}
+          # Compare the PR merge commit with its base across all commits in the PR.
+          fetch-depth: ${{ matrix.preset == 'linux-clang-debug' && github.event_name == 'pull_request' && '0' || '1' }}
           submodules: true
           persist-credentials: false
 
@@ -88,7 +88,7 @@ jobs:
 
       - name: Run ${{ matrix.name || matrix.preset }} in the dev container
         env:
-          TIDY_BASE: ${{ github.event.pull_request.base.sha || (!github.event.created && github.event.before) || 'HEAD^' }}
+          TIDY_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           docker run --rm \
             --user "$(id -u):$(id -g)" \

@@ -521,17 +521,25 @@ bootstrapping vcpkg, configure a native Clang preset. On macOS, replace
 ```sh
 cmake --preset linux-clang-debug
 cmake --build --preset linux-clang-debug --target clang-format-check
+cmake --build --preset linux-clang-debug --target clang-tidy-changed
 cmake --build --preset linux-clang-debug --target clang-tidy-diff
 cmake --build --preset linux-clang-debug --target clang-tidy
 ```
 
 - `clang-format-check` checks C++ sources, module interfaces and headers under
   `src/` and `test/`. Use `--target clang-format` to apply the changes in place.
-- `clang-tidy-diff` checks changed lines in tracked files against `origin/main`.
-  To choose another base, configure with `-DFUNGL_CLANG_TIDY_BASE=HEAD~1`.
-- `clang-tidy` checks all project translation units in the compilation database.
-  Both tidy targets build the required modules and generated headers first and
-  treat warnings as errors according to [`.clang-tidy`](.clang-tidy).
+- `clang-tidy-changed` checks each changed C++ source, module interface and
+  header under `src/` and `test/` in full. It includes renamed files and files
+  where you only removed lines. It requires Git and `xargs`.
+- `clang-tidy-diff` uses `clang-tidy-diff.py` for local feedback on changed lines.
+- `clang-tidy` checks all project translation units in the compilation database
+  and reports diagnostics in the source and test headers they include.
+
+Both Git targets compare tracked files in the working tree with `origin/main`
+by default. Stage new files to include them. To choose another base, configure
+with `-DFUNGL_CLANG_TIDY_BASE=HEAD~1`. All three targets build the required
+modules and generated headers first and treat warnings as errors according
+to [`.clang-tidy`](.clang-tidy).
 
 ### LLVM coverage
 
@@ -565,7 +573,7 @@ The platform workflows run on pull requests targeting `main` and pushes to
 | --- | --- | --- |
 | [Android](.github/workflows/android.yml) | `linux-android-ndk-debug`, `linux-android-ndk-release` | Cross-compile and verify the linked test executable is ARM64 |
 | [Linux](.github/workflows/linux.yml) | `linux-gcc-debug`, `linux-clang-release` | Unit and GPU tests |
-| [Linux](.github/workflows/linux.yml) | `linux-clang-debug` | Formatting and clang-tidy on changed lines |
+| [Linux](.github/workflows/linux.yml) | `linux-clang-debug` | Formatting and clang-tidy |
 | [Linux](.github/workflows/linux.yml) | `linux-clang-coverage` | Unit and GPU tests with HTML and LCOV reports |
 | [macOS](.github/workflows/macos.yml) | `arm64-macos-clang-debug`, `arm64-macos-clang-release` | Unit tests and GPU tests when Metal is available |
 | [WebAssembly](.github/workflows/webassembly.yml) | `windows-emcc-debug`, `windows-emcc-release` | Unit tests in Node.js |
@@ -577,10 +585,13 @@ builds and saves the image once. The Linux jobs load the same image and run
 in parallel. Changes to source code leave the image key unchanged. If GitHub
 evicts the cache or the current branch cannot access it, CI rebuilds the image.
 
-CI checks formatting across the project. It runs clang-tidy on lines changed
-since the pull request base, the previous tip of `main` on a push, or the
-parent commit on a manual run. Download the `llvm-coverage` artifact to view
-the reports.
+CI checks formatting across the project. Pull requests run `clang-tidy-changed`
+against the PR base, covering all commits in the PR. Pushes to `main`, manual
+runs and PRs that change Clang settings, CMake, vcpkg, the dev container
+or Linux CI setup run the full `clang-tidy` target. The
+[Linux script](.github/scripts/linux.sh) lists the paths that trigger a full scan.
+
+Download the `llvm-coverage` artifact to view the reports.
 
 Linux GPU tests run with Xvfb and Mesa's software Vulkan driver. The other
 platforms build independently of the Linux image. Both WebAssembly jobs

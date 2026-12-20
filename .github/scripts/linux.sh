@@ -5,9 +5,26 @@ set -euo pipefail
 
 case "$PRESET" in
     linux-clang-debug)
-        cmake --preset "$PRESET" -DFUNGL_CLANG_TIDY_BASE="$TIDY_BASE"
+        # Pushes and manual runs have no PR base. Configuration changes can
+        # affect diagnostics even in files that the PR didn't edit.
+        tidy_target=clang-tidy
+        if [[ -n "${TIDY_BASE:-}" ]]; then
+            config_changes=$(git diff --name-only --no-renames "$TIDY_BASE" HEAD -- \
+                ':(glob)**/.clang-tidy' ':(glob)**/.clang-format' \
+                ':(glob)**/CMakeLists.txt' ':(glob)**/*.cmake' CMakePresets.json cmake \
+                .gitmodules vcpkg vcpkg.json vcpkg-configuration.json \
+                .devcontainer .github/actions/setup-build \
+                .github/scripts/linux.sh .github/workflows/linux.yml)
+
+            if [[ -z "$config_changes" ]]; then
+                tidy_target=clang-tidy-changed
+            fi
+        fi
+
+        cmake --preset "$PRESET" -DFUNGL_CLANG_TIDY_BASE="${TIDY_BASE:-origin/main}"
         cmake --build --preset "$PRESET" --target clang-format-check
-        cmake --build --preset "$PRESET" --target clang-tidy-diff --parallel 4
+        echo "Running $tidy_target"
+        cmake --build --preset "$PRESET" --target "$tidy_target" --parallel 4
         ;;
     linux-clang-coverage)
         cmake --preset "$PRESET"
