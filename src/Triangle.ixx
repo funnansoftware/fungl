@@ -26,7 +26,8 @@ export namespace fungl
         }
 
         constexpr Triangle(Point a, Point b, Point c, Color color, Outline border = {}) noexcept
-            : Triangle{Vertex{a.x, a.y, color}, Vertex{b.x, b.y, color}, Vertex{c.x, c.y, color}, border}
+            : Triangle{Vertex{.x = a.x, .y = a.y, .color = color}, Vertex{.x = b.x, .y = b.y, .color = color},
+                       Vertex{.x = c.x, .y = c.y, .color = color}, border}
         {
         }
 
@@ -34,7 +35,8 @@ export namespace fungl
         {
             if (outline.visible())
             {
-                return detail::drawOutlinedTriangle(list, vertices, outline);
+                detail::drawOutlinedTriangle(list, vertices, outline);
+                return;
             }
 
             list.triangles_.push_back(vertices);

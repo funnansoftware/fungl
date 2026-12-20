@@ -18,7 +18,7 @@ namespace fungl::detail
     auto drawOutlinedTriangle(DrawList& list, const Triangle& vertices, Outline outline) -> void
     {
         const auto& [a, b, c] = vertices;
-        const double twiceArea = std::abs((double{b.x} - a.x) * (double{c.y} - a.y) - (double{b.y} - a.y) * (double{c.x} - a.x));
+        const double twiceArea = std::abs(((double{b.x} - a.x) * (double{c.y} - a.y)) - ((double{b.y} - a.y) * (double{c.x} - a.x)));
 
         if (twiceArea == 0 || !std::isfinite(twiceArea))
         {
@@ -32,9 +32,9 @@ namespace fungl::detail
         const double oppositeC = length(a, b);
         const double perimeter = oppositeA + oppositeB + oppositeC;
         const double inradius = twiceArea / perimeter;
-        const Point pa{a.x, a.y};
-        const Point pb{b.x, b.y};
-        const Point pc{c.x, c.y};
+        const Point pa{.x = a.x, .y = a.y};
+        const Point pb{.x = b.x, .y = b.y};
+        const Point pc{.x = c.x, .y = c.y};
 
         if (outline.thickness >= inradius)
         {
@@ -47,21 +47,23 @@ namespace fungl::detail
         const double fraction = outline.thickness / inradius;
         const auto inset = [&](const Vertex& vertex)
         {
-            const auto blend = [&](float original, float x, float y, float z)
+            const auto blend = [&](float original, const std::array<float, 3>& components)
             {
-                const double center = (oppositeA * x + oppositeB * y + oppositeC * z) / perimeter;
+                const auto& [x, y, z] = components;
+                const double center = ((oppositeA * x) + (oppositeB * y) + (oppositeC * z)) / perimeter;
                 return static_cast<float>(std::lerp(double{original}, center, fraction));
             };
 
             return Vertex{
-                blend(vertex.x, a.x, b.x, c.x),
-                blend(vertex.y, a.y, b.y, c.y),
-                {
-                    blend(vertex.color.r, a.color.r, b.color.r, c.color.r),
-                    blend(vertex.color.g, a.color.g, b.color.g, c.color.g),
-                    blend(vertex.color.b, a.color.b, b.color.b, c.color.b),
-                    blend(vertex.color.a, a.color.a, b.color.a, c.color.a),
-                },
+                .x = blend(vertex.x, {a.x, b.x, c.x}),
+                .y = blend(vertex.y, {a.y, b.y, c.y}),
+                .color =
+                    {
+                        .r = blend(vertex.color.r, {a.color.r, b.color.r, c.color.r}),
+                        .g = blend(vertex.color.g, {a.color.g, b.color.g, c.color.g}),
+                        .b = blend(vertex.color.b, {a.color.b, b.color.b, c.color.b}),
+                        .a = blend(vertex.color.a, {a.color.a, b.color.a, c.color.a}),
+                    },
             };
         };
 
@@ -69,8 +71,8 @@ namespace fungl::detail
         const auto innerB = inset(b);
         const auto innerC = inset(c);
         list.draw(fungl::Triangle{innerA, innerB, innerC});
-        drawOutlineEdge(list, pa, pb, {innerA.x, innerA.y}, {innerB.x, innerB.y}, outline.color);
-        drawOutlineEdge(list, pb, pc, {innerB.x, innerB.y}, {innerC.x, innerC.y}, outline.color);
-        drawOutlineEdge(list, pc, pa, {innerC.x, innerC.y}, {innerA.x, innerA.y}, outline.color);
+        drawOutlineEdge(list, pa, pb, {.x = innerA.x, .y = innerA.y}, {.x = innerB.x, .y = innerB.y}, outline.color);
+        drawOutlineEdge(list, pb, pc, {.x = innerB.x, .y = innerB.y}, {.x = innerC.x, .y = innerC.y}, outline.color);
+        drawOutlineEdge(list, pc, pa, {.x = innerC.x, .y = innerC.y}, {.x = innerA.x, .y = innerA.y}, outline.color);
     }
 }

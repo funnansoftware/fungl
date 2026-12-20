@@ -12,8 +12,8 @@ export namespace fungl
     {
         Point start{};
         Point end{};
-        float thickness{1.0f};
-        Color color{1.0f, 1.0f, 1.0f};
+        float thickness{1.0F};
+        Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
 
         auto draw(DrawList& list) const -> void
         {
@@ -27,12 +27,12 @@ export namespace fungl
             }
 
             // Offset both endpoints perpendicular to the segment to keep its ends flat.
-            const float halfThickness = thickness * 0.5f;
-            const Point offset{dy / length * halfThickness, -dx / length * halfThickness};
-            const Point startLeft{start.x + offset.x, start.y + offset.y};
-            const Point endLeft{end.x + offset.x, end.y + offset.y};
-            const Point endRight{end.x - offset.x, end.y - offset.y};
-            const Point startRight{start.x - offset.x, start.y - offset.y};
+            const float halfThickness = thickness * 0.5F;
+            const Point offset{.x = dy / length * halfThickness, .y = -dx / length * halfThickness};
+            const Point startLeft{.x = start.x + offset.x, .y = start.y + offset.y};
+            const Point endLeft{.x = end.x + offset.x, .y = end.y + offset.y};
+            const Point endRight{.x = end.x - offset.x, .y = end.y - offset.y};
+            const Point startRight{.x = start.x - offset.x, .y = start.y - offset.y};
             list.draw(Triangle{startLeft, endLeft, endRight, color});
             list.draw(Triangle{startLeft, endRight, startRight, color});
         }

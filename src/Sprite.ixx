@@ -16,7 +16,7 @@ export namespace fungl
         Point position{};
         Size size{};
         TextureRect source{};
-        Color color{1.0f, 1.0f, 1.0f};
+        Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
         Point origin{};
         float rotation{}; // Clockwise degrees around origin, which is placed at position.
         bool flipX{};
@@ -29,7 +29,7 @@ export namespace fungl
 
             if (rect.x == 0 && rect.y == 0 && rect.width == 0 && rect.height == 0)
             {
-                rect = {0, 0, width, height};
+                rect = {.x = 0, .y = 0, .width = width, .height = height};
             }
 
             if (rect.x < 0 || rect.y < 0 || rect.width <= 0 || rect.height <= 0 || rect.x > width - rect.width || rect.y > height - rect.height)
@@ -37,7 +37,7 @@ export namespace fungl
                 return;
             }
 
-            const auto destination = size.width == 0 && size.height == 0 ? Size{rect.width, rect.height} : size;
+            const auto destination = size.width == 0 && size.height == 0 ? Size{.width = rect.width, .height = rect.height} : size;
 
             if (destination.width <= 0 || destination.height <= 0 || !std::isfinite(rotation) || !std::isfinite(origin.x) || !std::isfinite(origin.y)
                 || !std::isfinite(position.x) || !std::isfinite(position.y))
@@ -60,12 +60,12 @@ export namespace fungl
 
             if (rotation == 0)
             {
-                const Point topLeft{position.x - origin.x, position.y - origin.y};
+                const Point topLeft{.x = position.x - origin.x, .y = position.y - origin.y};
                 list.drawQuad(DrawList::makeQuad(topLeft, destination, color, rect), texture.resource_);
                 return;
             }
 
-            auto vertices = DrawList::makeQuad({-origin.x, -origin.y}, destination, color, rect);
+            auto vertices = DrawList::makeQuad({.x = -origin.x, .y = -origin.y}, destination, color, rect);
             const auto angle = std::remainder(static_cast<double>(rotation), 360.0) * std::numbers::pi / 180.0;
             const auto cosine = static_cast<float>(std::cos(angle));
             const auto sine = static_cast<float>(std::sin(angle));
@@ -74,8 +74,8 @@ export namespace fungl
             {
                 const float x = vertex.x;
                 const float y = vertex.y;
-                vertex.x = position.x + x * cosine - y * sine;
-                vertex.y = position.y + x * sine + y * cosine;
+                vertex.x = position.x + (x * cosine) - (y * sine);
+                vertex.y = position.y + (x * sine) + (y * cosine);
             }
 
             list.drawQuad(vertices, texture.resource_);

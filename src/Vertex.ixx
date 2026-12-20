@@ -9,7 +9,7 @@ export namespace fungl
     {
         float x{};
         float y{};
-        Color color{1.0f, 1.0f, 1.0f};
+        Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
         Point texCoord{};
     };
 }

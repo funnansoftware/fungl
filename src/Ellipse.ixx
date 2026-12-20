@@ -14,7 +14,7 @@ export namespace fungl
         Point center{};
         float radiusX{};
         float radiusY{};
-        Color color{1.0f, 1.0f, 1.0f};
+        Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
         Outline outline{};
 
         auto draw(DrawList& list) const -> void
@@ -35,7 +35,7 @@ export namespace fungl
             // Keep the same outer contour with or without an outline.
             const int segments = 4 * detail::segmentsPerQuadrant(std::max(radiusX, radiusY));
             const double step = 2 * std::numbers::pi / segments;
-            const Point first{center.x + radiusX, center.y};
+            const Point first{.x = center.x + radiusX, .y = center.y};
             const Point firstInner = hasBorder ? inset(1, 0) : first;
             Point previous = first;
             Point previousInner = firstInner;
@@ -48,9 +48,9 @@ export namespace fungl
                 if (i < segments)
                 {
                     const double angle = step * i;
-                    const float cosine = static_cast<float>(std::cos(angle));
-                    const float sine = static_cast<float>(std::sin(angle));
-                    next = {center.x + radiusX * cosine, center.y + radiusY * sine};
+                    const auto cosine = static_cast<float>(std::cos(angle));
+                    const auto sine = static_cast<float>(std::sin(angle));
+                    next = {.x = center.x + (radiusX * cosine), .y = center.y + (radiusY * sine)};
                     inner = hasBorder ? inset(cosine, sine) : next;
                 }
 
@@ -84,19 +84,19 @@ export namespace fungl
             // Join both sides at their intersection on the major axis instead.
             if (distance * major >= minor * length)
             {
-                const double tip = std::sqrt((major * major - minor * minor) * (1 - distance * distance / (minor * minor)));
+                const double tip = std::sqrt(((major * major) - (minor * minor)) * (1 - (distance * distance / (minor * minor))));
 
                 if (radiusX > radiusY)
                 {
-                    return {center.x + static_cast<float>(std::copysign(tip, cosine)), center.y};
+                    return {.x = center.x + static_cast<float>(std::copysign(tip, cosine)), .y = center.y};
                 }
 
-                return {center.x, center.y + static_cast<float>(std::copysign(tip, sine))};
+                return {.x = center.x, .y = center.y + static_cast<float>(std::copysign(tip, sine))};
             }
 
             return {
-                center.x + static_cast<float>(radiusX * cosine - distance * nx / length),
-                center.y + static_cast<float>(radiusY * sine - distance * ny / length),
+                .x = center.x + static_cast<float>((radiusX * cosine) - (distance * nx / length)),
+                .y = center.y + static_cast<float>((radiusY * sine) - (distance * ny / length)),
             };
         }
     };

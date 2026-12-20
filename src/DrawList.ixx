@@ -48,15 +48,15 @@ export namespace fungl
         {
             const float right = position.x + static_cast<float>(size.width);
             const float bottom = position.y + static_cast<float>(size.height);
-            const float u0 = static_cast<float>(rect.x);
-            const float v0 = static_cast<float>(rect.y);
-            const float u1 = static_cast<float>(rect.x + rect.width);
-            const float v1 = static_cast<float>(rect.y + rect.height);
+            const auto u0 = static_cast<float>(rect.x);
+            const auto v0 = static_cast<float>(rect.y);
+            const auto u1 = static_cast<float>(rect.x + rect.width);
+            const auto v1 = static_cast<float>(rect.y + rect.height);
             return {
-                Vertex{position.x, position.y, color, {u0, v0}},
-                Vertex{right, position.y, color, {u1, v0}},
-                Vertex{right, bottom, color, {u1, v1}},
-                Vertex{position.x, bottom, color, {u0, v1}},
+                Vertex{.x = position.x, .y = position.y, .color = color, .texCoord = {.x = u0, .y = v0}},
+                Vertex{.x = right, .y = position.y, .color = color, .texCoord = {.x = u1, .y = v0}},
+                Vertex{.x = right, .y = bottom, .color = color, .texCoord = {.x = u1, .y = v1}},
+                Vertex{.x = position.x, .y = bottom, .color = color, .texCoord = {.x = u0, .y = v1}},
             };
         }
 
@@ -79,7 +79,7 @@ export namespace fungl
                 }
             }
 
-            textures_.push_back({first, 2, std::move(source)});
+            textures_.push_back({.firstTriangle = first, .triangleCount = 2, .source = std::move(source)});
         }
 
         std::vector<detail::Triangle> triangles_;

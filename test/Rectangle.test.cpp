@@ -5,84 +5,45 @@ import fungl;
 
 namespace
 {
-    class Rectangle : public ::testing::Test
-    {
-    protected:
-        fungl::DrawList list_;
-        fungl::Rectangle rectangle_{.position = {-12, -8}, .size = {24, 16}, .radius = 6};
+    constexpr fungl::Rectangle Rounded{.position = {.x = -12, .y = -8}, .size = {.width = 24, .height = 16}, .radius = 6};
+    constexpr fungl::Color Border{.r = 1, .a = 0.5F};
 
-        // Check winding and count overlapping triangles twice, just as alpha blending would.
-        auto drawAreas() -> std::pair<float, float>
+    // Check winding and count overlapping triangles twice, just as alpha blending would.
+    auto DrawAreas(fungl::DrawList& list, const fungl::Rectangle& rectangle) -> std::pair<float, float>
+    {
+        list.clear();
+        list.draw(rectangle);
+        float fill{};
+        float border{};
+
+        for (const auto& [a, b, c] : list.triangles())
         {
-            list_.clear();
-            list_.draw(rectangle_);
-            float fill{};
-            float border{};
+            const float area = 0.5F * (((b.x - a.x) * (c.y - a.y)) - ((b.y - a.y) * (c.x - a.x)));
+            EXPECT_GT(area, 0);
 
-            for (const auto& [a, b, c] : list_.triangles())
+            if (a.color.a == rectangle.color.a)
             {
-                const float area = 0.5f * ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
-                EXPECT_GT(area, 0);
-
-                if (a.color.a == rectangle_.color.a)
-                {
-                    fill += area;
-                }
-                else
-                {
-                    border += area;
-                }
+                fill += area;
             }
-
-            return {fill, border};
+            else
+            {
+                border += area;
+            }
         }
-    };
-}
 
-UNIT_TEST_F(Rectangle, NonPositiveAndNonFiniteRadiiKeepSquareCorners)
-{
-    for (const float radius : {0.0f, -1.0f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
-    {
-        rectangle_.radius = radius;
-        EXPECT_FLOAT_EQ(drawAreas().first, 24 * 16);
-        EXPECT_EQ(std::size(list_.triangles()), 2u);
+        return {fill, border};
     }
-}
 
-UNIT_TEST_F(Rectangle, ClampsTheRadiusToHalfTheShorterSide)
-{
-    for (const auto size : {fungl::Size{19, 9}, fungl::Size{9, 19}, fungl::Size{9, 9}})
+    auto ExpectCorner(const fungl::Vertex& vertex) -> void
     {
-        rectangle_.size = size;
-        rectangle_.radius = 4.5f;
-        const float area = drawAreas().first;
-        EXPECT_GT(area, 0);
-        EXPECT_LT(area, size.width * size.height);
-        rectangle_.radius = 100;
-        EXPECT_FLOAT_EQ(drawAreas().first, area);
-    }
-}
-
-UNIT_TEST_F(Rectangle, InsetsArcsAroundTheSameFourCenters)
-{
-    const float area = drawAreas().first;
-    rectangle_.outline = {.color = {1, 0, 0, 0.5f}, .thickness = 2};
-    const auto [fill, border] = drawAreas();
-    EXPECT_GT(fill, 0);
-    EXPECT_GT(border, 0);
-    EXPECT_NEAR(fill + border, area, 1e-4f);
-
-    constexpr float tolerance = 1e-5f;
-
-    // The four corner centers are at (+/-6, +/-2) for both contours.
-    for (const auto& v : list_.triangles() | std::views::join)
-    {
-        const float dx = std::max(0.0f, std::abs(v.x) - 6);
-        const float dy = std::max(0.0f, std::abs(v.y) - 2);
+        constexpr float tolerance = 1e-5F;
+        // The four corner centers are at (+/-6, +/-2) for both contours.
+        const float dx = std::max(0.0F, std::abs(vertex.x) - 6);
+        const float dy = std::max(0.0F, std::abs(vertex.y) - 2);
         const float distance = std::hypot(dx, dy);
         EXPECT_LE(distance, 6 + tolerance);
 
-        if (v.color.a == rectangle_.color.a)
+        if (vertex.color.a == Rounded.color.a)
         {
             EXPECT_LE(distance, 4 + tolerance);
         }
@@ -93,16 +54,63 @@ UNIT_TEST_F(Rectangle, InsetsArcsAroundTheSameFourCenters)
     }
 }
 
-UNIT_TEST_F(Rectangle, ThickOutlineSquaresTheInteriorThenCoversIt)
+UNIT_TEST(Rectangle, NonPositiveAndNonFiniteRadiiKeepSquareCorners)
 {
-    const float area = drawAreas().first;
-    rectangle_.outline = {.color = {1, 0, 0, 0.5f}, .thickness = 7};
-    const auto [fill, border] = drawAreas();
-    EXPECT_FLOAT_EQ(fill, 10 * 2);
-    EXPECT_NEAR(fill + border, area, 1e-4f);
+    fungl::DrawList list;
+    auto rectangle = Rounded;
 
-    rectangle_.outline.thickness = 8;
-    const auto [remaining, covered] = drawAreas();
+    for (const float radius : {0.0F, -1.0F, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
+    {
+        rectangle.radius = radius;
+        EXPECT_FLOAT_EQ(DrawAreas(list, rectangle).first, 24 * 16);
+        EXPECT_EQ(std::size(list.triangles()), 2U);
+    }
+}
+
+UNIT_TEST(Rectangle, ClampsTheRadiusToHalfTheShorterSide)
+{
+    constexpr float oversizedRadius = 100;
+    fungl::DrawList list;
+    auto rectangle = Rounded;
+
+    for (const auto size : {fungl::Size{.width = 19, .height = 9}, fungl::Size{.width = 9, .height = 19}, fungl::Size{.width = 9, .height = 9}})
+    {
+        rectangle.size = size;
+        rectangle.radius = static_cast<float>(std::min(size.width, size.height)) / 2;
+        const float area = DrawAreas(list, rectangle).first;
+        EXPECT_GT(area, 0);
+        EXPECT_LT(area, size.width * size.height);
+        rectangle.radius = oversizedRadius;
+        EXPECT_FLOAT_EQ(DrawAreas(list, rectangle).first, area);
+    }
+}
+
+UNIT_TEST(Rectangle, InsetsArcsAroundTheSameFourCenters)
+{
+    fungl::DrawList list;
+    const float area = DrawAreas(list, Rounded).first;
+    auto rectangle = Rounded;
+    rectangle.outline = {.color = Border, .thickness = 2};
+    const auto [fill, border] = DrawAreas(list, rectangle);
+    EXPECT_GT(fill, 0);
+    EXPECT_GT(border, 0);
+    EXPECT_NEAR(fill + border, area, 1e-4F);
+    std::ranges::for_each(list.triangles() | std::views::join, ExpectCorner);
+}
+
+UNIT_TEST(Rectangle, ThickOutlineSquaresTheInteriorThenCoversIt)
+{
+    fungl::DrawList list;
+    const float area = DrawAreas(list, Rounded).first;
+    constexpr float halfHeight = Rounded.size.height / 2.0F;
+    auto rectangle = Rounded;
+    rectangle.outline = {.color = Border, .thickness = halfHeight - 1};
+    const auto [fill, border] = DrawAreas(list, rectangle);
+    EXPECT_FLOAT_EQ(fill, 10 * 2);
+    EXPECT_NEAR(fill + border, area, 1e-4F);
+
+    rectangle.outline.thickness = halfHeight;
+    const auto [remaining, covered] = DrawAreas(list, rectangle);
     EXPECT_FLOAT_EQ(remaining, 0);
-    EXPECT_NEAR(covered, area, 1e-4f);
+    EXPECT_NEAR(covered, area, 1e-4F);
 }
