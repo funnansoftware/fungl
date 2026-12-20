@@ -31,7 +31,6 @@ namespace fungl::detail
     [[nodiscard]] extern auto UploadTexture(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, Size size, std::span<const T> pixels,
                                             ErrorCode code) -> std::expected<GPUTexture, Error>
     {
-        using Transfer = std::unique_ptr<SDL_GPUTransferBuffer, GPUDeleter<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>>;
         using CopyPass = std::unique_ptr<SDL_GPUCopyPass, decltype(&SDL_EndGPUCopyPass)>;
 
 #ifdef __EMSCRIPTEN__
@@ -77,7 +76,7 @@ namespace fungl::detail
         }
 
         const SDL_GPUTransferBufferCreateInfo transferInfo{.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = pitch * height, .props = 0};
-        const Transfer transfer{SDL_CreateGPUTransferBuffer(device, &transferInfo), {device}};
+        const GPUTransfer transfer{SDL_CreateGPUTransferBuffer(device, &transferInfo), {device}};
 
         if (!transfer)
         {

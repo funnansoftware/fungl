@@ -19,4 +19,6 @@ namespace fungl::detail
             Release(device, resource);
         }
     };
+
+    using GPUTransfer = std::unique_ptr<SDL_GPUTransferBuffer, GPUDeleter<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>>;
 }

@@ -47,15 +47,15 @@ namespace fungl::detail
     constexpr auto ShaderFormats = SDL_GPU_SHADERFORMAT_SPIRV;
 #endif
 
-    enum class ShaderEntry
-    {
-        Vertex,
-        Fill,
-        Textured
-    };
-
     namespace
     {
+        enum class ShaderEntry : std::uint8_t
+        {
+            Vertex,
+            Fill,
+            Textured
+        };
+
         [[nodiscard]] auto CreateShader(SDL_GPUDevice* device, ShaderEntry entry) -> std::expected<Shader, Error>
         {
             const bool vertex = entry == ShaderEntry::Vertex;
@@ -101,72 +101,77 @@ namespace fungl::detail
 
             return shader;
         }
+
+        [[nodiscard]] auto CreatePipeline(SDL_GPUDevice* device, SDL_Window* window, ShaderEntry fragmentEntry) -> std::expected<Pipeline, Error>
+        {
+            auto vertex = CreateShader(device, ShaderEntry::Vertex);
+
+            if (!vertex)
+            {
+                return std::unexpected{std::move(vertex.error())};
+            }
+
+            auto fragment = CreateShader(device, fragmentEntry);
+
+            if (!fragment)
+            {
+                return std::unexpected{std::move(fragment.error())};
+            }
+
+            SDL_GPUColorTargetDescription target{};
+            target.format = SDL_GetGPUSwapchainTextureFormat(device, window);
+
+            if (target.format == SDL_GPU_TEXTUREFORMAT_INVALID)
+            {
+                return SDLError(ErrorCode::PipelineCreationFailed, "SDL_GetGPUSwapchainTextureFormat");
+            }
+
+            target.blend_state.enable_blend = true;
+            target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+            target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+
+            // Triangle.slang consumes window coordinates, RGBA, and texture coordinates in texels.
+            constexpr auto floatsPerVertex = 8;
+            static_assert(std::is_standard_layout_v<Vertex> && sizeof(Vertex) == floatsPerVertex * sizeof(float));
+            constexpr SDL_GPUVertexBufferDescription layout{
+                .slot = 0, .pitch = sizeof(Vertex), .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX, .instance_step_rate = 0};
+            constexpr std::array attributes{
+                SDL_GPUVertexAttribute{.location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, .offset = offsetof(Vertex, x)},
+                SDL_GPUVertexAttribute{
+                    .location = 1, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, .offset = offsetof(Vertex, color)},
+                SDL_GPUVertexAttribute{
+                    .location = 2, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, .offset = offsetof(Vertex, texCoord)},
+            };
+
+            SDL_GPUGraphicsPipelineCreateInfo info{};
+            info.vertex_input_state = {.vertex_buffer_descriptions = &layout,
+                                       .num_vertex_buffers = 1,
+                                       .vertex_attributes = std::data(attributes),
+                                       .num_vertex_attributes = std::size(attributes)};
+            info.vertex_shader = vertex->get();
+            info.fragment_shader = fragment->get();
+            info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+            info.target_info.color_target_descriptions = &target;
+            info.target_info.num_color_targets = 1;
+
+            Pipeline pipeline{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
+
+            if (!pipeline)
+            {
+                return SDLError(ErrorCode::PipelineCreationFailed, "SDL_CreateGPUGraphicsPipeline");
+            }
+
+            return pipeline;
+        }
     }
 
-    [[nodiscard]] auto createPipeline(SDL_GPUDevice* device, SDL_Window* window, ShaderEntry fragmentEntry = ShaderEntry::Fill)
-        -> std::expected<Pipeline, Error>
+    [[nodiscard]] extern auto CreateFillPipeline(SDL_GPUDevice* device, SDL_Window* window) -> std::expected<Pipeline, Error>
     {
-        auto vertex = CreateShader(device, ShaderEntry::Vertex);
-
-        if (!vertex)
-        {
-            return std::unexpected{std::move(vertex.error())};
-        }
-
-        auto fragment = CreateShader(device, fragmentEntry);
-
-        if (!fragment)
-        {
-            return std::unexpected{std::move(fragment.error())};
-        }
-
-        SDL_GPUColorTargetDescription target{};
-        target.format = SDL_GetGPUSwapchainTextureFormat(device, window);
-
-        if (target.format == SDL_GPU_TEXTUREFORMAT_INVALID)
-        {
-            return SDLError(ErrorCode::PipelineCreationFailed, "SDL_GetGPUSwapchainTextureFormat");
-        }
-
-        target.blend_state.enable_blend = true;
-        target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
-        target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
-        target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-        target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
-        target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-        target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-
-        // Triangle.slang consumes window coordinates, RGBA, and texture coordinates in texels.
-        constexpr auto floatsPerVertex = 8;
-        static_assert(std::is_standard_layout_v<Vertex> && sizeof(Vertex) == floatsPerVertex * sizeof(float));
-        constexpr SDL_GPUVertexBufferDescription layout{
-            .slot = 0, .pitch = sizeof(Vertex), .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX, .instance_step_rate = 0};
-        constexpr std::array attributes{
-            SDL_GPUVertexAttribute{.location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, .offset = offsetof(Vertex, x)},
-            SDL_GPUVertexAttribute{.location = 1, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, .offset = offsetof(Vertex, color)},
-            SDL_GPUVertexAttribute{
-                .location = 2, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, .offset = offsetof(Vertex, texCoord)},
-        };
-
-        SDL_GPUGraphicsPipelineCreateInfo info{};
-        info.vertex_input_state = {.vertex_buffer_descriptions = &layout,
-                                   .num_vertex_buffers = 1,
-                                   .vertex_attributes = std::data(attributes),
-                                   .num_vertex_attributes = std::size(attributes)};
-        info.vertex_shader = vertex->get();
-        info.fragment_shader = fragment->get();
-        info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-        info.target_info.color_target_descriptions = &target;
-        info.target_info.num_color_targets = 1;
-
-        Pipeline pipeline{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
-
-        if (!pipeline)
-        {
-            return SDLError(ErrorCode::PipelineCreationFailed, "SDL_CreateGPUGraphicsPipeline");
-        }
-
-        return pipeline;
+        return CreatePipeline(device, window, ShaderEntry::Fill);
     }
 
     class TriangleRenderer
@@ -266,7 +271,7 @@ namespace fungl::detail
 
             if (!texturedPipeline_)
             {
-                auto pipeline = createPipeline(device, window, ShaderEntry::Textured);
+                auto pipeline = CreatePipeline(device, window, ShaderEntry::Textured);
 
                 if (!pipeline)
                 {

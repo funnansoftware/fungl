@@ -65,7 +65,6 @@ namespace fungl::detail
 
     private:
         using Buffer = std::unique_ptr<SDL_GPUBuffer, GPUDeleter<SDL_GPUBuffer, SDL_ReleaseGPUBuffer>>;
-        using Transfer = std::unique_ptr<SDL_GPUTransferBuffer, GPUDeleter<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>>;
         using CopyPass = std::unique_ptr<SDL_GPUCopyPass, decltype(&SDL_EndGPUCopyPass)>;
         static constexpr auto MaxTriangles = std::numeric_limits<Uint32>::max() / sizeof(Triangle);
 
@@ -87,7 +86,7 @@ namespace fungl::detail
             }
 
             const SDL_GPUTransferBufferCreateInfo transferInfo{.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = bytes, .props = 0};
-            Transfer transfer{SDL_CreateGPUTransferBuffer(device, &transferInfo), {device}};
+            GPUTransfer transfer{SDL_CreateGPUTransferBuffer(device, &transferInfo), {device}};
 
             if (!transfer)
             {
@@ -102,7 +101,7 @@ namespace fungl::detail
         }
 
         Buffer buffer_;
-        Transfer transfer_;
+        GPUTransfer transfer_;
         std::size_t capacity_{};
     };
 }

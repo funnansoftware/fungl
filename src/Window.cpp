@@ -41,7 +41,7 @@ namespace fungl
                     return SDLError(ErrorCode::WindowCreationFailed, "SDL_ClaimWindowForGPUDevice");
                 }
 
-                return ClaimedWindow{window.release(), ReleaseWindow{device}};
+                return ClaimedWindow{window.release(), {device}};
             }
         }
     }
@@ -67,7 +67,7 @@ namespace fungl
             return std::unexpected{std::move(window.error())};
         }
 
-        auto pipeline = detail::createPipeline(device, window->get());
+        auto pipeline = detail::CreateFillPipeline(device, window->get());
 
         if (!pipeline)
         {
