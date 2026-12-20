@@ -1,0 +1,53 @@
+name: WebAssembly
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.preset }}
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [windows-emcc-debug, windows-emcc-release]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-build
+        with:
+          preset: ${{ matrix.preset }}
+
+      - name: Install Emscripten
+        run: |
+          .\emsdk\emsdk.ps1 install 6.0.9
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\emsdk\emsdk.ps1 activate 6.0.9
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Let CMake find the SDK's Node.js when it selects the test emulator.
+          Split-Path -Parent $env:EMSDK_NODE >> $env:GITHUB_PATH
+
+      - name: Configure and build in Visual Studio Developer PowerShell
+        run: .\.github\scripts\build-windows.ps1
+
+      - name: Run unit tests in Node.js
+        run: ctest --preset "$env:PRESET-unit"
+
+      - uses: ./.github/actions/collect-logs
+        if: failure()

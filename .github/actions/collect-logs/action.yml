@@ -1,0 +1,14 @@
+name: Collect build logs
+description: Upload dependency, configure and test logs for a failed build.
+runs:
+  using: composite
+  steps:
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: logs-${{ env.PRESET }}
+        path: |
+          build/${{ env.PRESET }}/vcpkg-manifest-install.log
+          build/${{ env.PRESET }}/CMakeFiles/CMakeConfigureLog.yaml
+          build/${{ env.PRESET }}/Testing/Temporary/*.log
+        if-no-files-found: ignore
+        retention-days: 7

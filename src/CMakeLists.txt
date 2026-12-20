@@ -35,14 +35,20 @@ elseif(APPLE)
         fungl_shader(${stage}Msl metal -entry ${stage}Main)
     endforeach()
 else()
-    # Slang loads the DXC shared library, which can live outside the tool directory.
-    find_package(directx-dxc CONFIG REQUIRED)
-    set(dxc_dir "$<TARGET_FILE_DIR:Microsoft::DirectXShaderCompiler>")
     foreach(stage IN ITEMS vertex fragment textured)
         fungl_shader(${stage}Spirv spirv -entry ${stage}Main -profile spirv_1_3
             -fvk-use-entrypoint-name)
-        fungl_shader(${stage}Dxil dxil -entry ${stage}Main -profile sm_6_0 -dxc-path "${dxc_dir}")
     endforeach()
+
+    if(NOT ANDROID)
+        # Slang loads the DXC shared library, which can live outside the tool directory.
+        find_package(directx-dxc CONFIG REQUIRED)
+        set(dxc_dir "$<TARGET_FILE_DIR:Microsoft::DirectXShaderCompiler>")
+        target_compile_definitions(fungl PRIVATE FUNGL_HAS_DXIL)
+        foreach(stage IN ITEMS vertex fragment textured)
+            fungl_shader(${stage}Dxil dxil -entry ${stage}Main -profile sm_6_0 -dxc-path "${dxc_dir}")
+        endforeach()
+    endif()
 endif()
 
 target_sources(${PROJECT_NAME} PUBLIC

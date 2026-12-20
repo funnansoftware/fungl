@@ -9,12 +9,14 @@ module;
 #include "texturedMsl.h"
 #include "vertexMsl.h"
 #else
-#include "fragmentDxil.h"
 #include "fragmentSpirv.h"
-#include "texturedDxil.h"
 #include "texturedSpirv.h"
-#include "vertexDxil.h"
 #include "vertexSpirv.h"
+#ifdef FUNGL_HAS_DXIL
+#include "fragmentDxil.h"
+#include "texturedDxil.h"
+#include "vertexDxil.h"
+#endif
 #endif
 
 module fungl:renderer;
@@ -39,8 +41,10 @@ namespace fungl::detail
     constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_WGSL;
 #elif defined(__APPLE__)
     constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_MSL;
-#else
+#elif defined(FUNGL_HAS_DXIL)
     constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL;
+#else
+    constexpr auto shaderFormats = SDL_GPU_SHADERFORMAT_SPIRV;
 #endif
 
     enum class ShaderEntry
@@ -63,11 +67,17 @@ namespace fungl::detail
         const auto code = vertex ? Bytecode{vertexMsl} : textured ? Bytecode{texturedMsl} : Bytecode{fragmentMsl};
         info.format = shaderFormats;
 #else
-        const bool useSpirv = (SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) != 0;
-        const auto spirv = vertex ? Bytecode{vertexSpirv} : textured ? Bytecode{texturedSpirv} : Bytecode{fragmentSpirv};
-        const auto dxil = vertex ? Bytecode{vertexDxil} : textured ? Bytecode{texturedDxil} : Bytecode{fragmentDxil};
-        const auto code = useSpirv ? spirv : dxil;
-        info.format = useSpirv ? SDL_GPU_SHADERFORMAT_SPIRV : SDL_GPU_SHADERFORMAT_DXIL;
+        auto code = vertex ? Bytecode{vertexSpirv} : textured ? Bytecode{texturedSpirv} : Bytecode{fragmentSpirv};
+        info.format = SDL_GPU_SHADERFORMAT_SPIRV;
+#ifdef FUNGL_HAS_DXIL
+
+        if ((SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) == 0)
+        {
+            code = vertex ? Bytecode{vertexDxil} : textured ? Bytecode{texturedDxil} : Bytecode{fragmentDxil};
+            info.format = SDL_GPU_SHADERFORMAT_DXIL;
+        }
+
+#endif
 #endif
         info.code = std::data(code);
         info.code_size = std::size(code);

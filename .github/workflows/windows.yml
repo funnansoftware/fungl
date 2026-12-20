@@ -1,0 +1,40 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: windows-debug
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-build
+        with:
+          preset: windows-debug
+
+      - name: Configure and build in Visual Studio Developer PowerShell
+        run: .\.github\scripts\build-windows.ps1
+
+      - name: Run unit tests
+        run: ctest --preset "$env:PRESET-unit"
+
+      - uses: ./.github/actions/collect-logs
+        if: failure()

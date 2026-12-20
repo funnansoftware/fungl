@@ -8,6 +8,8 @@
                 "CMAKE_EXPORT_COMPILE_COMMANDS": true,
                 "CMAKE_CXX_FLAGS": "-Wall -Wextra -Werror -pedantic",
                 "CMAKE_C_FLAGS": "-Wall -Wextra -Werror -pedantic",
+                "CMAKE_PROJECT_TOP_LEVEL_INCLUDES": "${sourceDir}/cmake/android-stdlib.cmake",
+                "ANDROID_STL": "c++_shared",
                 "VCPKG_CHAINLOAD_TOOLCHAIN_FILE": "$env{ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake"
             }
         }

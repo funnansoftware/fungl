@@ -21,6 +21,8 @@ if(EMSCRIPTEN)
     target_include_directories(fungl-unit-tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_options(fungl-unit-tests PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1)
     set(discovery_target fungl-unit-tests)
+    # A cold Node.js process can take over 30 seconds to load WebAssembly on CI.
+    set(discovery_timeout 120)
 else()
     # The native event tests create multiple windows and inject SDL events.
     target_sources(fungl-tests PRIVATE
@@ -33,6 +35,7 @@ else()
     )
     target_link_libraries(fungl-tests PRIVATE SDL3::SDL3)
     set(discovery_target fungl-tests)
+    set(discovery_timeout 30)
 endif()
 
 target_sources(${discovery_target} PRIVATE
@@ -48,9 +51,9 @@ target_sources(${discovery_target} PRIVATE
     Text.test.cpp
     Texture.test.cpp
 )
-# A cold Node.js process can take more than five seconds to load the WebAssembly tests.
+
 gtest_discover_tests(${discovery_target}
     DISCOVERY_MODE PRE_TEST
-    DISCOVERY_TIMEOUT 30
+    DISCOVERY_TIMEOUT ${discovery_timeout}
     PROPERTIES TIMEOUT 30
 )

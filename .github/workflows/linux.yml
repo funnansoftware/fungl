@@ -1,0 +1,99 @@
+name: Linux
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  devcontainer:
+    name: Prepare Linux dev container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      key: ${{ steps.image.outputs.cache-primary-key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check for the Dockerfile's image without downloading it
+        id: image
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/devcontainer.tar
+          key: devcontainer-linux-amd64-${{ hashFiles('.devcontainer/Dockerfile') }}
+          lookup-only: true
+
+      - name: Build and export the dev container
+        if: steps.image.outputs.cache-hit != 'true'
+        run: |
+          docker build --tag fungl-ci .devcontainer
+          docker image save --output "$RUNNER_TEMP/devcontainer.tar" fungl-ci
+
+      - name: Save the image for both Linux jobs
+        if: steps.image.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/devcontainer.tar
+          key: ${{ steps.image.outputs.cache-primary-key }}
+
+  linux:
+    name: ${{ matrix.preset }}
+    needs: devcontainer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [linux-gcc-debug, linux-clang-release]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-build
+        with:
+          preset: ${{ matrix.preset }}
+          devcontainer: true
+
+      - name: Restore the shared dev container
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/devcontainer.tar
+          key: ${{ needs.devcontainer.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Load the dev container
+        run: docker image load --input "$RUNNER_TEMP/devcontainer.tar"
+
+      - name: Build and run unit and GPU tests in the dev container
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            --workdir "$GITHUB_WORKSPACE" \
+            --env HOME=/tmp --env CI=true \
+            --env VCPKG_ROOT --env VCPKG_DEFAULT_BINARY_CACHE --env VCPKG_BINARY_SOURCES \
+            --env PRESET \
+            fungl-ci bash -euo pipefail -c '
+              ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+              cmake --preset "$PRESET"
+              cmake --build --preset "$PRESET" --parallel 4
+              ctest --preset "$PRESET-unit"
+              SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a ctest --preset "$PRESET-gpu"
+            '
+
+      - uses: ./.github/actions/collect-logs
+        if: failure()
