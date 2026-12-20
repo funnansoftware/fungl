@@ -39,6 +39,9 @@ jobs:
           .\emsdk\emsdk.ps1 install 6.0.9
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\emsdk\emsdk.ps1 activate 6.0.9
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Let CMake find the SDK's Node.js when it selects the test emulator.
+          Split-Path -Parent $env:EMSDK_NODE >> $env:GITHUB_PATH
 
       - name: Configure and build in Visual Studio Developer PowerShell
         run: .\.github\scripts\build-windows.ps1
