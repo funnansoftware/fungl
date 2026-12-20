@@ -2,13 +2,14 @@ project(fungl)
 
 add_library(${PROJECT_NAME})
 target_sources(${PROJECT_NAME}
-    PRIVATE Outline.cpp Window.cpp
+    PRIVATE Font.cpp Outline.cpp Window.cpp
     PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES
         Context.cpp
         GPUDeleter.cpp
         ReleaseWindow.cpp
         SDLError.cpp
         Surface.cpp
+        TextTextures.cpp
         TriangleRenderer.cpp
         VertexBuffer.cpp
         Video.cpp
@@ -25,7 +26,7 @@ else()
     # Slang loads the DXC shared library, which can live outside the tool directory.
     find_package(directx-dxc CONFIG REQUIRED)
     set(dxc_dir "$<TARGET_FILE_DIR:Microsoft::DirectXShaderCompiler>")
-    foreach(stage IN ITEMS vertex fragment)
+    foreach(stage IN ITEMS vertex fragment text)
         fungl_shader(${stage}Spirv spirv -entry ${stage}Main -profile spirv_1_3
             -fvk-use-entrypoint-name)
         fungl_shader(${stage}Dxil dxil -entry ${stage}Main -profile sm_6_0 -dxc-path "${dxc_dir}")
@@ -42,6 +43,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         Error.ixx
         Events.ixx
         EventWindow.ixx
+        Font.ixx
         Graphics.ixx
         Line.ixx
         Module.ixx
@@ -50,9 +52,13 @@ target_sources(${PROJECT_NAME} PUBLIC
         Point.ixx
         Rectangle.ixx
         Size.ixx
+        Text.ixx
+        TextMask.ixx
+        TextRun.ixx
         Triangle.ixx
         Vertex.ixx
         Window.ixx
 )
 
-target_link_libraries(${PROJECT_NAME} PRIVATE SDL3::SDL3)
+find_package(SDL3_ttf CONFIG REQUIRED)
+target_link_libraries(${PROJECT_NAME} PRIVATE SDL3::SDL3 SDL3_ttf::SDL3_ttf)

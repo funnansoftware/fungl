@@ -1,6 +1,6 @@
 ---
 name: fungl-style-guide
-description: Apply fungl's conventions for C++ file organization, error handling, STL free functions, test filenames, and CMake function definitions when writing or reviewing C++ or CMake code.
+description: Apply fungl's conventions for C++ file organization, error handling, filesystem paths, STL free functions, test filenames, and CMake function definitions when writing or reviewing C++ or CMake code.
 ---
 
 # fungl style guide
@@ -70,6 +70,12 @@ throw for operational failures (E.2).
   A result type alone does not justify marking a function `noexcept`.
 - Test returned error codes, cleanup and recovery, including deferred errors.
 
+## Filesystem paths
+
+Use `std::filesystem::path` for filesystem paths in C++ APIs, stored values,
+and tests. Pass read-only path arguments by `const std::filesystem::path&`.
+Convert to a string only where an external API requires a specific encoding.
+
 ## STL free functions
 
 Prefer a standard free function when it preserves the member function's behavior
@@ -107,4 +113,5 @@ Include the file before calling the function from `CMakeLists.txt`.
 - [ ] Check that each class, struct, and concept has its own matching file.
 - [ ] Separate scopes from surrounding statements and declarations with one blank line.
 - [ ] Use a single-step factory for fallible construction and test ownership transfers.
+- [ ] Use `std::filesystem::path` for C++ filesystem paths.
 - [ ] Prefer equivalent standard free functions for STL operations.

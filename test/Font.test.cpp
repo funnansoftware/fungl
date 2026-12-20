@@ -1,0 +1,96 @@
+#include "Test.h"
+
+import std;
+import fungl;
+
+#include "TestFont.h"
+
+namespace
+{
+    static_assert(!std::is_copy_constructible_v<fungl::Font>);
+    static_assert(std::is_nothrow_move_constructible_v<fungl::Font>);
+
+    class Font : public ::testing::Test
+    {
+    protected:
+        static constexpr float size = 32;
+    };
+}
+
+UNIT_TEST_F(Font, RejectsInvalidDataAndSizes)
+{
+    const auto invalid = fungl::Font::create(test::fontData().first(4), size);
+    ASSERT_FALSE(invalid);
+    EXPECT_EQ(invalid.error().code, fungl::ErrorCode::FontLoadFailed);
+    EXPECT_FALSE(std::empty(invalid.error().message));
+
+    for (const float pointSize : {0.0f, -1.0f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
+    {
+        const auto failed = fungl::Font::create(test::fontData(), pointSize);
+        ASSERT_FALSE(failed);
+        EXPECT_EQ(failed.error().code, fungl::ErrorCode::FontLoadFailed);
+    }
+}
+
+UNIT_TEST_F(Font, OwnsTheFontBytesAcrossMoves)
+{
+    const auto data = test::fontData();
+    std::vector<std::byte> bytes(std::begin(data), std::end(data));
+    auto created = fungl::Font::create(bytes, size);
+    ASSERT_TRUE(created) << created.error().message;
+    auto font = std::move(*created);
+    std::ranges::fill(bytes, std::byte{});
+
+    const auto label = fungl::Text::create(font, "fungl");
+    ASSERT_TRUE(label) << label.error().message;
+    EXPECT_GT(label->getSize().width, 0);
+    const auto movedFrom = created->measure("A");
+    ASSERT_FALSE(movedFrom);
+    EXPECT_EQ(movedFrom.error().code, fungl::ErrorCode::TextRenderingFailed);
+}
+
+UNIT_TEST_F(Font, MeasuresUtf8UsingTheWidestLine)
+{
+    const auto font = fungl::Font::create(test::fontData(), size);
+    ASSERT_TRUE(font) << font.error().message;
+    const auto single = font->measure("A");
+    const auto multiple = font->measure(u8"A\nB\u00E9");
+    ASSERT_TRUE(single) << single.error().message;
+    ASSERT_TRUE(multiple) << multiple.error().message;
+
+    // In this fixed-width font, the two-byte accented character takes one advance.
+    EXPECT_GT(single->width, 0);
+    EXPECT_GT(single->height, 0);
+    EXPECT_EQ(multiple->width, 2 * single->width);
+    EXPECT_EQ(multiple->height, 2 * single->height);
+}
+
+#ifndef __EMSCRIPTEN__
+UNIT_TEST_F(Font, RejectsEmptyPathsAndEmbeddedNulls)
+{
+    auto path = test::fontPath;
+    path += std::filesystem::path::value_type{};
+    path += "extra";
+
+    for (const auto& invalid : {std::filesystem::path{}, path})
+    {
+        const auto font = fungl::Font::create(invalid, size);
+        ASSERT_FALSE(font);
+        EXPECT_EQ(font.error().code, fungl::ErrorCode::FontLoadFailed);
+    }
+}
+
+UNIT_TEST_F(Font, FileAndMemorySourcesHaveTheSameMetrics)
+{
+    const auto file = fungl::Font::create(test::fontPath, size);
+    const auto memory = fungl::Font::create(test::fontData(), size);
+    ASSERT_TRUE(file) << file.error().message;
+    ASSERT_TRUE(memory) << memory.error().message;
+    const auto fromFile = file->measure("fungl");
+    const auto fromMemory = memory->measure("fungl");
+    ASSERT_TRUE(fromFile) << fromFile.error().message;
+    ASSERT_TRUE(fromMemory) << fromMemory.error().message;
+    EXPECT_EQ(fromFile->width, fromMemory->width);
+    EXPECT_EQ(fromFile->height, fromMemory->height);
+}
+#endif

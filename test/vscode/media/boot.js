@@ -60,6 +60,10 @@
             // Sample each fill, its outline and the background beyond it.
             [92, 211, 64, 255, 255], [80, 223, 0, 128, 255], [80, 227, ...background], [100, 220, ...background],
             [108, 306, 191, 128, 255], [80, 320, 255, 64, 191], [80, 327, ...background], [122, 321, ...background],
+            // The f stem blends over the panel, the gap stays clear, and the underline covers the g.
+            [486, 188, 128, 96, 64], [494, 188, 0, 64, 128], [566, 197, 0, 255, 255],
+            // The second line contains the accent and open counter of a UTF-8 é.
+            [516, 202, 128, 96, 64], [512, 214, 0, 64, 128],
         ];
 
         for (const sample of samples) {
@@ -67,7 +71,7 @@
             if (error) return fail(error);
         }
 
-        vscode.postMessage({ passed: true, log: 'Verified WebGPU batch order, clear, line, fills, rounded corners, outlines and translucent triangle join' });
+        vscode.postMessage({ passed: true, log: 'Verified WebGPU batch order, clear, shapes, outlines and multiline UTF-8 text' });
     }
 
     window.Module = {

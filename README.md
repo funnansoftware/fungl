@@ -125,7 +125,54 @@ just the outline, as in the circle above. Translucent borders blend directly
 with the background. If the outline consumes the entire interior, the shape
 uses the outline color throughout.
 
-### Custom shapes
+## Fonts and text
+
+Load a font once, then prepare a `Text` object for each label. Both operations
+return `std::expected`. Neither requires an open window.
+
+```cpp
+auto makeLabel(const std::filesystem::path& path) -> std::expected<fungl::Text, fungl::Error>
+{
+    auto font = fungl::Font::create(path, 24);
+
+    if (!font)
+    {
+        return std::unexpected{std::move(font.error())};
+    }
+
+    auto label = fungl::Text::create(*font, u8"Hello, fungl!\nCafé");
+
+    if (label)
+    {
+        label->position = {40, 60};
+        label->color = {1, 0.8f, 0.3f};
+    }
+
+    return label;
+}
+```
+
+Pass a `std::filesystem::path` or a `std::span<const std::byte>` of font data to
+`Font::create`. The second argument is the point size. The memory overload
+copies the bytes, so the source can be released immediately. This is useful
+on WebAssembly, where paths refer to the application's virtual filesystem.
+The library ships without a default font.
+
+Use `font->measure(text)` to get a `std::expected<fungl::Size, fungl::Error>`
+before rendering. Measurement and label creation accept UTF-8 strings and
+`u8` literals. Explicit line breaks start a new line, including a final empty
+line. Use the font on the thread where it was created.
+
+After checking the result of `makeLabel`, call `window->draw(*label)` in the
+frame loop. Position is the top-left of the text block. `label->getSize()`
+returns its dimensions in window units. You can move or recolor a label
+between draws without rasterizing it again. A label retains its own coverage
+mask and can outlive its font. Create a new label to change the string or font.
+
+Text is rendered in one tint using the supplied font's glyphs. This API
+does not provide automatic wrapping, fallback fonts or bidirectional layout.
+
+## Custom shapes
 
 Any C++ object with a `draw(fungl::DrawList&) const` method returning `void`
 satisfies `fungl::Drawable`. For example, a house can draw its walls and roof
@@ -154,11 +201,16 @@ constexpr House house{
 
 Use `window->draw(house)` in the loop above. You can also create a standalone
 `fungl::DrawList` to test a shape without a GPU. Its `triangles()` method
-returns a read-only view of the recorded vertex arrays. The view is valid
+returns a read-only view of the recorded vertex arrays. Each visible label
+contributes two triangles for its bounding rectangle. The view is valid
 until the list changes or is destroyed.
 
+## Rendering
+
 Each window batches its triangles in draw order, preserving alpha blending.
-`display()` uploads the batch to a reusable vertex buffer and issues one draw.
+`display()` uploads geometry to a reusable vertex buffer. A shapes-only
+frame uses one draw. Each label draws its cached mask between adjacent
+shape batches, preserving the order of semi-transparent layers.
 The vertex and upload buffers grow together when the batch exceeds capacity.
 A clear-only frame skips the upload and draw.
 
@@ -187,7 +239,8 @@ remain enabled, and operations such as memory allocation can still throw.
 ## Building
 
 Use CMake 4.5, Ninja and a C++23 compiler with `import std` support. The presets
-use vcpkg to install SDL3 and the Slang compiler (`shader-slang`) for the build host.
+use vcpkg to install SDL3, SDL3_ttf and FreeType for the target, and the
+Slang compiler (`shader-slang`) for the build host.
 
 Edit [Triangle.slang](src/Triangle.slang) for all three backends. CMake runs
 `slangc` at build time and embeds the results in fungl. Native builds generate
@@ -280,7 +333,9 @@ Include [Test.h](test/Test.h) and use `UNIT_TEST(Suite, Name)` or
 fixture class name. The macros add the suite prefixes used by the test presets.
 The native executable also accepts `--gtest_filter=UNIT_*` or `--gtest_filter=GPU_*`.
 
-`UNIT_` tests run without a display and cover shape geometry and composition.
+`UNIT_` tests run without a display and cover shape geometry, font loading,
+text measurement and composition. The [test font](test/assets/README.md)
+is embedded only in test targets.
 `GPU_` tests open windows and require a display and a supported GPU driver.
 The triangle test cycles through a scene with all five shapes, a 1,026-triangle
 grid with overlapping colors, a clear-only frame and the first scene again. It presents
@@ -301,7 +356,8 @@ Emscripten runs unit tests in Node.js. The [WebGPU test runner](test/vscode)
 runs the triangle test in an isolated desktop VS Code webview and checks
 the blend order, clearing, triangle gradient, line thickness, rounded
 rectangle corners and all four outlines, including the translucent join
-at the triangle's tip.
+at the triangle's tip. It also samples the foreground, gaps and accent in
+multiline UTF-8 text drawn between two shapes.
 CTest launches and closes the test host. Only this test requires VS Code with
 WebGPU support. If CMake cannot locate it, set `FUNGL_VSCODE_EXECUTABLE`
 to the path of the desktop executable.

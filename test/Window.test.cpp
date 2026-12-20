@@ -5,6 +5,7 @@
 import std;
 import fungl;
 
+#include "TestFont.h"
 #include "support/RecordCount.h"
 
 namespace
@@ -106,6 +107,30 @@ GPU_TEST_F(Window, RedrawKeepsTheNextBatchPending)
     std::vector<std::size_t> counts;
     window_->draw(test::RecordCount{counts});
     EXPECT_EQ(counts, (std::vector<std::size_t>{1}));
+    ASSERT_TRUE(window_->display());
+}
+
+GPU_TEST_F(Window, RetainsTextForPresentationAndResizeAfterLabelDestruction)
+{
+    {
+        const auto font = fungl::Font::create(test::fontData(), 32);
+        ASSERT_TRUE(font) << font.error().message;
+        auto title = fungl::Text::create(*font, "Hello fungl!");
+        auto caption = fungl::Text::create(*font, "AB");
+        ASSERT_TRUE(title) << title.error().message;
+        ASSERT_TRUE(caption) << caption.error().message;
+        window_->draw(*title);
+        caption->position = {20, 50};
+        window_->draw(*caption);
+        caption->position = {80, 50};
+        caption->color = {0, 1, 0};
+        window_->draw(*caption);
+    }
+
+    ASSERT_TRUE(window_->display());
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, synchronousRedraw)) << SDL_GetError();
+    ASSERT_TRUE(window_->processEvents());
+    window_->clear();
     ASSERT_TRUE(window_->display());
 }
 

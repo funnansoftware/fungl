@@ -3,10 +3,17 @@ export module fungl:draw_list;
 import std;
 import :drawable;
 import :graphics;
+export import :text_run;
+
+namespace fungl::detail
+{
+    class TriangleRenderer;
+}
 
 export namespace fungl
 {
     struct Triangle;
+    class Text;
 
     class DrawList
     {
@@ -19,6 +26,7 @@ export namespace fungl
         auto clear() noexcept -> void
         {
             triangles_.clear();
+            text_.clear();
         }
 
         // The view is valid until the list is modified or destroyed.
@@ -29,6 +37,10 @@ export namespace fungl
 
     private:
         friend struct Triangle;
+        friend class Text;
+        friend class detail::TriangleRenderer;
+
         std::vector<detail::Triangle> triangles_;
+        std::vector<detail::TextRun> text_;
     };
 }

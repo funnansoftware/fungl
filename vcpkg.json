@@ -4,6 +4,10 @@
     "builtin-baseline": "577fda3d913263b81bcc78412d82d025ad31b516",
     "dependencies": [
         {
+            "name": "sdl3-ttf",
+            "default-features": false
+        },
+        {
             "name": "shader-slang",
             "host": true
         },

@@ -1,14 +1,23 @@
 find_package(GTest CONFIG REQUIRED)
 include(GoogleTest)
 
+# Embed the same small font in native, Node and browser tests.
+set(test_font "${CMAKE_CURRENT_SOURCE_DIR}/assets/FunglTest.ttf")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${test_font}")
+file(READ "${test_font}" font_bytes HEX)
+string(REGEX REPLACE "(..)" "0x\\1," font_bytes "${font_bytes}")
+configure_file(support/TestFont.h.in TestFont.h @ONLY)
+
 add_executable(fungl-tests Triangle.test.cpp)
 target_link_libraries(fungl-tests PRIVATE fungl GTest::gtest_main)
+target_include_directories(fungl-tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
 if(EMSCRIPTEN)
     # The WebGPU test runs in a webview. Discover the unit tests separately in Node.js.
     add_subdirectory(vscode)
     add_executable(fungl-unit-tests)
     target_link_libraries(fungl-unit-tests PRIVATE fungl GTest::gtest_main)
+    target_include_directories(fungl-unit-tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
     target_link_options(fungl-unit-tests PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1)
     set(discovery_target fungl-unit-tests)
 else()
@@ -22,9 +31,11 @@ target_sources(${discovery_target} PRIVATE
     Circle.test.cpp
     DrawList.test.cpp
     Ellipse.test.cpp
+    Font.test.cpp
     Line.test.cpp
     Outline.test.cpp
     Overloaded.test.cpp
     Rectangle.test.cpp
+    Text.test.cpp
 )
 gtest_discover_tests(${discovery_target} DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)

@@ -3,6 +3,7 @@
 import std;
 import fungl;
 
+#include "TestFont.h"
 #include "support/TriangleWithBase.h"
 
 namespace
@@ -36,6 +37,8 @@ namespace
         }
 
     private:
+        std::optional<fungl::Text> label_;
+
         auto drawGrid(fungl::Size size) -> void
         {
             constexpr int columns = 32;
@@ -107,11 +110,24 @@ namespace
                 .color = {0.75f, 0.5f, 1},
                 .outline = {.color = {1, 0.25f, 0.75f}, .thickness = extent * 0.02f},
             });
+
+            // Text must blend with the panel, then the underline must cover the descender.
+            label_->position = {x * 1.5f, y - 32};
+            window_->draw(fungl::Rectangle{.position = label_->position, .size = label_->getSize(), .color = {0, 0.25f, 0.5f}});
+            window_->draw(*label_);
+            window_->draw(fungl::Rectangle{.position = {label_->position.x, y - 3}, .size = {label_->getSize().width, 2}, .color = {0, 1, 1}});
         }
 
         auto SetUp() -> void override
         {
             ASSERT_TRUE(window_) << window_.error().message;
+            const auto font = fungl::Font::create(test::fontData(), 32);
+            ASSERT_TRUE(font) << font.error().message;
+            auto label = fungl::Text::create(*font, u8"fungl\nT\u00E9st");
+            ASSERT_TRUE(label) << label.error().message;
+            label_.emplace(std::move(*label));
+            label_->color = {1, 0.5f, 0, 0.5f};
+
             window_->handleEvent(
                 [this](const fungl::EventWindow& event) -> std::expected<void, fungl::Error>
                 {

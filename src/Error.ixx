@@ -13,7 +13,9 @@ export namespace fungl
         ShaderCreationFailed,
         PipelineCreationFailed,
         PresentationFailed,
-        EventHandlerFailed
+        EventHandlerFailed,
+        FontLoadFailed,
+        TextRenderingFailed
     };
 
     struct Error
