@@ -226,8 +226,9 @@ namespace fungl::detail
         [[nodiscard]] auto uploadFrame(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands) -> std::expected<void, Error>
         {
             auto uploaded = vertices_.upload(device, commands, frame_.triangles());
+            const auto runs = textureRuns(frame_);
 
-            if (!uploaded || std::empty(frame_.textures_))
+            if (!uploaded || std::empty(runs))
             {
                 return uploaded;
             }
@@ -244,7 +245,7 @@ namespace fungl::detail
                 texturedPipeline_ = std::move(*pipeline);
             }
 
-            return textures_.prepare(device, commands, frame_.textures_);
+            return textures_.prepare(device, commands, runs);
         }
 
         auto drawBatch(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass, Size size) const noexcept -> void
@@ -270,7 +271,7 @@ namespace fungl::detail
                 }
             };
 
-            for (const auto& run : frame_.textures_)
+            for (const auto& run : textureRuns(frame_))
             {
                 const auto offset = static_cast<Uint32>(run.firstTriangle * verticesPerTriangle);
                 drawShapes(offset);
