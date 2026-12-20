@@ -14,8 +14,7 @@ if(NOT ANDROID)
     return()
 endif()
 
-# Get the root project directory (cmake_platforms/, parent of build/)
-# CMAKE_BINARY_DIR is build/x64-linux-xxx, so we go up 2 levels
+# Presets put the binary directory two levels below the project root.
 get_filename_component(BUILD_PARENT "${CMAKE_BINARY_DIR}" DIRECTORY)
 get_filename_component(PROJECT_ROOT "${BUILD_PARENT}" DIRECTORY)
 get_filename_component(ANDROID_PROJECT_DIR "${PROJECT_ROOT}/android" ABSOLUTE)
