@@ -465,6 +465,28 @@ The manifest enables SDL3's `webgpu` feature only for Emscripten.
 WebGPU calls. After presenting a frame, `Window::display()` yields until
 the next browser animation frame.
 
+## Continuous integration
+
+[Build and test](.github/workflows/ci.yml) runs on pull requests targeting
+`main`, pushes to `main` and manual runs from the Actions tab. Each job uses
+the project's configure, build and test presets.
+
+| Preset | Tests |
+| --- | --- |
+| `windows-debug` | MSVC unit tests |
+| `windows-emcc-debug` | WebAssembly unit tests in Node.js |
+| `x64-linux-gcc-debug` | Unit and GPU tests |
+| `x64-linux-clang-release` | Unit and GPU tests |
+
+Linux jobs build the [dev container](.devcontainer/Dockerfile) and run the
+GPU tests with Xvfb and Mesa's software Vulkan driver. The WebAssembly job
+also builds the WebGPU test executable. Run the Windows and VS Code GPU
+checks locally with the presets below.
+
+The workflow caches vcpkg binaries per preset. If a job fails, check its
+step output and the available configuration, dependency and test logs in
+the `logs-<preset>` artifact.
+
 ## Tests
 
 The project presets enable `BUILD_ENABLE_TESTS` and install GoogleTest through

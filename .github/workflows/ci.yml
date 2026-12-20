@@ -1,0 +1,125 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.preset }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025-vs2026
+            preset: windows-debug
+          - runner: windows-2025-vs2026
+            preset: windows-emcc-debug
+          - runner: ubuntu-24.04
+            preset: x64-linux-gcc-debug
+          - runner: ubuntu-24.04
+            preset: x64-linux-clang-release
+
+    env:
+      PRESET: ${{ matrix.preset }}
+      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.cache/vcpkg
+      VCPKG_BINARY_SOURCES: clear;default,readwrite
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+
+      - name: Cache vcpkg binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/vcpkg
+          key: vcpkg-${{ matrix.preset }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', 'cmake/ports/**', '.devcontainer/Dockerfile', 'emsdk/emscripten-releases-tags.json') }}
+          restore-keys: vcpkg-${{ matrix.preset }}-
+
+      - name: Set up CMake and Ninja
+        if: runner.os == 'Windows'
+        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
+        with:
+          cmakeVersion: '4.5.1'
+          ninjaVersion: '1.13.2'
+
+      - name: Install Emscripten
+        if: matrix.preset == 'windows-emcc-debug'
+        run: |
+          .\emsdk\emsdk.ps1 install 6.0.9
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\emsdk\emsdk.ps1 activate 6.0.9
+
+      - name: Bootstrap vcpkg
+        if: runner.os == 'Windows'
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE
+          .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+
+      - name: Configure and build in Visual Studio Developer PowerShell
+        if: runner.os == 'Windows'
+        run: |
+          # Keep the pinned CMake and Ninja ahead of Visual Studio's bundled copies.
+          $tools = (Get-Command cmake.exe, ninja.exe).Source | Split-Path
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $devShell = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -find Common7\Tools\Launch-VsDevShell.ps1
+          & $devShell -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          $env:PATH = ($tools + $env:PATH) -join ';'
+
+          cmake --preset $env:PRESET
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build --preset $env:PRESET --parallel 4
+
+      - name: Run unit tests
+        if: runner.os == 'Windows'
+        run: ctest --preset "$env:PRESET-unit"
+
+      - name: Build the Linux dev container
+        if: runner.os == 'Linux'
+        run: docker build --tag fungl-ci .devcontainer
+
+      - name: Build and run unit and GPU tests in the dev container
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            --volume "$GITHUB_WORKSPACE:$GITHUB_WORKSPACE" \
+            --workdir "$GITHUB_WORKSPACE" \
+            --env HOME=/tmp --env CI=true \
+            --env VCPKG_ROOT --env VCPKG_DEFAULT_BINARY_CACHE --env VCPKG_BINARY_SOURCES \
+            --env PRESET \
+            fungl-ci bash -euo pipefail -c '
+              ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+              cmake --preset "$PRESET"
+              cmake --build --preset "$PRESET" --parallel 4
+              ctest --preset "$PRESET-unit"
+              SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a ctest --preset "$PRESET-gpu"
+            '
+
+      - name: Collect logs on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-${{ matrix.preset }}
+          path: |
+            build/${{ matrix.preset }}/vcpkg-manifest-install.log
+            build/${{ matrix.preset }}/CMakeFiles/CMakeConfigureLog.yaml
+            build/${{ matrix.preset }}/Testing/Temporary/*.log
+          if-no-files-found: ignore
+          retention-days: 7
