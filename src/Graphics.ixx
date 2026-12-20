@@ -10,4 +10,11 @@ namespace fungl::detail
 {
     // The draw list and renderer share this primitive independently of the public shapes.
     using Triangle = std::array<Vertex, 3>;
+
+    [[nodiscard]] auto segmentsPerQuadrant(float radius) noexcept -> int
+    {
+        constexpr float minimum = 3;
+        constexpr float maximum = 256;
+        return static_cast<int>(std::clamp(std::ceil(std::sqrt(radius)), minimum, maximum));
+    }
 }

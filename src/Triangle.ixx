@@ -3,6 +3,7 @@ export module fungl:triangle;
 import std;
 import :draw_list;
 import :graphics;
+import :outline;
 import :point;
 
 export namespace fungl
@@ -11,6 +12,7 @@ export namespace fungl
     {
         using Vertices = detail::Triangle;
         Vertices vertices{};
+        Outline outline{};
 
         constexpr Triangle() noexcept = default;
 
@@ -18,13 +20,23 @@ export namespace fungl
         {
         }
 
-        constexpr Triangle(Point a, Point b, Point c, Color color) noexcept
-            : Triangle{Vertex{a.x, a.y, color}, Vertex{b.x, b.y, color}, Vertex{c.x, c.y, color}}
+        // Require a typed outline here so a braced fourth argument can still be a fill color.
+        constexpr Triangle(Vertex a, Vertex b, Vertex c, std::same_as<Outline> auto border) noexcept : vertices{a, b, c}, outline{border}
+        {
+        }
+
+        constexpr Triangle(Point a, Point b, Point c, Color color, Outline border = {}) noexcept
+            : Triangle{Vertex{a.x, a.y, color}, Vertex{b.x, b.y, color}, Vertex{c.x, c.y, color}, border}
         {
         }
 
         auto draw(DrawList& list) const -> void
         {
+            if (outline.visible())
+            {
+                return detail::drawOutlinedTriangle(list, vertices, outline);
+            }
+
             list.triangles_.push_back(vertices);
         }
     };

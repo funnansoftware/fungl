@@ -18,5 +18,13 @@ else()
     set(discovery_target fungl-tests)
 endif()
 
-target_sources(${discovery_target} PRIVATE DrawList.test.cpp Overloaded.test.cpp)
+target_sources(${discovery_target} PRIVATE
+    Circle.test.cpp
+    DrawList.test.cpp
+    Ellipse.test.cpp
+    Line.test.cpp
+    Outline.test.cpp
+    Overloaded.test.cpp
+    Rectangle.test.cpp
+)
 gtest_discover_tests(${discovery_target} DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)

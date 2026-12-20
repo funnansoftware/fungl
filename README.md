@@ -71,10 +71,61 @@ immediately, so you can reuse or change a shape before presenting it.
 - `Point{x, y}` uses floating-point coordinates measured from the top left
   in the same units as `getSize()`.
 - `Color` uses RGBA components from 0 to 1, with alpha defaulting to 1.
+- `Line` runs from `start` to `end` with flat ends. Its `thickness` defaults
+  to 1 and is centered on the segment.
+- `Circle` fills the area around `center` up to `radius`.
+- `Ellipse` uses `center` and separate horizontal and vertical radii
+  (`radiusX` and `radiusY`). Both curved shapes use more segments as the
+  radius grows, up to 1,024 around the perimeter.
 - `Rectangle` takes a top-left position, an integer `Size` and a fill color.
-  A nonpositive width or height produces no geometry.
+  Set `radius` in window units to round all four corners. The radius
+  defaults to zero and is capped at half the shorter side. Negative and
+  nonfinite values keep the corners square.
 - `Triangle` takes three points and a fill color, or three `Vertex` objects
   for interpolated colors. To edit a vertex, use `triangle.vertices[i]`.
+
+Shapes default to opaque white. Lines need positive length and thickness,
+circles and ellipses need positive radii, and rectangles need positive
+width and height. You can combine shapes in a single frame, for example
+to draw a track with a circular handle.
+
+```cpp
+window->draw(fungl::Line{.start = {60, 80}, .end = {260, 80}, .thickness = 4});
+window->draw(fungl::Ellipse{.center = {180, 96}, .radiusX = 18, .radiusY = 5, .color = {0, 0, 0, 0.4f}});
+window->draw(fungl::Circle{.center = {180, 80}, .radius = 16, .color = {0.2f, 0.8f, 1}});
+```
+
+### Outlines
+
+`Triangle`, `Rectangle`, `Circle` and `Ellipse` have an `outline` member.
+The outline extends inward from the edge, so the shape keeps its original
+bounds. Thickness is measured in window units and defaults to zero.
+
+```cpp
+constexpr fungl::Outline border{.color = {1, 0.75f, 0.25f}, .thickness = 3};
+window->draw(fungl::Rectangle{
+    .position = {40, 40},
+    .size = {160, 80},
+    .color = {0.1f, 0.2f, 0.4f},
+    .outline = border,
+    .radius = 12,
+});
+
+window->draw(fungl::Circle{.center = {260, 80}, .radius = 40, .color = {0, 0, 0, 0}, .outline = border});
+window->draw(fungl::Triangle{{320, 120}, {360, 40}, {400, 120}, {0, 0.5f, 1}, border});
+```
+
+The rectangle above has an outer radius of 12 and an inner radius of 9.
+When the outline is at least as thick as the corner radius, the inner
+corners are square.
+
+For a gradient triangle, pass the `Outline` after the three vertices. The
+gradient keeps its original coordinates. Use a transparent fill to draw
+just the outline, as in the circle above. Translucent borders blend directly
+with the background. If the outline consumes the entire interior, the shape
+uses the outline color throughout.
+
+### Custom shapes
 
 Any C++ object with a `draw(fungl::DrawList&) const` method returning `void`
 satisfies `fungl::Drawable`. For example, a house can draw its walls and roof
@@ -231,8 +282,8 @@ The native executable also accepts `--gtest_filter=UNIT_*` or `--gtest_filter=GP
 
 `UNIT_` tests run without a display and cover shape geometry and composition.
 `GPU_` tests open windows and require a display and a supported GPU driver.
-The triangle test cycles through a small scene, a 1,026-triangle grid with
-overlapping colors, a clear-only frame and the small scene again. It presents
+The triangle test cycles through a scene with all five shapes, a 1,026-triangle
+grid with overlapping colors, a clear-only frame and the first scene again. It presents
 12 frames and closes automatically. Native GPU tests also cover event routing,
 live redraws, deferred redraw errors and window lifetime.
 
@@ -248,7 +299,9 @@ SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a ctest --preset x64-linux-
 
 Emscripten runs unit tests in Node.js. The [WebGPU test runner](test/vscode)
 runs the triangle test in an isolated desktop VS Code webview and checks
-the blend order, clearing, triangle gradient and both halves of the rectangle.
+the blend order, clearing, triangle gradient, line thickness, rounded
+rectangle corners and all four outlines, including the translucent join
+at the triangle's tip.
 CTest launches and closes the test host. Only this test requires VS Code with
 WebGPU support. If CMake cannot locate it, set `FUNGL_VSCODE_EXECUTABLE`
 to the path of the desktop executable.

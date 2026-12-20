@@ -62,22 +62,51 @@ namespace
             const auto [width, height] = size;
             const float x = static_cast<float>(width) * 0.5f;
             const float y = static_cast<float>(height) * 0.5f;
-            const float halfHeight = static_cast<float>(std::min(width, height)) * halfHeightRatio;
+            const float extent = static_cast<float>(std::min(width, height));
+            const float halfHeight = extent * halfHeightRatio;
             const float halfWidth = 2.0f * halfHeight / std::numbers::sqrt3_v<float>;
 
+            // The translucent inset should show the background even at the corners.
             const fungl::Triangle triangle{
                 fungl::Vertex{x, y - halfHeight, {1.0f, 0.0f, 0.0f}},
                 fungl::Vertex{x - halfWidth, y + halfHeight, {0.0f, 0.0f, 1.0f}},
                 fungl::Vertex{x + halfWidth, y + halfHeight, {0.0f, 0.95f, 0.0f}},
+                fungl::Outline{.color = {1, 1, 1, 0.5f}, .thickness = extent * 0.02f},
             };
 
             const fungl::Rectangle base{
                 .position = {x - halfWidth, static_cast<float>(height) * 0.9f},
                 .size = {static_cast<int>(2.0f * halfWidth), height / 20},
                 .color = {1.0f, 0.75f, 0.25f},
+                .outline = {.color = {1, 0.25f, 0}, .thickness = extent * 0.015f},
+                .radius = extent * 0.02f,
             };
 
             window_->draw(test::TriangleWithBase{triangle, base});
+
+            const float left = x * 0.25f;
+            const float radius = extent / 16;
+            window_->draw(fungl::Line{
+                .start = {left - radius, y * 0.5f + radius},
+                .end = {left + radius, y * 0.5f - radius},
+                .thickness = radius * 0.5f,
+                .color = {1, 0.25f, 0.5f},
+            });
+
+            window_->draw(fungl::Circle{
+                .center = {left, y},
+                .radius = radius,
+                .color = {0.25f, 1, 1},
+                .outline = {.color = {0, 0.5f, 1}, .thickness = extent * 0.01f},
+            });
+
+            window_->draw(fungl::Ellipse{
+                .center = {left, y * 1.5f},
+                .radiusX = 2 * radius,
+                .radiusY = radius,
+                .color = {0.75f, 0.5f, 1},
+                .outline = {.color = {1, 0.25f, 0.75f}, .thickness = extent * 0.02f},
+            });
         }
 
         auto SetUp() -> void override
@@ -103,7 +132,7 @@ namespace
 
 GPU_TEST_F(Triangle, PresentsColoredTriangle)
 {
-    // Grow from 3 triangles to 1,026, clear without drawing, then reuse the buffer.
+    // Grow the batch to 1,026 triangles, clear without drawing, then reuse the buffer.
     constexpr std::array scenes{Scene::Gradient, Scene::Grid, Scene::Clear, Scene::Gradient};
     constexpr std::size_t frameCount = 3 * std::size(scenes);
 

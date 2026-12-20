@@ -43,15 +43,31 @@
         if (!sawGrid) return fail('The final grid cell never showed half-alpha blue over red');
         if (!sawClear) return fail('No clear-only frame followed the grid');
 
-        // The smaller batch must leave the old grid cells clear.
-        for (const sample of [[4, 4, ...background], [...lastCell, ...background],
-                              [320, 132, 191, 30, 32], [281, 268, 64, 61, 128],
-                              [359, 268, 64, 121, 64], [260, 374, 255, 191, 64], [380, 366, 255, 191, 64]]) {
+        const samples = [
+            // The smaller batch must leave the old grid cells clear.
+            [4, 4, ...background], [...lastCell, ...background],
+            [320, 132, 191, 30, 32], [281, 268, 64, 61, 128], [359, 268, 64, 121, 64],
+            // Half-alpha white blends once over the background at the inset apex and base.
+            [320, 73, 132, 134, 141], [320, 331, 132, 134, 141], [320, 338, ...background],
+            // The rectangle's six-pixel outline stays inside its original bounds.
+            [320, 362, 255, 64, 0], [320, 377, 255, 64, 0], [320, 382, ...background],
+            [260, 371, 255, 191, 64], [380, 369, 255, 191, 64],
+            // Sample the cutaway, curved border and fill at opposite corners.
+            [163, 360, ...background], [166, 364, 255, 64, 0], [171, 368, 255, 191, 64],
+            [476, 379, ...background], [473, 375, 255, 64, 0], [468, 371, 255, 191, 64],
+            // Check the diagonal stroke off its centerline and beyond its flat end.
+            [81, 102, 255, 64, 128], [87, 107, ...background], [108, 71, ...background],
+            // Sample each fill, its outline and the background beyond it.
+            [92, 211, 64, 255, 255], [80, 223, 0, 128, 255], [80, 227, ...background], [100, 220, ...background],
+            [108, 306, 191, 128, 255], [80, 320, 255, 64, 191], [80, 327, ...background], [122, 321, ...background],
+        ];
+
+        for (const sample of samples) {
             const error = pixelError(...sample);
             if (error) return fail(error);
         }
 
-        vscode.postMessage({ passed: true, log: 'Verified WebGPU batch order, clear, triangle, rectangular base and background' });
+        vscode.postMessage({ passed: true, log: 'Verified WebGPU batch order, clear, line, fills, rounded corners, outlines and translucent triangle join' });
     }
 
     window.Module = {

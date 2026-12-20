@@ -2,7 +2,7 @@ project(fungl)
 
 add_library(${PROJECT_NAME})
 target_sources(${PROJECT_NAME}
-    PRIVATE Window.cpp
+    PRIVATE Outline.cpp Window.cpp
     PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES
         Context.cpp
         GPUDeleter.cpp
@@ -34,14 +34,18 @@ endif()
 
 target_sources(${PROJECT_NAME} PUBLIC
     FILE_SET cxx_modules TYPE CXX_MODULES FILES
+        Circle.ixx
         Color.ixx
         Drawable.ixx
         DrawList.ixx
+        Ellipse.ixx
         Error.ixx
         Events.ixx
         EventWindow.ixx
         Graphics.ixx
+        Line.ixx
         Module.ixx
+        Outline.ixx
         Overloaded.ixx
         Point.ixx
         Rectangle.ixx

@@ -3,6 +3,7 @@
 import std;
 import fungl;
 
+#include "support/ExpectVertex.h"
 #include "support/House.h"
 #include "support/MutableDraw.h"
 #include "support/NonVoidDraw.h"
@@ -16,15 +17,7 @@ namespace
     static_assert(!fungl::Drawable<test::MutableDraw>);
     static_assert(!fungl::Drawable<test::NonVoidDraw>);
 
-    auto expectVertex(const fungl::Vertex& actual, const fungl::Vertex& expected) -> void
-    {
-        EXPECT_FLOAT_EQ(actual.x, expected.x);
-        EXPECT_FLOAT_EQ(actual.y, expected.y);
-        EXPECT_FLOAT_EQ(actual.color.r, expected.color.r);
-        EXPECT_FLOAT_EQ(actual.color.g, expected.color.g);
-        EXPECT_FLOAT_EQ(actual.color.b, expected.color.b);
-        EXPECT_FLOAT_EQ(actual.color.a, expected.color.a);
-    }
+    using test::expectVertex;
 
     class DrawList : public ::testing::Test
     {
