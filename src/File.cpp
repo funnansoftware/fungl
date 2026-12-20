@@ -22,12 +22,12 @@ namespace fungl::detail
         }
         catch (const std::system_error& error)
         {
-            return std::unexpected{Error{code, error.what()}};
+            return std::unexpected{Error{.code = code, .message = error.what()}};
         }
 
         if (std::empty(utf8) || utf8.contains(u8'\0'))
         {
-            return std::unexpected{Error{code, "Invalid file path"}};
+            return std::unexpected{Error{.code = code, .message = "Invalid file path"}};
         }
 
         File file{SDL_IOFromFile(reinterpret_cast<const char*>(utf8.c_str()), mode), SDL_CloseIO};

@@ -38,7 +38,7 @@ namespace fungl
     {
         if (std::empty(data))
         {
-            return std::unexpected{Error{ErrorCode::FontLoadFailed, "Font data is empty"}};
+            return std::unexpected{Error{.code = ErrorCode::FontLoadFailed, .message = "Font data is empty"}};
         }
 
         auto face = std::make_unique<Face>();
@@ -55,10 +55,12 @@ namespace fungl
 
     auto Font::fromStream(std::unique_ptr<Face> face, float size) -> std::expected<Font, Error>
     {
-        // SDL_ttf converts the size to integer units of 1/64 point.
-        if (size <= 0 || !std::isfinite(size) || double{size} * 64 > std::numeric_limits<int>::max())
+        // SDL_ttf stores the point size in fixed-point units.
+        constexpr int unitsPerPoint = 64;
+
+        if (size <= 0 || !std::isfinite(size) || double{size} * unitsPerPoint > std::numeric_limits<int>::max())
         {
-            return std::unexpected{Error{ErrorCode::FontLoadFailed, "Invalid font size"}};
+            return std::unexpected{Error{.code = ErrorCode::FontLoadFailed, .message = "Invalid font size"}};
         }
 
         face->initialized = TTF_Init();
@@ -82,22 +84,22 @@ namespace fungl
     {
         if (!face_)
         {
-            return std::unexpected{Error{ErrorCode::TextRenderingFailed, "Font has been moved from"}};
+            return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Font has been moved from"}};
         }
 
         if (utf8.contains('\0'))
         {
-            return std::unexpected{Error{ErrorCode::TextRenderingFailed, "Text contains an embedded null character"}};
+            return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Text contains an embedded null character"}};
         }
 
         // SDL_ttf recognizes LF and CRLF. Normalize standalone carriage returns.
         std::string text{utf8};
 
-        for (std::size_t i = 0; i < std::size(text); ++i)
+        for (auto current = std::begin(text); current != std::end(text); ++current)
         {
-            if (text[i] == '\r' && (i + 1 == std::size(text) || text[i + 1] != '\n'))
+            if (*current == '\r' && (std::next(current) == std::end(text) || *std::next(current) != '\n'))
             {
-                text[i] = '\n';
+                *current = '\n';
             }
         }
 

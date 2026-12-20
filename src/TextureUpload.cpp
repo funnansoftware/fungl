@@ -44,7 +44,7 @@ namespace fungl::detail
 
         if (size.width <= 0 || size.height <= 0 || size.width > maxDimension || size.height > maxDimension)
         {
-            return std::unexpected{Error{code, std::format("Texture dimensions must be between 1 and {}", maxDimension)}};
+            return std::unexpected{Error{.code = code, .message = std::format("Texture dimensions must be between 1 and {}", maxDimension)}};
         }
 
         constexpr Uint32 bytesPerPixel = sizeof(T);
@@ -58,7 +58,7 @@ namespace fungl::detail
 
         if (pixels.size_bytes() != rowBytes * height)
         {
-            return std::unexpected{Error{code, "Pixel data does not match the texture dimensions and format"}};
+            return std::unexpected{Error{.code = code, .message = "Pixel data does not match the texture dimensions and format"}};
         }
 
         SDL_GPUTextureCreateInfo info{};
@@ -76,7 +76,7 @@ namespace fungl::detail
             return sdlError(code, "SDL_CreateGPUTexture");
         }
 
-        const SDL_GPUTransferBufferCreateInfo transferInfo{SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, pitch * height, 0};
+        const SDL_GPUTransferBufferCreateInfo transferInfo{.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = pitch * height, .props = 0};
         const Transfer transfer{SDL_CreateGPUTransferBuffer(device, &transferInfo), {device}};
 
         if (!transfer)
@@ -86,18 +86,20 @@ namespace fungl::detail
 
         auto* mapped = static_cast<Uint8*>(SDL_MapGPUTransferBuffer(device, transfer.get(), false));
 
-        if (!mapped)
+        if (mapped == nullptr)
         {
             return sdlError(code, "SDL_MapGPUTransferBuffer");
         }
 
         const auto bytes = std::as_bytes(pixels);
+        const std::span buffer{mapped, transferInfo.size};
 
-        for (Uint32 y = 0; y < height; ++y)
+        for (std::size_t y = 0; y < height; ++y)
         {
-            auto* row = mapped + y * pitch;
-            std::memcpy(row, std::data(bytes) + y * rowBytes, rowBytes);
-            std::memset(row + rowBytes, 0, pitch - rowBytes);
+            const auto sourceRow = bytes.subspan(y * rowBytes, rowBytes);
+            const auto row = buffer.subspan(y * pitch, pitch);
+            std::memcpy(std::data(row), std::data(sourceRow), rowBytes);
+            std::ranges::fill(row.subspan(rowBytes), Uint8{});
         }
 
         SDL_UnmapGPUTransferBuffer(device, transfer.get());
@@ -108,8 +110,9 @@ namespace fungl::detail
             return sdlError(code, "SDL_BeginGPUCopyPass");
         }
 
-        const SDL_GPUTextureTransferInfo source{transfer.get(), 0, width, height};
-        const SDL_GPUTextureRegion destination{texture.get(), 0, 0, 0, 0, 0, width, height, 1};
+        const SDL_GPUTextureTransferInfo source{.transfer_buffer = transfer.get(), .offset = 0, .pixels_per_row = width, .rows_per_layer = height};
+        const SDL_GPUTextureRegion destination{
+            .texture = texture.get(), .mip_level = 0, .layer = 0, .x = 0, .y = 0, .z = 0, .w = width, .h = height, .d = 1};
         SDL_UploadToGPUTexture(pass.get(), &source, &destination, false);
         return texture;
     }

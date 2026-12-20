@@ -37,7 +37,7 @@ export namespace fungl
             }
 
             const auto [width, height] = mask_->size;
-            list.drawQuad(DrawList::makeQuad(position, mask_->size, color, {0, 0, width, height}), mask_);
+            list.drawQuad(DrawList::makeQuad(position, mask_->size, color, {.x = 0, .y = 0, .width = width, .height = height}), mask_);
         }
 
     private:
