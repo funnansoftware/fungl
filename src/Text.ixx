@@ -14,8 +14,11 @@ export namespace fungl
     class Text
     {
     public:
+        // Match Sprite's writable drawing properties while keeping the text mask private.
+        // NOLINTNEXTLINE(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
         Point position{};
-        Color color{1.0f, 1.0f, 1.0f};
+        // NOLINTNEXTLINE(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
+        Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
 
         [[nodiscard]] static auto create(const Font& font, std::string_view utf8) -> std::expected<Text, Error>;
 
