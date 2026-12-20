@@ -17,7 +17,7 @@ namespace
     static_assert(!fungl::Drawable<test::MutableDraw>);
     static_assert(!fungl::Drawable<test::NonVoidDraw>);
 
-    using test::expectVertex;
+    using test::ExpectVertex;
 
     class DrawList : public ::testing::Test
     {
@@ -36,9 +36,9 @@ UNIT_TEST_F(DrawList, PreservesVertexOrderAndColors)
     const auto triangles = list_.triangles();
     ASSERT_EQ(std::size(triangles), 1U);
     const auto& [first, second, third] = triangles.front();
-    expectVertex(first, top);
-    expectVertex(second, left);
-    expectVertex(third, right);
+    ExpectVertex(first, top);
+    ExpectVertex(second, left);
+    ExpectVertex(third, right);
 }
 
 UNIT_TEST_F(DrawList, CapturesRectangleGeometryAndFillAtDrawTime)
@@ -58,12 +58,12 @@ UNIT_TEST_F(DrawList, CapturesRectangleGeometryAndFillAtDrawTime)
     ASSERT_EQ(std::size(triangles), 2U);
     const auto& [a, b, c] = triangles.front();
     const auto& [d, e, f] = triangles.back();
-    expectVertex(a, topLeft);
-    expectVertex(b, topRight);
-    expectVertex(c, bottomRight);
-    expectVertex(d, topLeft);
-    expectVertex(e, bottomRight);
-    expectVertex(f, bottomLeft);
+    ExpectVertex(a, topLeft);
+    ExpectVertex(b, topRight);
+    ExpectVertex(c, bottomRight);
+    ExpectVertex(d, topLeft);
+    ExpectVertex(e, bottomRight);
+    ExpectVertex(f, bottomLeft);
 }
 
 UNIT_TEST_F(DrawList, IgnoresRectanglesWithNonPositiveDimensions)
@@ -91,13 +91,13 @@ UNIT_TEST_F(DrawList, RecordsCustomShapesInOrderAndClearsForReuse)
 
     for (const auto& wall : triangles.first<2>())
     {
-        expectVertex(wall.front(), wallCorner);
+        ExpectVertex(wall.front(), wallCorner);
     }
 
     const auto& [a, b, c] = triangles.back();
-    expectVertex(a, {.x = left.x, .y = left.y, .color = roofColor});
-    expectVertex(b, {.x = peak.x, .y = peak.y, .color = roofColor});
-    expectVertex(c, {.x = right.x, .y = right.y, .color = roofColor});
+    ExpectVertex(a, {.x = left.x, .y = left.y, .color = roofColor});
+    ExpectVertex(b, {.x = peak.x, .y = peak.y, .color = roofColor});
+    ExpectVertex(c, {.x = right.x, .y = right.y, .color = roofColor});
 
     list_.clear();
     EXPECT_TRUE(std::empty(list_.triangles()));

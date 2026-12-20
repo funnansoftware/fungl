@@ -26,8 +26,8 @@ UNIT_TEST_F(Ellipse, FillsAClosedCurveWithIndependentRadii)
 
     for (const auto& [center, a, b] : triangles)
     {
-        test::expectVertex(center, {.x = ellipse.center.x, .y = ellipse.center.y});
-        test::expectVertex(a, previous);
+        test::ExpectVertex(center, {.x = ellipse.center.x, .y = ellipse.center.y});
+        test::ExpectVertex(a, previous);
         const float x = (a.x - center.x) / ellipse.radiusX;
         const float y = (a.y - center.y) / ellipse.radiusY;
         EXPECT_NEAR((x * x) + (y * y), 1.0F, 1e-6F);
@@ -96,7 +96,7 @@ UNIT_TEST_F(Ellipse, ThickOutlinesDoNotFoldOverAtTheTips)
 
         for (const auto& vertex : list_.triangles() | std::views::join)
         {
-            test::expectColor(vertex.color, ellipse.outline.color);
+            test::ExpectColor(vertex.color, ellipse.outline.color);
         }
     }
 }

@@ -21,9 +21,9 @@ namespace
 
             if (a.color.a == Border.a)
             {
-                test::expectColor(a.color, Border);
-                test::expectColor(b.color, Border);
-                test::expectColor(c.color, Border);
+                test::ExpectColor(a.color, Border);
+                test::ExpectColor(b.color, Border);
+                test::ExpectColor(c.color, Border);
                 border += area;
             }
             else
@@ -43,7 +43,7 @@ namespace
         const float green = v.x / 6;
         const float blue = v.y / 8;
         const float alpha = 1 - (0.5F * green) - (0.25F * blue);
-        test::expectColor(v.color, {.r = 1 - green - blue, .g = green, .b = blue, .a = alpha});
+        test::ExpectColor(v.color, {.r = 1 - green - blue, .g = green, .b = blue, .a = alpha});
     }
 
     auto ExpectInset(const fungl::Vertex& v, const fungl::Rectangle& rectangle) -> void
@@ -130,8 +130,8 @@ UNIT_TEST(Outline, InvalidThicknessLeavesTheOriginalFillUntouched)
         list.draw(triangle);
         ASSERT_EQ(std::size(list.triangles()), 1U);
         const auto& [a, b, c] = list.triangles().front();
-        test::expectVertex(a, {.x = 0, .y = 0, .color = red});
-        test::expectVertex(b, {.x = right.x, .y = 0, .color = red});
-        test::expectVertex(c, {.x = 0, .y = bottom.y, .color = red});
+        test::ExpectVertex(a, {.x = 0, .y = 0, .color = red});
+        test::ExpectVertex(b, {.x = right.x, .y = 0, .color = red});
+        test::ExpectVertex(c, {.x = 0, .y = bottom.y, .color = red});
     }
 }

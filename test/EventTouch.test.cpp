@@ -19,10 +19,10 @@ namespace
 
 GPU_TEST_F(EventTouch, ScalesUnclampedCoordinatesAndPreservesIndependentFingers)
 {
-    const auto size = window_->size();
+    const auto size = window().size();
     ASSERT_TRUE(size) << size.error().message;
     std::vector<fungl::EventTouch> events;
-    window_->handleEvent(
+    window().handleEvent(
         [&events](const fungl::EventTouch& event)
         {
             if (event.device == Device || event.finger == Finger + 1)
@@ -37,7 +37,7 @@ GPU_TEST_F(EventTouch, ScalesUnclampedCoordinatesAndPreservesIndependentFingers)
     constexpr fungl::Point delta{.x = -0.625F, .y = 0.875F};
     SDL_Event touch{};
     touch.tfinger.type = SDL_EVENT_FINGER_DOWN;
-    touch.tfinger.windowID = windowId_;
+    touch.tfinger.windowID = windowId();
     touch.tfinger.touchID = Device;
     touch.tfinger.fingerID = Finger;
     touch.tfinger.x = press.x;
@@ -63,7 +63,7 @@ GPU_TEST_F(EventTouch, ScalesUnclampedCoordinatesAndPreservesIndependentFingers)
     touch.tfinger.touchID = SDL_MOUSE_TOUCHID;
     touch.tfinger.fingerID = Finger + 1;
     ASSERT_TRUE(SDL_PushEvent(&touch)) << SDL_GetError();
-    const auto result = window_->processEvents();
+    const auto result = window().processEvents();
     ASSERT_TRUE(result) << result.error().message;
 
     using enum fungl::EventTouch::Type;

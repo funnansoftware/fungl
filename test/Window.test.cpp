@@ -21,7 +21,7 @@ namespace
         {
             SDL_Event event{};
             event.window.type = type;
-            event.window.windowID = windowId_;
+            event.window.windowID = windowId();
             event.window.data1 = data1;
             return SDL_PushEvent(&event);
         }
@@ -59,23 +59,23 @@ UNIT_TEST(Window, ReportsVideoInitializationFailureWithoutOpeningAWindow)
 
 GPU_TEST_F(Window, CreatesAnOpenWindowAndClosesIdempotently)
 {
-    ASSERT_TRUE(window_->isOpen());
-    ASSERT_TRUE(window_->display());
-    window_->close();
-    window_->close();
-    EXPECT_FALSE(window_->isOpen());
-    const auto size = window_->size();
+    ASSERT_TRUE(window().isOpen());
+    ASSERT_TRUE(window().display());
+    window().close();
+    window().close();
+    EXPECT_FALSE(window().isOpen());
+    const auto size = window().size();
     ASSERT_TRUE(size);
     EXPECT_EQ(size->width, 0);
     EXPECT_EQ(size->height, 0);
-    EXPECT_TRUE(window_->processEvents());
-    EXPECT_TRUE(window_->display());
+    EXPECT_TRUE(window().processEvents());
+    EXPECT_TRUE(window().display());
 }
 
 GPU_TEST_F(Window, InputOnlyHandlerPreservesDefaultCloseBehavior)
 {
     int presses{};
-    window_->handleEvent(
+    window().handleEvent(
         [&presses](const fungl::EventKeyboard& event)
         {
             if (event.key == fungl::EventKeyboard::Key::Escape)
@@ -83,17 +83,17 @@ GPU_TEST_F(Window, InputOnlyHandlerPreservesDefaultCloseBehavior)
                 ++presses;
             }
         });
-    window_->sendEvent(fungl::EventKeyboard{.type = fungl::EventKeyboard::Type::Pressed, .key = fungl::EventKeyboard::Key::Escape});
-    window_->sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
-    ASSERT_TRUE(window_->processEvents());
+    window().sendEvent(fungl::EventKeyboard{.type = fungl::EventKeyboard::Type::Pressed, .key = fungl::EventKeyboard::Key::Escape});
+    window().sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
+    ASSERT_TRUE(window().processEvents());
     EXPECT_EQ(presses, 1);
-    EXPECT_FALSE(window_->isOpen());
+    EXPECT_FALSE(window().isOpen());
 }
 
 GPU_TEST_F(Window, QuitDoesNotDuplicateACloseQueuedAfterInput)
 {
     int requests{};
-    window_->handleEvent(
+    window().handleEvent(
         [&requests](fungl::EventWindow event)
         {
             if (event.type == fungl::EventWindow::Type::Closed)
@@ -101,14 +101,14 @@ GPU_TEST_F(Window, QuitDoesNotDuplicateACloseQueuedAfterInput)
                 ++requests;
             }
         });
-    window_->sendEvent(fungl::EventMouse{});
-    window_->sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
+    window().sendEvent(fungl::EventMouse{});
+    window().sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
     SDL_Event quit{};
     quit.type = SDL_EVENT_QUIT;
     ASSERT_TRUE(SDL_PushEvent(&quit)) << SDL_GetError();
-    ASSERT_TRUE(window_->processEvents());
+    ASSERT_TRUE(window().processEvents());
     EXPECT_EQ(requests, 1);
-    EXPECT_TRUE(window_->isOpen());
+    EXPECT_TRUE(window().isOpen());
 }
 
 GPU_TEST_F(Window, RoutesInputToTheOwningWindowWhenAnotherPollsFirst)
@@ -118,7 +118,7 @@ GPU_TEST_F(Window, RoutesInputToTheOwningWindowWhenAnotherPollsFirst)
     std::vector<fungl::Event> received;
     int misrouted{};
     constexpr SDL_MouseID device = 0x11223344;
-    window_->handleEvent(
+    window().handleEvent(
         [&received](const fungl::Event& event)
         {
             if (const auto* mouse = std::get_if<fungl::EventMouse>(&event); mouse && mouse->device == device)
@@ -138,14 +138,14 @@ GPU_TEST_F(Window, RoutesInputToTheOwningWindowWhenAnotherPollsFirst)
     constexpr float motionX = 123;
     SDL_Event motion{};
     motion.motion.type = SDL_EVENT_MOUSE_MOTION;
-    motion.motion.windowID = windowId_;
+    motion.motion.windowID = windowId();
     motion.motion.which = device;
     motion.motion.x = motionX;
     ASSERT_TRUE(SDL_PushEvent(&motion)) << SDL_GetError();
     ASSERT_TRUE(second->processEvents());
     EXPECT_EQ(misrouted, 0);
     EXPECT_TRUE(std::empty(received));
-    auto moved = std::move(*window_);
+    auto moved = std::move(window());
     ASSERT_TRUE(moved.processEvents());
     ASSERT_EQ(std::size(received), 1U);
     EXPECT_FLOAT_EQ(std::get<fungl::EventMouse>(received.front()).position.x, motionX);
@@ -156,15 +156,15 @@ GPU_TEST_F(Window, DrawsImmediatelyIntoThePendingFrame)
     std::vector<std::size_t> counts;
     const test::RecordCount record{counts};
     const fungl::Rectangle rectangle{.size = {.width = 20, .height = 10}};
-    window_->draw(rectangle);
-    window_->draw(record);
-    window_->clear();
-    window_->draw(record);
-    window_->draw(rectangle);
-    ASSERT_TRUE(window_->display());
-    window_->draw(record);
-    window_->close();
-    window_->draw(record);
+    window().draw(rectangle);
+    window().draw(record);
+    window().clear();
+    window().draw(record);
+    window().draw(rectangle);
+    ASSERT_TRUE(window().display());
+    window().draw(record);
+    window().close();
+    window().draw(record);
     EXPECT_EQ(counts, (std::vector<std::size_t>{2, 0, 0}));
 }
 
@@ -172,18 +172,18 @@ GPU_TEST_F(Window, RedrawKeepsTheNextBatchPending)
 {
     constexpr fungl::Rectangle background{.size = {.width = 80, .height = 60}};
     constexpr fungl::Triangle pending{fungl::Vertex{.x = 0, .y = 0}, fungl::Vertex{.x = 40, .y = 0}, fungl::Vertex{.x = 0, .y = 40}};
-    window_->draw(background);
-    ASSERT_TRUE(window_->display());
+    window().draw(background);
+    ASSERT_TRUE(window().display());
 
-    window_->clear();
-    window_->draw(pending);
+    window().clear();
+    window().draw(pending);
     ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
-    ASSERT_TRUE(window_->processEvents());
+    ASSERT_TRUE(window().processEvents());
 
     std::vector<std::size_t> counts;
-    window_->draw(test::RecordCount{counts});
+    window().draw(test::RecordCount{counts});
     EXPECT_EQ(counts, (std::vector<std::size_t>{1}));
-    ASSERT_TRUE(window_->display());
+    ASSERT_TRUE(window().display());
 }
 
 GPU_TEST_F(Window, RetainsSpritesForPresentationAndResizeAfterTextureDestruction)
@@ -201,16 +201,16 @@ GPU_TEST_F(Window, RetainsSpritesForPresentationAndResizeAfterTextureDestruction
         constexpr fungl::Size spriteSize{.width = 60, .height = 40};
         constexpr fungl::Point middle{.x = 30, .y = 10};
         constexpr fungl::Point right{.x = 60, .y = 20};
-        window_->draw(fungl::Sprite{.texture = *first, .size = spriteSize});
-        window_->draw(fungl::Sprite{.texture = *second, .position = middle, .size = spriteSize});
-        window_->draw(fungl::Sprite{.texture = *first, .position = right, .size = spriteSize});
+        window().draw(fungl::Sprite{.texture = *first, .size = spriteSize});
+        window().draw(fungl::Sprite{.texture = *second, .position = middle, .size = spriteSize});
+        window().draw(fungl::Sprite{.texture = *first, .position = right, .size = spriteSize});
     }
 
-    ASSERT_TRUE(window_->display());
+    ASSERT_TRUE(window().display());
     ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
-    ASSERT_TRUE(window_->processEvents());
-    window_->clear();
-    ASSERT_TRUE(window_->display());
+    ASSERT_TRUE(window().processEvents());
+    window().clear();
+    ASSERT_TRUE(window().display());
 }
 
 GPU_TEST_F(Window, RetainsTextForPresentationAndResizeAfterLabelDestruction)
@@ -225,30 +225,30 @@ GPU_TEST_F(Window, RetainsTextForPresentationAndResizeAfterLabelDestruction)
         auto caption = fungl::Text::create(*font, "AB");
         ASSERT_TRUE(title) << title.error().message;
         ASSERT_TRUE(caption) << caption.error().message;
-        window_->draw(*title);
+        window().draw(*title);
         caption->position = left;
-        window_->draw(*caption);
+        window().draw(*caption);
         caption->position = right;
         caption->color = {.r = 0, .g = 1, .b = 0};
-        window_->draw(*caption);
+        window().draw(*caption);
     }
 
-    ASSERT_TRUE(window_->display());
+    ASSERT_TRUE(window().display());
     ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
-    ASSERT_TRUE(window_->processEvents());
-    window_->clear();
-    ASSERT_TRUE(window_->display());
+    ASSERT_TRUE(window().processEvents());
+    window().clear();
+    ASSERT_TRUE(window().display());
 }
 
 GPU_TEST_F(Window, MoveConstructionTransfersHandlerAndQueuedEvents)
 {
     int delivered{};
-    window_->handleEvent(countUnknownEvents(delivered));
+    window().handleEvent(countUnknownEvents(delivered));
 
-    window_->sendEvent(fungl::EventWindow{});
-    auto moved = std::move(*window_);
-    EXPECT_FALSE(window_->isOpen());
-    ASSERT_TRUE(window_->processEvents());
+    window().sendEvent(fungl::EventWindow{});
+    auto moved = std::move(window());
+    EXPECT_FALSE(window().isOpen());
+    ASSERT_TRUE(window().processEvents());
     EXPECT_EQ(delivered, 0);
     ASSERT_TRUE(moved.isOpen());
     ASSERT_TRUE(moved.processEvents());
@@ -260,18 +260,18 @@ GPU_TEST_F(Window, MovingDuringDispatchPreservesRemainingEvents)
 {
     std::optional<fungl::Window> moved;
     int delivered{};
-    window_->handleEvent(
+    window().handleEvent(
         [this, &moved, &delivered](fungl::EventWindow event)
         {
             if (event.type == fungl::EventWindow::Type::Unknown && ++delivered == 1)
             {
-                moved.emplace(std::move(*window_));
+                moved.emplace(std::move(window()));
             }
         });
 
-    window_->sendEvent(fungl::EventWindow{});
-    window_->sendEvent(fungl::EventWindow{});
-    ASSERT_TRUE(window_->processEvents());
+    window().sendEvent(fungl::EventWindow{});
+    window().sendEvent(fungl::EventWindow{});
+    ASSERT_TRUE(window().processEvents());
 
     if (!moved)
     {
@@ -288,7 +288,7 @@ GPU_TEST_F(Window, MoveAssignmentReleasesDestinationAndRetainsEventRouting)
     auto destination = fungl::Window::create();
     ASSERT_TRUE(destination) << destination.error().message;
     int redraws{};
-    window_->handleEvent(
+    window().handleEvent(
         [&redraws](fungl::EventWindow event)
         {
             if (event.type == fungl::EventWindow::Type::RedrawRequested)
@@ -297,15 +297,15 @@ GPU_TEST_F(Window, MoveAssignmentReleasesDestinationAndRetainsEventRouting)
             }
         });
 
-    *destination = std::move(*window_);
-    EXPECT_FALSE(window_->isOpen());
-    window_->close();
+    *destination = std::move(window());
+    EXPECT_FALSE(window().isOpen());
+    window().close();
     ASSERT_TRUE(destination->isOpen());
     int count{};
     const WindowList windows{SDL_GetWindows(&count), SDL_free};
     ASSERT_TRUE(windows) << SDL_GetError();
     ASSERT_EQ(count, 1);
-    EXPECT_EQ(SDL_GetWindowID(*windows.get()), windowId_);
+    EXPECT_EQ(SDL_GetWindowID(*windows), windowId());
     ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
     EXPECT_EQ(redraws, 1);
     destination->handleEvent(nullptr);
@@ -317,30 +317,30 @@ GPU_TEST_F(Window, MoveAssignmentReleasesDestinationAndRetainsEventRouting)
 GPU_TEST_F(Window, AcceptsCopyOnlyLvalueHandlers)
 {
     const test::CopyOnlyHandler handler;
-    window_->handleEvent(handler);
-    window_->sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
-    ASSERT_TRUE(window_->processEvents());
-    EXPECT_TRUE(window_->isOpen());
+    window().handleEvent(handler);
+    window().sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_TRUE(window().isOpen());
 }
 
 GPU_TEST_F(Window, NullFunctionPointerRestoresDefaultCloseHandling)
 {
-    window_->handleEvent([](fungl::EventWindow) {});
+    window().handleEvent([](fungl::EventWindow) {});
     void (*const handler)(fungl::EventWindow) = nullptr;
-    window_->handleEvent(handler);
-    window_->sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
-    ASSERT_TRUE(window_->processEvents());
-    EXPECT_FALSE(window_->isOpen());
+    window().handleEvent(handler);
+    window().sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_FALSE(window().isOpen());
 }
 
 GPU_TEST_F(Window, EmptyFallibleHandlerRestoresDefaultCloseHandling)
 {
-    window_->handleEvent([](fungl::EventWindow) {});
+    window().handleEvent([](fungl::EventWindow) {});
     const std::function<std::expected<void, fungl::Error>(fungl::EventWindow)> handler;
-    window_->handleEvent(handler);
-    window_->sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
-    ASSERT_TRUE(window_->processEvents());
-    EXPECT_FALSE(window_->isOpen());
+    window().handleEvent(handler);
+    window().sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_FALSE(window().isOpen());
 }
 
 GPU_TEST_F(Window, ReplacingTheActiveHandlerKeepsItsCapturesAliveUntilReturn)
@@ -348,26 +348,26 @@ GPU_TEST_F(Window, ReplacingTheActiveHandlerKeepsItsCapturesAliveUntilReturn)
     int replacements{};
     auto token = std::make_shared<int>();
     const std::weak_ptr lifetime{token};
-    window_->handleEvent(
+    window().handleEvent(
         [this, &replacements, token = std::move(token)](fungl::EventWindow event)
         {
             if (event.type == fungl::EventWindow::Type::Unknown)
             {
                 const std::weak_ptr active{token};
-                window_->handleEvent(countUnknownEvents(replacements));
+                window().handleEvent(countUnknownEvents(replacements));
                 EXPECT_FALSE(active.expired());
             }
         });
-    window_->sendEvent(fungl::EventWindow{});
-    window_->sendEvent(fungl::EventWindow{});
-    ASSERT_TRUE(window_->processEvents());
+    window().sendEvent(fungl::EventWindow{});
+    window().sendEvent(fungl::EventWindow{});
+    ASSERT_TRUE(window().processEvents());
     EXPECT_TRUE(lifetime.expired());
     EXPECT_EQ(replacements, 1);
 }
 
 GPU_TEST_F(Window, CanRetryAfterDeviceCreationFails)
 {
-    window_->close();
+    window().close();
     ASSERT_FALSE(SDL_WasInit(SDL_INIT_VIDEO));
     ASSERT_TRUE(SDL_SetHintWithPriority(SDL_HINT_GPU_DRIVER, "fungl-invalid-driver", SDL_HINT_OVERRIDE));
     const auto failed = fungl::Window::create();
@@ -377,7 +377,7 @@ GPU_TEST_F(Window, CanRetryAfterDeviceCreationFails)
     EXPECT_EQ(failed.error().code, fungl::ErrorCode::DeviceCreationFailed);
     EXPECT_FALSE(std::empty(failed.error().message));
     EXPECT_FALSE(SDL_WasInit(SDL_INIT_VIDEO));
-    EXPECT_FALSE(window_->isOpen());
+    EXPECT_FALSE(window().isOpen());
     auto retry = fungl::Window::create();
     ASSERT_TRUE(retry) << retry.error().message;
     EXPECT_TRUE(SDL_WasInit(SDL_INIT_VIDEO));
@@ -401,14 +401,14 @@ GPU_TEST_F(Window, RedrawsOnlyTheResizingWindowBeforePolling)
             }
         });
 
-    window_->handleEvent(
+    window().handleEvent(
         [this, &redraws](const fungl::EventWindow& event) -> std::expected<void, fungl::Error>
         {
             if (event.type == fungl::EventWindow::Type::RedrawRequested)
             {
                 ++redraws;
-                window_->clear();
-                return window_->display();
+                window().clear();
+                return window().display();
             }
 
             return {};
@@ -420,13 +420,13 @@ GPU_TEST_F(Window, RedrawsOnlyTheResizingWindowBeforePolling)
     ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
     EXPECT_EQ(redraws, 1);
     EXPECT_EQ(otherRedraws, 0);
-    ASSERT_TRUE(window_->processEvents());
+    ASSERT_TRUE(window().processEvents());
     EXPECT_EQ(redraws, 1);
 }
 
 GPU_TEST_F(Window, ReportsRedrawErrorsOnTheNextPoll)
 {
-    window_->handleEvent(
+    window().handleEvent(
         [](const fungl::EventWindow& event) -> std::expected<void, fungl::Error>
         {
             if (event.type == fungl::EventWindow::Type::RedrawRequested)
@@ -438,21 +438,21 @@ GPU_TEST_F(Window, ReportsRedrawErrorsOnTheNextPoll)
         });
 
     ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
-    const auto result = window_->processEvents();
+    const auto result = window().processEvents();
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().code, fungl::ErrorCode::PresentationFailed);
     EXPECT_EQ(result.error().message, "redraw failed");
-    EXPECT_TRUE(window_->processEvents());
+    EXPECT_TRUE(window().processEvents());
 }
 
 GPU_TEST_F(Window, ReportsRedrawErrorsEvenWhenTheHandlerClosesTheWindow)
 {
-    window_->handleEvent(
+    window().handleEvent(
         [this](const fungl::EventWindow& event) -> std::expected<void, fungl::Error>
         {
             if (event.type == fungl::EventWindow::Type::RedrawRequested)
             {
-                window_->close();
+                window().close();
                 return std::unexpected{fungl::Error{.code = fungl::ErrorCode::PresentationFailed, .message = "closed during redraw"}};
             }
 
@@ -460,16 +460,16 @@ GPU_TEST_F(Window, ReportsRedrawErrorsEvenWhenTheHandlerClosesTheWindow)
         });
 
     ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
-    EXPECT_FALSE(window_->isOpen());
-    const auto result = window_->processEvents();
+    EXPECT_FALSE(window().isOpen());
+    const auto result = window().processEvents();
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().message, "closed during redraw");
-    EXPECT_TRUE(window_->processEvents());
+    EXPECT_TRUE(window().processEvents());
 }
 
 GPU_TEST_F(Window, ContainsExceptionsFromApplicationRedrawHandlers)
 {
-    window_->handleEvent(
+    window().handleEvent(
         [](const fungl::EventWindow& event)
         {
             if (event.type == fungl::EventWindow::Type::RedrawRequested)
@@ -479,16 +479,16 @@ GPU_TEST_F(Window, ContainsExceptionsFromApplicationRedrawHandlers)
         });
 
     ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
-    const auto result = window_->processEvents();
+    const auto result = window().processEvents();
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().code, fungl::ErrorCode::EventHandlerFailed);
     EXPECT_EQ(result.error().message, "application callback failed");
-    EXPECT_TRUE(window_->processEvents());
+    EXPECT_TRUE(window().processEvents());
 }
 
 GPU_TEST_F(Window, ReportsHandlerFailureAndPreservesLaterEvents)
 {
-    window_->handleEvent(
+    window().handleEvent(
         [state = std::make_unique<int>(0)](fungl::EventWindow event) -> std::expected<void, fungl::Error>
         {
             if (event.type == fungl::EventWindow::Type::Unknown)
@@ -499,17 +499,17 @@ GPU_TEST_F(Window, ReportsHandlerFailureAndPreservesLaterEvents)
             return {};
         });
 
-    window_->sendEvent(fungl::EventWindow{});
-    window_->sendEvent(fungl::EventWindow{});
+    window().sendEvent(fungl::EventWindow{});
+    window().sendEvent(fungl::EventWindow{});
 
     for (const auto* message : {"1", "2"})
     {
-        const auto result = window_->processEvents();
+        const auto result = window().processEvents();
         ASSERT_FALSE(result);
         EXPECT_EQ(result.error().message, message);
     }
 
-    EXPECT_TRUE(window_->processEvents());
+    EXPECT_TRUE(window().processEvents());
 }
 
 GPU_TEST_F(Window, RoutesCloseToItsOwnerAndKeepsTheOtherWindowDrawable)
@@ -517,23 +517,23 @@ GPU_TEST_F(Window, RoutesCloseToItsOwnerAndKeepsTheOtherWindowDrawable)
     int closeRequests{};
     auto second = fungl::Window::create();
     ASSERT_TRUE(second) << second.error().message;
-    window_->handleEvent(
+    window().handleEvent(
         [this, &closeRequests](const fungl::EventWindow& event)
         {
             if (event.type == fungl::EventWindow::Type::Closed)
             {
                 ++closeRequests;
-                window_->close();
+                window().close();
             }
         });
 
     ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_CLOSE_REQUESTED)) << SDL_GetError();
     ASSERT_TRUE(second->processEvents());
-    EXPECT_TRUE(window_->isOpen());
+    EXPECT_TRUE(window().isOpen());
     ASSERT_TRUE(second->isOpen());
     EXPECT_EQ(closeRequests, 0);
-    ASSERT_TRUE(window_->processEvents());
-    EXPECT_FALSE(window_->isOpen());
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_FALSE(window().isOpen());
     EXPECT_EQ(closeRequests, 1);
 
     second->clear();

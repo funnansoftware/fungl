@@ -30,12 +30,12 @@ UNIT_TEST_F(Line, CentersThicknessOnADiagonalWithFlatEnds)
     ASSERT_EQ(std::size(triangles), 2U);
     const auto& [a, b, c] = triangles.front();
     const auto& [d, e, f] = triangles.back();
-    test::expectVertex(a, startLeft);
-    test::expectVertex(b, endLeft);
-    test::expectVertex(c, endRight);
-    test::expectVertex(d, startLeft);
-    test::expectVertex(e, endRight);
-    test::expectVertex(f, startRight);
+    test::ExpectVertex(a, startLeft);
+    test::ExpectVertex(b, endLeft);
+    test::ExpectVertex(c, endRight);
+    test::ExpectVertex(d, startLeft);
+    test::ExpectVertex(e, endRight);
+    test::ExpectVertex(f, startRight);
 }
 
 UNIT_TEST_F(Line, DefaultsToOneUnitAndOpaqueWhite)
@@ -46,8 +46,8 @@ UNIT_TEST_F(Line, DefaultsToOneUnitAndOpaqueWhite)
     ASSERT_EQ(std::size(triangles), 2U);
     constexpr fungl::Vertex start{.x = 2.5F, .y = 2};
     constexpr fungl::Vertex end{.x = 3.5F, .y = -1};
-    test::expectVertex(triangles.front().front(), start);
-    test::expectVertex(triangles.front().back(), end);
+    test::ExpectVertex(triangles.front().front(), start);
+    test::ExpectVertex(triangles.front().back(), end);
 }
 
 UNIT_TEST_F(Line, IgnoresDegenerateAndNonFiniteGeometry)

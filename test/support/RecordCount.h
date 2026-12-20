@@ -8,11 +8,11 @@ namespace test
 {
     struct RecordCount
     {
-        std::vector<std::size_t>& counts;
+        std::reference_wrapper<std::vector<std::size_t>> counts;
 
         auto draw(fungl::DrawList& list) const -> void
         {
-            counts.push_back(std::size(list.triangles()));
+            counts.get().push_back(std::size(list.triangles()));
         }
     };
 }

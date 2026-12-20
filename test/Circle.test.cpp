@@ -24,11 +24,11 @@ UNIT_TEST_F(Circle, FillsTheRequestedRadiusWithTheGivenColor)
 
     for (const auto& [center, a, b] : list_.triangles())
     {
-        test::expectVertex(center, {.x = circle.center.x, .y = circle.center.y, .color = circle.color});
+        test::ExpectVertex(center, {.x = circle.center.x, .y = circle.center.y, .color = circle.color});
         EXPECT_FLOAT_EQ(std::hypot(a.x - center.x, a.y - center.y), circle.radius);
         EXPECT_FLOAT_EQ(std::hypot(b.x - center.x, b.y - center.y), circle.radius);
-        test::expectColor(a.color, circle.color);
-        test::expectColor(b.color, circle.color);
+        test::ExpectColor(a.color, circle.color);
+        test::ExpectColor(b.color, circle.color);
     }
 }
 
@@ -73,7 +73,7 @@ UNIT_TEST_F(Circle, KeepsTheOutlineInsideTheRadius)
 
         if (v.color.a == outline.color.a)
         {
-            test::expectColor(v.color, outline.color);
+            test::ExpectColor(v.color, outline.color);
             closest = std::min(closest, distance);
             farthest = std::max(farthest, distance);
         }

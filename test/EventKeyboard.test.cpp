@@ -23,7 +23,7 @@ namespace
         {
             SDL_Event event{};
             event.key.type = SDL_EVENT_KEY_DOWN;
-            event.key.windowID = windowId_;
+            event.key.windowID = windowId();
             event.key.which = Keyboard;
             event.key.scancode = scancode;
             event.key.down = true;
@@ -33,7 +33,7 @@ namespace
         auto SetUp() -> void override
         {
             ASSERT_NO_FATAL_FAILURE(test::InputWindow::SetUp());
-            window_->handleEvent(
+            window().handleEvent(
                 [this](const fungl::EventKeyboard& event)
                 {
                     if (event.device == Keyboard)
@@ -66,7 +66,7 @@ GPU_TEST_F(EventKeyboard, PreservesPhysicalKeysRepeatAndModifierSnapshots)
     event.key.mod = SDL_KMOD_NONE;
     ASSERT_TRUE(SDL_PushEvent(&event)) << SDL_GetError();
 
-    const auto result = window_->processEvents();
+    const auto result = window().processEvents();
     ASSERT_TRUE(result) << result.error().message;
     ASSERT_EQ(std::size(events()), 3U);
 
@@ -116,7 +116,7 @@ GPU_TEST_F(EventKeyboard, DistinguishesNavigationFunctionAndKeypadKeys)
         ASSERT_TRUE(SDL_PushEvent(&event)) << SDL_GetError();
     }
 
-    const auto result = window_->processEvents();
+    const auto result = window().processEvents();
     ASSERT_TRUE(result) << result.error().message;
     ASSERT_EQ(std::size(events()), std::size(keys));
 

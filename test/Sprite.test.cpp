@@ -44,10 +44,10 @@ GPU_TEST(Sprite, CapturesNativeSizeCropAndTintInDrawOrder)
     constexpr fungl::Vertex nativeCorner{.x = 7, .y = 3};
     constexpr fungl::Vertex cropCorner{.x = 1.5F, .y = 6, .color = tint};
     constexpr fungl::Vertex scaledCorner{.x = 10.5F, .y = 10, .color = tint};
-    test::expectVertex(native.back(), nativeCorner);
-    test::expectVertex(cropped.front(), {.x = offset.x, .y = offset.y, .color = tint});
-    test::expectVertex(cropped.back(), cropCorner);
-    test::expectVertex(scaled.back(), scaledCorner);
+    test::ExpectVertex(native.back(), nativeCorner);
+    test::ExpectVertex(cropped.front(), {.x = offset.x, .y = offset.y, .color = tint});
+    test::ExpectVertex(cropped.back(), cropCorner);
+    test::ExpectVertex(scaled.back(), scaledCorner);
     EXPECT_FLOAT_EQ(scaled.front().texCoord.x, 4);
     EXPECT_FLOAT_EQ(scaled.front().texCoord.y, 1);
     EXPECT_FLOAT_EQ(scaled.back().texCoord.x, 7);
@@ -84,7 +84,7 @@ GPU_TEST(Sprite, RotatesAboutTheDestinationOriginAndFlipsOnlyTheSource)
     ASSERT_EQ(std::size(triangles), 6U);
     const auto& unrotated = triangles.front().front();
     constexpr fungl::Vertex initialCorner{.x = 37, .y = 48};
-    test::expectVertex(unrotated, initialCorner);
+    test::ExpectVertex(unrotated, initialCorner);
     EXPECT_FLOAT_EQ(unrotated.texCoord.x, 1);
     EXPECT_FLOAT_EQ(unrotated.texCoord.y, 3);
 
@@ -94,10 +94,10 @@ GPU_TEST(Sprite, RotatesAboutTheDestinationOriginAndFlipsOnlyTheSource)
     constexpr fungl::Vertex bottomRight{.x = 42, .y = 59};
     constexpr fungl::Vertex bottomLeft{.x = 34, .y = 59};
     constexpr fungl::Vertex topLeft{.x = 34, .y = 47};
-    test::expectVertex(a, topRight);
-    test::expectVertex(b, bottomRight);
-    test::expectVertex(c, bottomLeft);
-    test::expectVertex(clockwise.back().back(), topLeft);
+    test::ExpectVertex(a, topRight);
+    test::ExpectVertex(b, bottomRight);
+    test::ExpectVertex(c, bottomLeft);
+    test::ExpectVertex(clockwise.back().back(), topLeft);
     EXPECT_FLOAT_EQ(a.texCoord.x, 5);
     EXPECT_FLOAT_EQ(a.texCoord.y, 3);
     EXPECT_FLOAT_EQ(c.texCoord.x, 1);
@@ -106,8 +106,8 @@ GPU_TEST(Sprite, RotatesAboutTheDestinationOriginAndFlipsOnlyTheSource)
     const auto& counterclockwise = triangles.last<2>().front();
     constexpr fungl::Vertex lowerCorner{.x = 38, .y = 53};
     constexpr fungl::Vertex upperCorner{.x = 46, .y = 41};
-    test::expectVertex(counterclockwise.front(), lowerCorner);
-    test::expectVertex(counterclockwise.back(), upperCorner);
+    test::ExpectVertex(counterclockwise.front(), lowerCorner);
+    test::ExpectVertex(counterclockwise.back(), upperCorner);
 }
 
 GPU_TEST(Sprite, IgnoresInvalidBoundsAndMovedFromTextures)

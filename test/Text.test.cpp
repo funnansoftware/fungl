@@ -133,12 +133,12 @@ UNIT_TEST_F(Text, CapturesPositionAndColorInDrawOrderAfterFontDestruction)
     const auto& firstLabel = triangles.front();
     const auto& separator = triangles.subspan<2>().front();
     const auto& secondLabel = triangles.last<2>().front();
-    test::expectVertex(firstLabel.front(), {.x = firstPosition.x, .y = firstPosition.y, .color = tint});
-    test::expectVertex(
+    test::ExpectVertex(firstLabel.front(), {.x = firstPosition.x, .y = firstPosition.y, .color = tint});
+    test::ExpectVertex(
         firstLabel.back(),
         {.x = firstPosition.x + static_cast<float>(size.width), .y = firstPosition.y + static_cast<float>(size.height), .color = tint});
-    test::expectVertex(separator.front(), {.x = 0, .y = 0, .color = {.r = 1, .g = 0, .b = 0}});
-    test::expectVertex(secondLabel.front(), {.x = secondPosition.x, .y = secondPosition.y, .color = {.r = 0, .g = 0, .b = 1}});
+    test::ExpectVertex(separator.front(), {.x = 0, .y = 0, .color = {.r = 1, .g = 0, .b = 0}});
+    test::ExpectVertex(secondLabel.front(), {.x = secondPosition.x, .y = secondPosition.y, .color = {.r = 0, .g = 0, .b = 1}});
     list.clear();
     EXPECT_TRUE(std::empty(list.triangles()));
 }
