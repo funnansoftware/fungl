@@ -15,7 +15,7 @@ namespace fungl::detail
     public:
         [[nodiscard]] static auto create() -> std::expected<Video, Error>
         {
-            if (!SDL_InitSubSystem(subsystems))
+            if (!SDL_InitSubSystem(Subsystems))
             {
                 return sdlError(ErrorCode::InitializationFailed, "SDL_InitSubSystem");
             }
@@ -27,7 +27,7 @@ namespace fungl::detail
         {
             if (initialized_)
             {
-                SDL_QuitSubSystem(subsystems);
+                SDL_QuitSubSystem(Subsystems);
             }
         }
 
@@ -41,7 +41,7 @@ namespace fungl::detail
         auto operator=(Video&&) -> Video& = delete;
 
     private:
-        static constexpr auto subsystems = SDL_INIT_VIDEO | SDL_INIT_GAMEPAD;
+        static constexpr auto Subsystems = SDL_INIT_VIDEO | SDL_INIT_GAMEPAD;
 
         Video() = default;
 

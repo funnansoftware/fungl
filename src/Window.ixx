@@ -45,7 +45,8 @@ export namespace fungl
             {
                 if (!f)
                 {
-                    return handleEvent(nullptr);
+                    handleEvent(nullptr);
+                    return;
                 }
             }
 

@@ -21,13 +21,15 @@ namespace fungl
 
         detail::Video video;
         Device device;
-        std::unordered_map<SDL_WindowID, Surface*> windows{};
-        std::unordered_map<SDL_JoystickID, Gamepad> gamepads{};
+        std::unordered_map<SDL_WindowID, Surface*> windows;
+        std::unordered_map<SDL_JoystickID, Gamepad> gamepads;
         SDL_WindowID focused{};
         bool scanGamepads{};
 
         [[nodiscard]] auto pollEvents() -> std::expected<void, Error>;
+        [[nodiscard]] auto connectExistingGamepads() -> std::expected<void, Error>;
         [[nodiscard]] auto routeGamepad(EventGamepad event) -> std::expected<void, Error>;
+        auto requestQuit() -> void;
         [[nodiscard]] auto findWindow(SDL_WindowID id) const -> Surface*;
 
         // All windows on the main thread share one device and SDL event queue.
@@ -48,7 +50,7 @@ namespace fungl
                 return std::unexpected{std::move(video.error())};
             }
 
-            Device device{SDL_CreateGPUDevice(detail::shaderFormats, false, nullptr), SDL_DestroyGPUDevice};
+            Device device{SDL_CreateGPUDevice(detail::ShaderFormats, false, nullptr), SDL_DestroyGPUDevice};
 
             if (!device)
             {
