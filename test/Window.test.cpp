@@ -6,6 +6,7 @@ import std;
 import fungl;
 
 #include "TestFont.h"
+#include "support/CopyOnlyHandler.h"
 #include "support/InputWindow.h"
 #include "support/RecordCount.h"
 
@@ -311,6 +312,15 @@ GPU_TEST_F(Window, MoveAssignmentReleasesDestinationAndRetainsEventRouting)
     ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_CLOSE_REQUESTED)) << SDL_GetError();
     ASSERT_TRUE(destination->processEvents());
     EXPECT_FALSE(destination->isOpen());
+}
+
+GPU_TEST_F(Window, AcceptsCopyOnlyLvalueHandlers)
+{
+    const test::CopyOnlyHandler handler;
+    window_->handleEvent(handler);
+    window_->sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Closed});
+    ASSERT_TRUE(window_->processEvents());
+    EXPECT_TRUE(window_->isOpen());
 }
 
 GPU_TEST_F(Window, NullFunctionPointerRestoresDefaultCloseHandling)

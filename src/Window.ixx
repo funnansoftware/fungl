@@ -62,7 +62,18 @@ export namespace fungl
             else
 #endif
             {
-                setEventHandler(std::bind_front(detail::InvokeHandler<Handler>, std::forward<F>(f)));
+                // An lvalue handler may be copyable even when it explicitly deletes its move constructor.
+                struct Adapter
+                {
+                    Handler handler;
+
+                    [[nodiscard]] auto operator()(const Event& event) -> std::expected<bool, Error>
+                    {
+                        return detail::InvokeHandler(handler, event);
+                    }
+                };
+
+                setEventHandler(Adapter{.handler = std::forward<F>(f)});
             }
         }
 
