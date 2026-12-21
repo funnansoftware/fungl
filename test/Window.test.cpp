@@ -14,6 +14,35 @@ namespace
 {
     constexpr int SynchronousRedraw = 1;
 
+    struct ListSource
+    {
+        fungl::RenderList items;
+        mutable int reads{};
+
+        [[nodiscard]] auto renderList() const noexcept -> const fungl::RenderList&
+        {
+            ++reads;
+            return items;
+        }
+    };
+
+    struct ImmediateClear : ListSource
+    {
+        auto draw(fungl::DrawList& list) const -> void
+        {
+            list.clear();
+        }
+    };
+
+    struct TemporarySource
+    {
+        [[nodiscard]] auto renderList() const -> fungl::RenderList;
+    };
+
+    static_assert(fungl::RenderListSource<ListSource>);
+    static_assert(!fungl::RenderListSource<TemporarySource>);
+    static_assert(fungl::Drawable<ImmediateClear> && !fungl::RenderListSource<ImmediateClear>);
+
     class Window : public test::InputWindow
     {
     protected:
@@ -166,6 +195,138 @@ GPU_TEST_F(Window, DrawsImmediatelyIntoThePendingFrame)
     window().close();
     window().draw(record);
     EXPECT_EQ(counts, (std::vector<std::size_t>{2, 0, 0}));
+}
+
+GPU_TEST_F(Window, RetainedDrawsStartFreshImmediateSegmentsEvenWhenEmptyOrHidden)
+{
+    constexpr fungl::Rectangle box{.size = {.width = 20, .height = 10}};
+    std::vector<std::size_t> counts;
+    const test::RecordCount record{counts};
+    fungl::RenderList items;
+    window().draw(box);
+    window().draw(record);
+    window().draw(items);
+    window().draw(record);
+
+    const auto id = items.add(box);
+    ASSERT_TRUE(items.setVisible(id, false));
+    window().draw(box);
+    window().draw(items);
+    window().draw(record);
+    ASSERT_TRUE(items.setVisible(id, true));
+    window().draw(box);
+    window().draw(items);
+    window().draw(record);
+
+    window().draw(box);
+    window().draw(box);
+    window().draw(record);
+    const ImmediateClear reset;
+    window().draw(reset);
+    window().draw(record);
+    EXPECT_EQ(reset.reads, 0);
+    EXPECT_EQ(counts, (std::vector<std::size_t>{2, 0, 0, 0, 4, 0}));
+    ASSERT_TRUE(window().display());
+}
+
+GPU_TEST_F(Window, ReadsListSourcesOnlyAtSubmissionAndNeverAfterClose)
+{
+    ListSource source;
+    std::vector<std::size_t> captures;
+    const auto id = source.items.add(fungl::Rectangle{.size = {.width = 20, .height = 10}});
+    const auto observer = source.items.add(test::RecordCount{captures});
+    window().draw(source);
+    EXPECT_EQ(source.reads, 1);
+    window().clear();
+    EXPECT_TRUE(source.items.contains(observer));
+    ASSERT_TRUE(source.items.update(id, fungl::Circle{.radius = 12}));
+    window().draw(source);
+    EXPECT_EQ(source.reads, 2);
+    ASSERT_TRUE(window().display());
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
+    window().close();
+    window().draw(source);
+    EXPECT_EQ(source.reads, 2);
+    EXPECT_EQ(captures, (std::vector<std::size_t>{0}));
+}
+
+GPU_TEST_F(Window, PresentsSparseEditsAndReusesTheResultAcrossFrames)
+{
+    fungl::RenderList items;
+    std::array<fungl::RenderId, 465> boxes{};
+    constexpr std::size_t columns = 32;
+
+    for (std::size_t i = 0; i < std::size(boxes); ++i)
+    {
+        const fungl::Point position{.x = static_cast<float>(i % columns) * 10, .y = static_cast<float>(i / columns) * 10};
+        boxes.at(i) = items.add(fungl::Rectangle{.position = position, .size = {8, 8}});
+    }
+
+    window().draw(items);
+    ASSERT_TRUE(window().display());
+
+    // Exercise disjoint ranges, repeated edits to one page and the short final page.
+    ASSERT_TRUE(items.setTransform(boxes.front(), {.tx = 1}));
+    ASSERT_TRUE(items.setTransform(boxes.front(), {.tx = 2}));
+    ASSERT_TRUE(items.update(boxes.at(193), fungl::Rectangle{.position = {10, 60}, .size = {9, 9}}));
+    ASSERT_TRUE(items.setTransform(boxes.back(), {.ty = 1}));
+    window().draw(items);
+    ASSERT_TRUE(window().display());
+    window().draw(items);
+    ASSERT_TRUE(window().display());
+
+    // The layout changes before a pending edit has been submitted.
+    ASSERT_TRUE(items.setTransform(boxes.front(), {}));
+    ASSERT_TRUE(items.remove(boxes.front()));
+    ASSERT_TRUE(items.moveBefore(boxes.back(), boxes.at(1)));
+    window().draw(items);
+    items.clear();
+    ASSERT_TRUE(window().display());
+}
+
+GPU_TEST_F(Window, PresentsRetainedRevisionsAcrossWindowsAfterTheirResourcesLeaveScope)
+{
+    auto second = fungl::Window::create();
+    ASSERT_TRUE(second) << second.error().message;
+
+    {
+        const auto image = fungl::Image::create({.width = 2, .height = 2}, fungl::Pixel{.r = 255});
+        ASSERT_TRUE(image) << image.error().message;
+        const auto texture = fungl::Texture::create(*image);
+        ASSERT_TRUE(texture) << texture.error().message;
+        const auto font = fungl::Font::create(test::FontData(), 32);
+        ASSERT_TRUE(font) << font.error().message;
+        const auto label = fungl::Text::create(*font, "AB");
+        ASSERT_TRUE(label) << label.error().message;
+
+        ListSource source;
+        const auto id = source.items.add(fungl::Sprite{.texture = *texture, .size = {.width = 20, .height = 20}});
+        window().draw(source);
+        window().draw(fungl::Circle{.radius = 15});
+        ASSERT_TRUE(source.items.update(id, *label));
+        second->draw(source);
+        ASSERT_TRUE(source.items.setTransform(id, {.tx = 40, .ty = 50}));
+        window().draw(source);
+        source.items.clear();
+    }
+
+    ASSERT_TRUE(second->display());
+    ASSERT_TRUE(window().display());
+    second->close();
+
+    // A synchronous replay must leave both parts of the next frame pending.
+    fungl::RenderList next;
+    const auto nextId = next.add(fungl::Circle{.radius = 5});
+    window().draw(next);
+    ASSERT_TRUE(next.remove(nextId));
+    window().draw(fungl::Rectangle{.size = {.width = 10, .height = 10}});
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
+    std::vector<std::size_t> counts;
+    window().draw(test::RecordCount{counts});
+    EXPECT_EQ(counts, (std::vector<std::size_t>{2}));
+    ASSERT_TRUE(window().display());
 }
 
 GPU_TEST_F(Window, RedrawKeepsTheNextBatchPending)

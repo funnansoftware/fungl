@@ -6,7 +6,7 @@ module fungl:surface;
 
 import std;
 import :context;
-import :draw_list;
+import :frame;
 import :error;
 import :events;
 import :graphics;
@@ -26,7 +26,7 @@ namespace fungl
         std::shared_ptr<EventHandler> handler;
         std::vector<Event> events;
         Color clearColor{};
-        DrawList pending;
+        detail::Frame pending;
         std::expected<void, Error> redrawResult;
         bool watching{};
         bool redrawing{};

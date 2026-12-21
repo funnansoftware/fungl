@@ -362,13 +362,49 @@ returns a read-only view of the recorded vertex arrays. Each visible label
 or sprite contributes two triangles with texture coordinates in pixels. The view is valid
 until the list changes or is destroyed.
 
+## Retained rendering
+
+Keep a `fungl::RenderList` across frames to reuse geometry. Add any
+[`Drawable`](src/Drawable.ixx) once and keep its `RenderId` to edit it later.
+Move, hide or reorder entries without calling the original drawable again.
+
+```cpp
+fungl::RenderList world;
+const auto player = world.add(fungl::Circle{.radius = 12, .color = {1, 1, 0}});
+```
+
+In the frame loop, submit the list between ordinary draws. This example
+assumes `window` was created successfully and `x` and `y` are floats.
+
+```cpp
+if (auto moved = world.setTransform(player, {.tx = x, .ty = y}); !moved)
+{
+    return moved;
+}
+
+window->clear();
+window->draw(background);
+window->draw(world);
+window->draw(score);
+
+if (auto presented = window->display(); !presented)
+{
+    return presented;
+}
+```
+
+Each draw captures the current list revision. Later edits only affect subsequent
+draws. See the [retained rendering guide](docs/retained-rendering.md) for entry
+lifetime, updates, transforms and integration with other libraries.
+
 ## Rendering
 
 Each window batches its triangles in draw order, preserving alpha blending.
-`display()` uploads geometry to a reusable vertex buffer. A shapes-only
-frame uses one draw. Consecutive sprites sharing a texture use one draw,
+`display()` uploads immediate geometry to a reusable vertex buffer. A shapes-only
+immediate frame uses one draw. Consecutive sprites sharing a texture use one draw,
 even when their source rectangles or tints differ. Text uses cached masks.
-A change of texture or a shape between sprites starts a new batch.
+A change of texture, a shape between sprites or a retained submission starts
+a new batch. Each window can reuse unchanged retained geometry on the GPU.
 The vertex and upload buffers grow together when the batch exceeds capacity.
 A clear-only frame skips the upload and draw.
 
@@ -403,6 +439,15 @@ Slang compiler (`shader-slang`) for the build host.
 The default build includes all four [examples](example/README.md). To skip
 them, add `-DBUILD_ENABLE_EXAMPLES=OFF` when configuring a preset. You can
 build the examples with or without tests.
+
+The `fungl` target builds a static library by default. Set `BUILD_SHARED_LIBS`
+when configuring a native build to select a shared library. For example, use
+`cmake --preset windows-release -DBUILD_SHARED_LIBS=ON` for a Windows DLL
+or `-DBUILD_SHARED_LIBS=OFF` to switch back to static linking. Both variants
+use `target_link_libraries(myapp PRIVATE fungl)` and `import fungl;`.
+Windows builds copy `fungl.dll` beside the examples and tests. Deploy it
+beside your own executable or make it available on the DLL search path.
+The vcpkg triplet controls linkage of third-party dependencies separately.
 
 Edit [Triangle.slang](src/Triangle.slang) for all backends. CMake runs
 `slangc` at build time and embeds the results in fungl. Windows and Linux

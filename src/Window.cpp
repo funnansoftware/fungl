@@ -8,6 +8,7 @@ module;
 module fungl;
 import std;
 import :context;
+import :frame;
 import :release_window;
 import :renderer;
 import :sdl_error;
@@ -224,7 +225,15 @@ namespace fungl
         }
 
         // Keep the list alive even if a custom drawable closes the window.
-        return {surface_, &surface_->pending};
+        return {surface_, &surface_->pending.immediate};
+    }
+
+    auto Window::draw(const RenderList& list) -> void
+    {
+        if (isOpen())
+        {
+            surface_->pending.append(list.snapshot());
+        }
     }
 
     auto Window::display() -> std::expected<void, Error>

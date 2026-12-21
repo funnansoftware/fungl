@@ -1,0 +1,39 @@
+module fungl:frame;
+
+import std;
+import :draw_list;
+import :render_snapshot;
+
+namespace fungl::detail
+{
+    // The last immediate segment stays at a stable address while custom drawables record into it.
+    struct Frame
+    {
+        struct Layer
+        {
+            DrawList before;
+            std::shared_ptr<const RenderSnapshot> retained;
+        };
+
+        std::vector<Layer> layers;
+        DrawList immediate;
+
+        auto append(std::shared_ptr<const RenderSnapshot> snapshot) -> void
+        {
+            auto& layer = layers.emplace_back();
+            std::swap(immediate, layer.before);
+            layer.retained = std::move(snapshot);
+        }
+
+        auto clear() noexcept -> void
+        {
+            layers.clear();
+            immediate.clear();
+        }
+
+        [[nodiscard]] auto empty() const noexcept -> bool
+        {
+            return std::empty(layers) && std::empty(immediate.triangles());
+        }
+    };
+}

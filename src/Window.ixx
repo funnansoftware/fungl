@@ -11,6 +11,8 @@ import :error;
 export import :event_handler;
 import :events;
 import :graphics;
+import :render_list;
+import :render_list_source;
 
 export namespace fungl
 {
@@ -84,6 +86,16 @@ export namespace fungl
             if (auto list = pendingDrawList())
             {
                 list->draw(object);
+            }
+        }
+
+        auto draw(const RenderList& list) -> void;
+
+        auto draw(const RenderListSource auto& source) -> void
+        {
+            if (isOpen())
+            {
+                draw(source.renderList());
             }
         }
 

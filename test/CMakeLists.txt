@@ -17,6 +17,7 @@ add_executable(fungl-tests
 )
 target_link_libraries(fungl-tests PRIVATE fungl GTest::gtest_main)
 target_include_directories(fungl-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+fungl_stage_runtime(fungl-tests)
 
 if(EMSCRIPTEN)
     # The WebGPU test runs in a webview. Discover the unit tests separately in Node.js.
@@ -56,6 +57,7 @@ target_sources(${discovery_target} PRIVATE
     Outline.test.cpp
     Overloaded.test.cpp
     Rectangle.test.cpp
+    RenderList.test.cpp
     Text.test.cpp
     Texture.test.cpp
     support/ExpectVertex.cpp

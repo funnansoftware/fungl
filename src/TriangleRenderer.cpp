@@ -23,6 +23,8 @@ module fungl:renderer;
 import std;
 import :draw_list;
 import :error;
+import :frame;
+import :render_snapshot;
 import :gpu_deleter;
 import :graphics;
 import :sdl_error;
@@ -183,13 +185,31 @@ namespace fungl::detail
         {
         }
 
-        auto setFrame(Color clearColor, DrawList& pending) noexcept -> void
+        auto setFrame(Color clearColor, Frame& pending) noexcept -> void
         {
             clearColor_ = clearColor;
             std::swap(frame_, pending);
             pending.clear();
+
+            while (std::size(layers_) > std::size(frame_.layers))
+            {
+                layers_.pop_back();
+            }
+
+            // A new layout replaces all pages. Release old masks before pruning bindings.
+            for (std::size_t i = 0; i < std::size(layers_); ++i)
+            {
+                const auto& next = frame_.layers[i].retained;
+                auto& resident = layers_[i].resident;
+
+                if (resident && (!next || resident->textures != next->textures))
+                {
+                    resident.reset();
+                }
+            }
+
             textures_.discardUnused();
-            needsUpload_ = !std::empty(frame_.triangles());
+            needsUpload_ = !frame_.empty();
         }
 
         [[nodiscard]] auto present(SDL_GPUDevice* device, SDL_Window* window, Size size) -> std::expected<void, Error>
@@ -218,14 +238,27 @@ namespace fungl::detail
                 auto error = SDLError(ErrorCode::PresentationFailed, "SDL_SubmitGPUCommandBuffer");
                 // The uploads were recorded but may never have reached the GPU.
                 textures_ = {};
-                needsUpload_ = !std::empty(frame_.triangles());
+                layers_.clear();
+                needsUpload_ = !frame_.empty();
                 return error;
             }
 
             // Resize redraws reuse the uploaded geometry. A minimized window may have skipped the upload.
             if (drawable && recorded)
             {
+                for (std::size_t i = 0; i < std::size(layers_); ++i)
+                {
+                    layers_[i].resident = frame_.layers[i].retained;
+                }
+
                 needsUpload_ = false;
+            }
+
+            if (!recorded)
+            {
+                // Commands submitted after a recording failure can include some of the patches.
+                layers_.clear();
+                needsUpload_ = !frame_.empty();
             }
 
             return recorded;
@@ -253,22 +286,84 @@ namespace fungl::detail
                 return SDLError(ErrorCode::PresentationFailed, "SDL_BeginGPURenderPass");
             }
 
-            if (!std::empty(frame_.triangles()))
+            for (std::size_t i = 0; i < std::size(frame_.layers); ++i)
             {
-                drawBatch(commands, pass.get(), size);
+                const auto& layer = frame_.layers[i];
+                const auto& buffers = layers_[i];
+                drawBatch(commands, pass.get(), size, buffers.before, std::size(layer.before.triangles()), TextureRuns(layer.before));
+
+                if (layer.retained)
+                {
+                    drawBatch(commands, pass.get(), size, buffers.retained, layer.retained->count, *layer.retained->textures);
+                }
             }
 
+            drawBatch(commands, pass.get(), size, vertices_, std::size(frame_.immediate.triangles()), TextureRuns(frame_.immediate));
             return {};
         }
 
         [[nodiscard]] auto uploadFrame(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands) -> std::expected<void, Error>
         {
-            auto uploaded = vertices_.upload(device, commands, frame_.triangles());
-            const auto runs = TextureRuns(frame_);
+            layers_.resize(std::size(frame_.layers));
 
-            if (!uploaded || std::empty(runs))
+            for (std::size_t i = 0; i < std::size(frame_.layers); ++i)
             {
-                return uploaded;
+                const auto& layer = frame_.layers[i];
+                auto& buffers = layers_[i];
+
+                if (auto result = uploadImmediate(device, window, commands, buffers.before, layer.before); !result)
+                {
+                    return result;
+                }
+
+                if (!layer.retained || !layer.retained->count || layer.retained == buffers.resident)
+                {
+                    continue;
+                }
+
+                // Invalidate before recording. A later allocation can throw and the command
+                // buffer will still be submitted by its deleter.
+                const auto previous = std::move(buffers.resident);
+
+                if (auto result = buffers.retained.upload(device, commands, *layer.retained, previous.get()); !result)
+                {
+                    return result;
+                }
+
+                if (!previous)
+                {
+                    if (auto result = prepareTextures(device, window, commands, *layer.retained->textures); !result)
+                    {
+                        return result;
+                    }
+                }
+            }
+
+            return uploadImmediate(device, window, commands, vertices_, frame_.immediate);
+        }
+
+        [[nodiscard]] auto uploadImmediate(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands, VertexBuffer& buffer,
+                                           const DrawList& list) -> std::expected<void, Error>
+        {
+            if (std::empty(list.triangles()))
+            {
+                return {};
+            }
+
+            if (auto result = buffer.upload(device, commands, list.triangles()); !result)
+            {
+                return result;
+            }
+
+            return prepareTextures(device, window, commands, TextureRuns(list));
+        }
+
+        [[nodiscard]] auto prepareTextures(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands,
+                                           std::span<const TextureRun> runs) -> std::expected<void, Error>
+        {
+            if (std::empty(runs))
+            {
+                return {};
             }
 
             if (!texturedPipeline_)
@@ -286,15 +381,20 @@ namespace fungl::detail
             return textures_.prepare(device, commands, runs);
         }
 
-        auto drawBatch(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass, Size size) const noexcept -> void
+        auto drawBatch(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass, Size size, const VertexBuffer& buffer, std::size_t triangleCount,
+                       std::span<const TextureRun> runs) const noexcept -> void
         {
+            if (!triangleCount)
+            {
+                return;
+            }
+
             constexpr Uint32 verticesPerTriangle = std::tuple_size_v<Triangle>;
             const std::array transform{2.0F / static_cast<float>(size.width), -2.0F / static_cast<float>(size.height), -1.0F, 1.0F};
-            const auto triangles = frame_.triangles();
             const auto bind = [&](const Pipeline& pipeline)
             {
                 SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
-                vertices_.bind(pass);
+                buffer.bind(pass);
                 SDL_PushGPUVertexUniformData(commands, 0, std::data(transform), static_cast<Uint32>(std::span{transform}.size_bytes()));
             };
 
@@ -309,7 +409,7 @@ namespace fungl::detail
                 }
             };
 
-            for (const auto& run : TextureRuns(frame_))
+            for (const auto& run : runs)
             {
                 const auto offset = static_cast<Uint32>(run.firstTriangle * verticesPerTriangle);
                 drawShapes(offset);
@@ -320,7 +420,7 @@ namespace fungl::detail
                 first = offset + count;
             }
 
-            drawShapes(static_cast<Uint32>(std::size(triangles) * verticesPerTriangle));
+            drawShapes(static_cast<Uint32>(triangleCount * verticesPerTriangle));
         }
 
         Pipeline pipeline_;
@@ -328,7 +428,18 @@ namespace fungl::detail
         TextureBindings textures_;
         VertexBuffer vertices_;
         Color clearColor_{};
-        DrawList frame_;
+
+        // Each submission position owns its GPU storage, including when two revisions of one
+        // list occur in a single frame. The snapshots themselves are shared across windows.
+        struct LayerBuffers
+        {
+            VertexBuffer before;
+            VertexBuffer retained;
+            std::shared_ptr<const RenderSnapshot> resident;
+        };
+
+        std::vector<LayerBuffers> layers_;
+        Frame frame_;
         bool needsUpload_{};
     };
 }

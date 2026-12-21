@@ -1,17 +1,20 @@
 project(fungl)
 
 add_library(${PROJECT_NAME})
+set_target_properties(${PROJECT_NAME} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 target_sources(${PROJECT_NAME}
-    PRIVATE EventPump.cpp Font.cpp Image.cpp Outline.cpp Text.cpp Texture.cpp Window.cpp
+    PRIVATE EventPump.cpp Font.cpp Image.cpp Outline.cpp RenderList.cpp Text.cpp Texture.cpp Window.cpp
     PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES
         Context.cpp
         Face.cpp
         File.cpp
+        Frame.cpp
         GamepadEvent.cpp
         GPUDeleter.cpp
         KeyboardEvent.cpp
         PointerEvents.cpp
         ReleaseWindow.cpp
+        RenderSnapshot.cpp
         SDLError.cpp
         Surface.cpp
         TextureBindings.cpp
@@ -77,6 +80,9 @@ target_sources(${PROJECT_NAME} PUBLIC
         Pixel.ixx
         Point.ixx
         Rectangle.ixx
+        RenderId.ixx
+        RenderList.ixx
+        RenderListSource.ixx
         Size.ixx
         Sprite.ixx
         Text.ixx
@@ -84,6 +90,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         Texture.ixx
         TextureRect.ixx
         TextureRun.ixx
+        Transform2D.ixx
         Triangle.ixx
         Vertex.ixx
         Window.ixx

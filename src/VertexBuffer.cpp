@@ -8,6 +8,7 @@ import std;
 import :error;
 import :gpu_deleter;
 import :graphics;
+import :render_snapshot;
 import :sdl_error;
 
 namespace fungl::detail
@@ -17,46 +18,36 @@ namespace fungl::detail
     class VertexBuffer
     {
     public:
-        // Upload the draw list directly, with no per-vertex repacking.
         [[nodiscard]] auto upload(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, std::span<const Triangle> triangles)
             -> std::expected<void, Error>
         {
-            static_assert(std::is_trivially_copyable_v<Triangle>);
-            static_assert(sizeof(Triangle) == sizeof(Vertex) * std::tuple_size_v<Triangle>);
+            const std::array ranges{Range{0, std::size(triangles)}};
+            return stage(device, commands, std::size(triangles), ranges,
+                         [&](std::byte* mapped) { std::memcpy(mapped, std::data(triangles), triangles.size_bytes()); });
+        }
 
-            if (std::size(triangles) > MaxTriangles)
+        [[nodiscard]] auto upload(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, const RenderSnapshot& next, const RenderSnapshot* previous)
+            -> std::expected<void, Error>
+        {
+            const auto ranges = changedRanges(next, previous);
+
+            if (std::empty(ranges))
             {
-                return std::unexpected{
-                    Error{.code = ErrorCode::PresentationFailed, .message = "Triangle batch exceeds the SDL GPU buffer size limit"}};
+                return {};
             }
 
-            if (auto result = reserve(device, std::size(triangles)); !result)
-            {
-                return result;
-            }
-
-            // Cycle both resources so earlier submissions can finish using their data.
-            auto* mapped = SDL_MapGPUTransferBuffer(device, transfer_.get(), true);
-
-            if (mapped == nullptr)
-            {
-                return SDLError(ErrorCode::PresentationFailed, "SDL_MapGPUTransferBuffer");
-            }
-
-            std::memcpy(mapped, std::data(triangles), triangles.size_bytes());
-            SDL_UnmapGPUTransferBuffer(device, transfer_.get());
-
-            const CopyPass pass{SDL_BeginGPUCopyPass(commands), SDL_EndGPUCopyPass};
-
-            if (!pass)
-            {
-                return SDLError(ErrorCode::PresentationFailed, "SDL_BeginGPUCopyPass");
-            }
-
-            const SDL_GPUTransferBufferLocation source{.transfer_buffer = transfer_.get(), .offset = 0};
-            const SDL_GPUBufferRegion destination{.buffer = buffer_.get(), .offset = 0, .size = static_cast<Uint32>(triangles.size_bytes())};
-            SDL_UploadToGPUBuffer(pass.get(), &source, &destination, true);
-            return {};
+            return stage(device, commands, next.count, ranges,
+                         [&](std::byte* mapped)
+                         {
+                             for (const auto& range : ranges)
+                             {
+                                 for (auto first = range.first; first < range.end; first += RenderSnapshot::PageSize)
+                                 {
+                                     const auto& page = *next.pages[first / RenderSnapshot::PageSize];
+                                     std::memcpy(mapped + first * sizeof(Triangle), std::data(page), std::size(page) * sizeof(Triangle));
+                                 }
+                             }
+                         });
         }
 
         auto bind(SDL_GPURenderPass* pass) const noexcept -> void
@@ -66,6 +57,105 @@ namespace fungl::detail
         }
 
     private:
+        struct Range
+        {
+            std::size_t first;
+            std::size_t end;
+        };
+
+        [[nodiscard]] static auto changedRanges(const RenderSnapshot& next, const RenderSnapshot* previous) -> std::vector<Range>
+        {
+            if (!previous || previous->count != next.count)
+            {
+                return {{0, next.count}};
+            }
+
+            constexpr auto maxGap = 24 * 1024 / sizeof(Triangle);
+            std::vector<Range> ranges;
+            std::size_t covered{};
+
+            for (std::size_t i = 0; i < std::size(next.pages); ++i)
+            {
+                if (previous->pages[i] == next.pages[i])
+                {
+                    continue;
+                }
+
+                const auto first = i * RenderSnapshot::PageSize;
+                const auto end = std::min(first + RenderSnapshot::PageSize, next.count);
+
+                if (!std::empty(ranges) && first - ranges.back().end <= maxGap)
+                {
+                    covered += end - ranges.back().end;
+                    ranges.back().end = end;
+                }
+                else
+                {
+                    ranges.push_back({first, end});
+                    covered += end - first;
+                }
+            }
+
+            // At 95% coverage a full replacement also lets the driver cycle the destination.
+            if (covered >= next.count - next.count / 20)
+            {
+                return {{0, next.count}};
+            }
+
+            return ranges;
+        }
+
+        template <typename Fill>
+        [[nodiscard]] auto stage(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, std::size_t count, std::span<const Range> ranges, Fill fill)
+            -> std::expected<void, Error>
+        {
+            static_assert(std::is_trivially_copyable_v<Triangle>);
+            static_assert(sizeof(Triangle) == sizeof(Vertex) * std::tuple_size_v<Triangle>);
+
+            if (count > MaxTriangles)
+            {
+                return std::unexpected{
+                    Error{.code = ErrorCode::PresentationFailed, .message = "Triangle batch exceeds the SDL GPU buffer size limit"}};
+            }
+
+            if (auto result = reserve(device, count); !result)
+            {
+                return result;
+            }
+
+            // Cycle the staging buffer even for partial updates.
+            auto* mapped = SDL_MapGPUTransferBuffer(device, transfer_.get(), true);
+
+            if (mapped == nullptr)
+            {
+                return SDLError(ErrorCode::PresentationFailed, "SDL_MapGPUTransferBuffer");
+            }
+
+            fill(static_cast<std::byte*>(mapped));
+            SDL_UnmapGPUTransferBuffer(device, transfer_.get());
+
+            const CopyPass pass{SDL_BeginGPUCopyPass(commands), SDL_EndGPUCopyPass};
+
+            if (!pass)
+            {
+                return SDLError(ErrorCode::PresentationFailed, "SDL_BeginGPUCopyPass");
+            }
+
+            // Partial writes must preserve the untouched vertices in the resident buffer.
+            const bool replace = std::size(ranges) == 1 && ranges.front().first == 0 && ranges.front().end == count;
+
+            for (const auto& range : ranges)
+            {
+                const auto offset = static_cast<Uint32>(range.first * sizeof(Triangle));
+                const auto bytes = static_cast<Uint32>((range.end - range.first) * sizeof(Triangle));
+                const SDL_GPUTransferBufferLocation source{.transfer_buffer = transfer_.get(), .offset = offset};
+                const SDL_GPUBufferRegion destination{.buffer = buffer_.get(), .offset = offset, .size = bytes};
+                SDL_UploadToGPUBuffer(pass.get(), &source, &destination, replace);
+            }
+
+            return {};
+        }
+
         using Buffer = std::unique_ptr<SDL_GPUBuffer, GPUDeleter<SDL_GPUBuffer, SDL_ReleaseGPUBuffer>>;
         using CopyPass = std::unique_ptr<SDL_GPUCopyPass, decltype(&SDL_EndGPUCopyPass)>;
         static constexpr auto MaxTriangles = std::numeric_limits<Uint32>::max() / sizeof(Triangle);

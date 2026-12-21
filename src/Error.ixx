@@ -20,7 +20,9 @@ export namespace fungl
         ImageLoadFailed,
         ImageSaveFailed,
         TextureCreationFailed,
-        GamepadOpenFailed
+        GamepadOpenFailed,
+        InvalidRenderId,
+        InvalidTransform
     };
 
     struct Error
