@@ -128,15 +128,15 @@ Press Ctrl+C in the terminal to stop the server.
   It uses elapsed seconds to move the ball, checks the window size each frame
   and draws smaller, more transparent copies at earlier positions.
 - **Fireworks** combines mouse and touch handlers with [`fungl::Overloaded`](fireworks/main.cpp).
-  Each [`Spark`](fireworks/Spark.h) is a custom drawable. Its `draw` method
+  Each [`Spark`](fireworks/Spark.cpp) is a custom drawable. Its `draw` method
   traces the last part of the spark's flight with short lines and layers
   translucent circles around the tip.
-- **Pixel Painter** [edits the pixels](pixelpainter/Painter.h) of a `fungl::Image`.
+- **Pixel Painter** [edits the pixels](pixelpainter/Painter.cpp) of a `fungl::Image`.
   After an edit, [the main loop](pixelpainter/main.cpp) uploads one new texture
-  that [both sprites](pixelpainter/draw.h) share. [PNG export](pixelpainter/exportPng.h)
+  that [both sprites](pixelpainter/draw.cpp) share. [PNG export](pixelpainter/exportPng.cpp)
   reads the original image using `savePng` on desktop or `encodePng` in the browser.
-- **Meteor Courier** converts [keyboard and controller events](meteorcourier/Controls.h)
-  into one steering direction. The [game loop](meteorcourier/Game.h) handles
-  collisions in fixed coordinates. The [renderer](meteorcourier/View.h) scales
-  the playfield to the window, rotates the [ship](meteorcourier/Ship.h) around
-  its center and animates the exhaust from a [sprite sheet](meteorcourier/Artwork.h).
+- **Meteor Courier** converts [keyboard and controller events](meteorcourier/Controls.cpp)
+  into one steering direction. The [game loop](meteorcourier/Game.cpp) handles
+  collisions in fixed coordinates. The [renderer](meteorcourier/View.cpp) scales
+  the playfield to the window, rotates the [ship](meteorcourier/Ship.cpp) around
+  its center and animates the exhaust from a [sprite sheet](meteorcourier/Artwork.cpp).

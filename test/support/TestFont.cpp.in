@@ -1,0 +1,17 @@
+#include "support/TestFont.h"
+
+namespace test
+{
+#ifndef __EMSCRIPTEN__
+    auto FontPath() -> std::filesystem::path
+    {
+        return std::filesystem::path{u8"@test_font@"};
+    }
+#endif
+
+    auto FontData() noexcept -> std::span<const std::byte>
+    {
+        static constexpr std::array<unsigned char, @font_size@> bytes{@font_bytes@};
+        return std::as_bytes(std::span{bytes});
+    }
+}

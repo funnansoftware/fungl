@@ -5,10 +5,10 @@
 import std;
 import fungl;
 
-#include "TestFont.h"
 #include "support/CopyOnlyHandler.h"
 #include "support/InputWindow.h"
 #include "support/RecordCount.h"
+#include "support/TestFont.h"
 
 namespace
 {
@@ -219,7 +219,7 @@ GPU_TEST_F(Window, RetainsTextForPresentationAndResizeAfterLabelDestruction)
         constexpr float pointSize = 32;
         constexpr fungl::Point left{.x = 20, .y = 50};
         constexpr fungl::Point right{.x = 80, .y = 50};
-        const auto font = fungl::Font::create(test::fontData(), pointSize);
+        const auto font = fungl::Font::create(test::FontData(), pointSize);
         ASSERT_TRUE(font) << font.error().message;
         auto title = fungl::Text::create(*font, "Hello fungl!");
         auto caption = fungl::Text::create(*font, "AB");

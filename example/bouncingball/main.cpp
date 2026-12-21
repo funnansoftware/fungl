@@ -3,11 +3,10 @@ import fungl;
 
 namespace
 {
-    // Move along one axis and point the velocity back into the window on impact.
-    [[nodiscard]] auto bounce(float& position, float& velocity, float radius, int extent, float seconds) -> bool
+    // Clamp the position and point the velocity back into the window on impact.
+    [[nodiscard]] auto Bounce(float& position, float& velocity, float radius, int extent) -> bool
     {
         const float edge = static_cast<float>(extent) - radius;
-        position += velocity * seconds;
 
         if (position < radius || position > edge)
         {
@@ -21,6 +20,7 @@ namespace
 }
 
 auto main() -> int
+try
 {
     auto window = fungl::Window::create();
 
@@ -31,15 +31,23 @@ auto main() -> int
     }
 
     constexpr std::array colors{
-        fungl::Color{0.18f, 0.94f, 0.82f},
-        fungl::Color{1.0f, 0.73f, 0.2f},
-        fungl::Color{1.0f, 0.34f, 0.47f},
-        fungl::Color{0.65f, 0.5f, 1.0f},
+        fungl::Color{.r = 0.18F, .g = 0.94F, .b = 0.82F},
+        fungl::Color{.r = 1, .g = 0.73F, .b = 0.2F},
+        fungl::Color{.r = 1, .g = 0.34F, .b = 0.47F},
+        fungl::Color{.r = 0.65F, .g = 0.5F, .b = 1},
     };
+    constexpr fungl::Color background{.r = 0.04F, .g = 0.06F, .b = 0.13F};
+    constexpr fungl::Color highlight{.r = 1, .g = 1, .b = 1, .a = 0.8F};
+    constexpr fungl::Point start{.x = 100, .y = 100};
+    constexpr fungl::Point initialVelocity{.x = 420, .y = 270};
+    constexpr float maxRadius = 40;
+    constexpr float fade = 0.7F;
+    constexpr int trailLength = 10;
+    constexpr auto sampleInterval = std::chrono::milliseconds{50};
     std::size_t color = 0;
-    fungl::Circle ball{.center = {100, 100}, .color = colors[color]};
-    fungl::Point velocity{420, 270};
-    std::array<fungl::Circle, 10> trail{};
+    fungl::Circle ball{.center = start, .color = colors.front()};
+    auto velocity = initialVelocity;
+    std::array<fungl::Circle, trailLength> trail{};
     using Clock = std::chrono::steady_clock;
     auto previous = Clock::now();
     auto lastSample = previous;
@@ -67,43 +75,48 @@ auto main() -> int
 
         // Cap the time step so a pause during a resize won't send the ball across the window.
         const auto now = Clock::now();
-        const float seconds = std::min(0.05f, std::chrono::duration<float>{now - previous}.count());
+        const float seconds = std::min(0.05F, std::chrono::duration<float>{now - previous}.count());
         previous = now;
 
         // Leave room to bounce even when the window is very small.
-        const float shorterSide = static_cast<float>(std::min(size->width, size->height));
-        ball.radius = std::min(40.0f, shorterSide / 4);
-        const bool hitX = bounce(ball.center.x, velocity.x, ball.radius, size->width, seconds);
-        const bool hitY = bounce(ball.center.y, velocity.y, ball.radius, size->height, seconds);
+        const auto shorterSide = static_cast<float>(std::min(size->width, size->height));
+        ball.radius = std::min(maxRadius, shorterSide / 4);
+        ball.center.x += velocity.x * seconds;
+        ball.center.y += velocity.y * seconds;
+        const bool hitX = Bounce(ball.center.x, velocity.x, ball.radius, size->width);
+        const bool hitY = Bounce(ball.center.y, velocity.y, ball.radius, size->height);
 
         if (hitX || hitY)
         {
             color = (color + 1) % std::size(colors);
-            ball.color = colors[color];
+            ball.color = colors.at(color);
         }
 
         // Keep a short history of positions and colors, sampled independently of frame rate.
-        if (now - lastSample >= std::chrono::milliseconds{50})
+        if (now - lastSample >= sampleInterval)
         {
-            std::shift_right(std::begin(trail), std::end(trail), 1);
-            trail[0] = ball;
+            std::ranges::rotate(trail, std::prev(std::end(trail)));
+            trail.front() = ball;
             lastSample = now;
         }
 
-        window->clear({0.04f, 0.06f, 0.13f});
-        float scale = 0.7f;
+        window->clear(background);
+        float scale = fade;
 
         for (auto dot : trail)
         {
             dot.radius *= scale;
             dot.color.a = scale;
             window->draw(dot);
-            scale *= 0.85f;
+            constexpr float falloff = 0.85F;
+            scale *= falloff;
         }
 
         window->draw(ball);
         const float offset = ball.radius / 3;
-        window->draw(fungl::Circle{.center = {ball.center.x - offset, ball.center.y - offset}, .radius = ball.radius / 5, .color = {1, 1, 1, 0.8f}});
+        constexpr float highlightRatio = 0.2F;
+        window->draw(fungl::Circle{
+            .center = {.x = ball.center.x - offset, .y = ball.center.y - offset}, .radius = ball.radius * highlightRatio, .color = highlight});
 
         if (auto presented = window->display(); !presented)
         {
@@ -113,4 +126,9 @@ auto main() -> int
     }
 
     return 0;
+}
+catch (const std::exception& error)
+{
+    std::cerr << error.what() << '\n';
+    return 1;
 }

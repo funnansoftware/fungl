@@ -18,6 +18,11 @@ use `src/<Name>.ixx`.
 Register new partitions in `src/CMakeLists.txt` and re-export public ones
 through `src/Module.ixx` so callers can continue to use `import fungl;`.
 
+Keep headers focused on declarations and type definitions, including in
+`example/` and `test/`. Put function bodies, private helpers, and data tables
+in the corresponding `.cpp` file. Keep definitions in headers when callers
+need them, such as templates and shared compile-time constants.
+
 ## Blank lines around scopes
 
 Leave one blank line before a block such as `if`, `for`, `while`, `switch`,
@@ -125,6 +130,7 @@ Include the file before calling the function from `CMakeLists.txt`.
 ## Review checklist
 
 - [ ] Check that each class, struct, and concept has its own matching file.
+- [ ] Move implementation details out of headers wherever possible.
 - [ ] Separate scopes from surrounding statements and declarations with one blank line.
 - [ ] Use a single-step factory for fallible construction and test ownership transfers.
 - [ ] Use `std::filesystem::path` for C++ filesystem paths.

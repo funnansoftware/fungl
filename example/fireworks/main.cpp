@@ -3,41 +3,31 @@ import fungl;
 
 #include "Spark.h"
 
-auto main() -> int
+namespace
 {
-    auto window = fungl::Window::create();
-
-    if (!window)
+    auto DrawStars(fungl::Window& window, std::span<const fungl::Point> stars, fungl::Size size) -> void
     {
-        std::cerr << window.error().message << '\n';
-        return 1;
+        constexpr fungl::Color starColor{.r = 0.65F, .g = 0.8F, .b = 1, .a = 0.45F};
+
+        for (const auto star : stars)
+        {
+            const fungl::Point center{.x = star.x * static_cast<float>(size.width), .y = star.y * static_cast<float>(size.height)};
+            window.draw(fungl::Circle{.center = center, .radius = 1, .color = starColor});
+        }
     }
 
-    std::mt19937 generator{std::random_device{}()};
-    const auto random = [&generator](float low, float high) { return std::uniform_real_distribution<float>{low, high}(generator); };
-    std::array<fungl::Point, 120> stars{};
-
-    for (auto& star : stars)
+    auto Burst(std::vector<Spark>& sparks, std::mt19937& generator, fungl::Point origin, fungl::Color color, float age) -> void
     {
-        star = {random(0, 1), random(0, 1)};
-    }
-
-    std::vector<Spark> sparks;
-    std::size_t nextColor{};
-    float idle{};
-    const auto launch = [&](fungl::Point origin, float age = 0.0f)
-    {
-        constexpr std::array<fungl::Color, 5> palette{{
-            {1, 0.18f, 0.42f},
-            {0.16f, 0.85f, 1},
-            {1, 0.65f, 0.12f},
-            {0.72f, 0.35f, 1},
-            {0.18f, 1, 0.64f},
-        }};
         constexpr int burstSize = 72;
         constexpr int maxSparks = 10 * burstSize;
-        const auto color = palette[nextColor++ % std::size(palette)];
-        idle = 0;
+        constexpr float angleStep = 2 * std::numbers::pi_v<float> / burstSize;
+        constexpr float minSpeed = 120;
+        constexpr float maxSpeed = 470;
+        constexpr float shortLife = 1.1F;
+        constexpr float longLife = 1.8F;
+        std::uniform_real_distribution<float> jitter;
+        std::uniform_real_distribution<float> speed{minSpeed, maxSpeed};
+        std::uniform_real_distribution<float> lifetime{shortLife, longLife};
 
         // Make room for the new burst by retiring the oldest sparks first.
         if (std::size(sparks) + burstSize > maxSparks)
@@ -47,11 +37,45 @@ auto main() -> int
 
         for (int i = 0; i < burstSize; ++i)
         {
-            const float angle = (i + random(0, 1)) * 2 * std::numbers::pi_v<float> / burstSize;
-            const float speed = random(120, 470);
-            const fungl::Point velocity{speed * std::cos(angle), speed * std::sin(angle)};
-            sparks.push_back({origin, velocity, color, age, random(1.1f, 1.8f)});
+            const float angle = (static_cast<float>(i) + jitter(generator)) * angleStep;
+            const float magnitude = speed(generator);
+            const fungl::Point velocity{.x = magnitude * std::cos(angle), .y = magnitude * std::sin(angle)};
+            sparks.push_back({.origin = origin, .velocity = velocity, .color = color, .age = age, .lifetime = lifetime(generator)});
         }
+    }
+}
+
+auto main() -> int
+try
+{
+    auto window = fungl::Window::create();
+
+    if (!window)
+    {
+        std::cerr << window.error().message << '\n';
+        return 1;
+    }
+
+    constexpr std::size_t starCount = 120;
+    constexpr fungl::Color sky{.r = 0.018F, .g = 0.032F, .b = 0.095F};
+    std::mt19937 generator{std::random_device{}()};
+    std::uniform_real_distribution<float> coordinate;
+    std::array<fungl::Point, starCount> stars{};
+
+    std::ranges::generate(stars, [&] { return fungl::Point{.x = coordinate(generator), .y = coordinate(generator)}; });
+
+    std::vector<Spark> sparks;
+    std::size_t nextColor{};
+    float idle{};
+    const auto launch = [&](fungl::Point origin, float age = 0.0F)
+    {
+        constexpr std::array palette{
+            fungl::Color{.r = 1, .g = 0.18F, .b = 0.42F}, fungl::Color{.r = 0.16F, .g = 0.85F, .b = 1}, fungl::Color{.r = 1, .g = 0.65F, .b = 0.12F},
+            fungl::Color{.r = 0.72F, .g = 0.35F, .b = 1}, fungl::Color{.r = 0.18F, .g = 1, .b = 0.64F},
+        };
+        Burst(sparks, generator, origin, palette.at(nextColor), age);
+        nextColor = (nextColor + 1) % std::size(palette);
+        idle = 0;
     };
 
     // A touch can also produce a synthetic mouse event, and vice versa.
@@ -72,6 +96,13 @@ auto main() -> int
         },
     });
 
+    constexpr float interval = 0.65F;
+    constexpr float left = 0.18F;
+    constexpr float right = 0.82F;
+    constexpr float top = 0.25F;
+    constexpr float bottom = 0.55F;
+    std::uniform_real_distribution<float> x{left, right};
+    std::uniform_real_distribution<float> y{top, bottom};
     using Clock = std::chrono::steady_clock;
     auto previous = Clock::now();
 
@@ -96,31 +127,37 @@ auto main() -> int
             return 1;
         }
 
-        const float width = static_cast<float>(size->width);
-        const float height = static_cast<float>(size->height);
+        const auto width = static_cast<float>(size->width);
+        const auto height = static_cast<float>(size->height);
         const auto now = Clock::now();
-        const float elapsed = std::min(0.05f, std::chrono::duration<float>{now - previous}.count());
+        const float elapsed = std::min(0.05F, std::chrono::duration<float>{now - previous}.count());
         previous = now;
         idle += elapsed;
 
         if (std::empty(sparks))
         {
             // Start mid-show with three bursts at different stages of flight.
-            launch({0.26f * width, 0.45f * height}, 0.48f);
-            launch({0.72f * width, 0.36f * height}, 0.32f);
-            launch({0.49f * width, 0.54f * height}, 0.16f);
+            constexpr std::array opening{
+                fungl::Point{.x = 0.26F, .y = 0.45F},
+                fungl::Point{.x = 0.72F, .y = 0.36F},
+                fungl::Point{.x = 0.49F, .y = 0.54F},
+            };
+            constexpr float stagger = 0.16F;
+            float age = stagger * std::size(opening);
+
+            for (const auto origin : opening)
+            {
+                launch({.x = origin.x * width, .y = origin.y * height}, age);
+                age -= stagger;
+            }
         }
-        else if (idle >= 0.65f)
+        else if (idle >= interval)
         {
-            launch({random(0.18f, 0.82f) * width, random(0.25f, 0.55f) * height});
+            launch({.x = x(generator) * width, .y = y(generator) * height});
         }
 
-        window->clear({0.018f, 0.032f, 0.095f});
-
-        for (const auto star : stars)
-        {
-            window->draw(fungl::Circle{.center = {star.x * width, star.y * height}, .radius = 1, .color = {0.65f, 0.8f, 1, 0.45f}});
-        }
+        window->clear(sky);
+        DrawStars(*window, stars, *size);
 
         for (auto& spark : sparks)
         {
@@ -138,4 +175,9 @@ auto main() -> int
     }
 
     return 0;
+}
+catch (const std::exception& error)
+{
+    std::cerr << error.what() << '\n';
+    return 1;
 }

@@ -10,15 +10,26 @@ endif()
 
 # Build the module maps, imported modules and generated shader headers first.
 set(tidy_dependencies fungl)
+set(tidy_directories src)
 
 if(TARGET fungl-tests)
     list(APPEND tidy_dependencies fungl-tests)
+    list(APPEND tidy_directories test)
 endif()
+
+if(TARGET examples)
+    list(APPEND tidy_dependencies examples)
+    list(APPEND tidy_directories example)
+endif()
+
+list(JOIN tidy_directories "|" tidy_pattern)
+# Match the source tree literally so generated files like build/<preset>/test/TestFont.cpp stay out.
+string(REGEX REPLACE "([][+.*()^$?|{}])" [[\\\1]] tidy_root "${PROJECT_SOURCE_DIR}")
 
 add_custom_target(clang-tidy
     COMMAND "${RUN_CLANG_TIDY_EXECUTABLE}" "-clang-tidy-binary=${CLANG_TIDY_EXECUTABLE}"
         -p "${PROJECT_BINARY_DIR}" -quiet -use-color=false -j 4
-        "-source-filter=^.*/(src|test)/.*[.](cpp|ixx)$"
+        "-source-filter=^${tidy_root}/(${tidy_pattern})/.*[.](cpp|ixx)$"
     DEPENDS ${tidy_dependencies}
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
     USES_TERMINAL
@@ -35,6 +46,7 @@ set(FUNGL_CLANG_TIDY_BASE origin/main CACHE STRING "Git base for clang-tidy-chan
 set(tidy_git_command "${CMAKE_COMMAND}"
     "-DGIT=${GIT_EXECUTABLE}"
     "-DBASE=${FUNGL_CLANG_TIDY_BASE}"
+    "-DSOURCE_PATTERN=${tidy_pattern}"
     "-DTIDY=${CLANG_TIDY_EXECUTABLE}"
     "-DBUILD_DIR=${PROJECT_BINARY_DIR}")
 

@@ -533,14 +533,17 @@ cmake --build --preset linux-clang-debug --target clang-tidy-diff
 cmake --build --preset linux-clang-debug --target clang-tidy
 ```
 
-- `clang-format-check` checks C++ sources, module interfaces and headers under
-  `src/` and `test/`. Use `--target clang-format` to apply the changes in place.
+The checks cover `src/`, `test/` and `example/`. The clang-tidy targets skip
+the test or example directory when you disable that part of the build.
+
+- `clang-format-check` checks C++ sources, module interfaces and headers.
+  Use `--target clang-format` to apply the changes in place.
 - `clang-tidy-changed` checks each changed C++ source, module interface and
-  header under `src/` and `test/` in full. It includes renamed files and files
-  where you only removed lines. It requires Git and `xargs`.
+  header in full. It includes renamed files and files where you only removed
+  lines. It requires Git and `xargs`.
 - `clang-tidy-diff` uses `clang-tidy-diff.py` for local feedback on changed lines.
-- `clang-tidy` checks all project translation units in the compilation database
-  and reports diagnostics in the source and test headers they include.
+- `clang-tidy` checks the project's translation units in the compilation
+  database and reports diagnostics in the headers they include.
 
 Both Git targets compare tracked files in the working tree with `origin/main`
 by default. Stage new files to include them. To choose another base, configure

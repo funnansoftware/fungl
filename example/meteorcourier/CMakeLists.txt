@@ -1,4 +1,13 @@
-add_executable(meteorcourier main.cpp)
+add_executable(meteorcourier
+    main.cpp
+    Artwork.cpp
+    Controls.cpp
+    Game.cpp
+    Ship.cpp
+    View.cpp
+    sky.cpp
+    ../common/PixelLabel.cpp
+)
 target_link_libraries(meteorcourier PRIVATE fungl)
 
 if(EMSCRIPTEN)

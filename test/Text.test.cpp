@@ -3,8 +3,8 @@
 import std;
 import fungl;
 
-#include "TestFont.h"
 #include "support/ExpectVertex.h"
+#include "support/TestFont.h"
 
 namespace
 {
@@ -43,7 +43,7 @@ namespace
 
     private:
         static constexpr float PointSize = 32;
-        std::expected<fungl::Font, fungl::Error> font_{fungl::Font::create(test::fontData(), PointSize)};
+        std::expected<fungl::Font, fungl::Error> font_{fungl::Font::create(test::FontData(), PointSize)};
     };
 }
 

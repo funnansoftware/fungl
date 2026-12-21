@@ -14,10 +14,7 @@ namespace test
         auto operator=(const CopyOnlyHandler&) -> CopyOnlyHandler& = default;
         auto operator=(CopyOnlyHandler&&) -> CopyOnlyHandler& = delete;
 
-        // Consuming the close request leaves the window open.
-        auto operator()([[maybe_unused]] fungl::EventWindow event) const -> void
-        {
-        }
+        auto operator()(fungl::EventWindow event) const -> void;
     };
 }
 
