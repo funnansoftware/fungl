@@ -400,9 +400,9 @@ Use CMake 4.5, Ninja and a C++23 compiler with `import std` support. The presets
 use vcpkg to install SDL3, SDL3_image, SDL3_ttf and FreeType for the target, and the
 Slang compiler (`shader-slang`) for the build host.
 
-To build the [examples](example/README.md), add `-DBUILD_ENABLE_EXAMPLES=ON`
-when configuring a preset. Examples are off by default and can be built with
-or without tests.
+The default build includes all four [examples](example/README.md). To skip
+them, add `-DBUILD_ENABLE_EXAMPLES=OFF` when configuring a preset. You can
+build the examples with or without tests.
 
 Edit [Triangle.slang](src/Triangle.slang) for all backends. CMake runs
 `slangc` at build time and embeds the results in fungl. Windows and Linux

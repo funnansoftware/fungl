@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.31)
 
-option(BUILD_ENABLE_EXAMPLES "Build fungl examples" OFF)
+option(BUILD_ENABLE_EXAMPLES "Build fungl examples" ON)
 option(BUILD_ENABLE_TESTS "Build fungl tests" OFF)
 option(BUILD_ENABLE_COVERAGE "Instrument fungl and its tests for LLVM coverage" OFF)
 

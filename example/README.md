@@ -70,17 +70,21 @@ starting the desktop game. Press **L** on the launch screen to reload that path.
 ## Build and run
 
 Set up the [build tools](../README.md#building) for your platform, then run
-the commands below from the repository root. You can build any target on
-its own. To skip the test dependencies, add `-DBUILD_ENABLE_TESTS=OFF` to the
-configure command.
+the commands below from the repository root. CMake builds all four examples
+by default. To build only Pixel Painter, for example, add `--target pixelpainter`
+to the build command.
+
+If you previously disabled examples in this build directory, reconfigure
+once with `-DBUILD_ENABLE_EXAMPLES=ON`. To skip the test dependencies, add
+`-DBUILD_ENABLE_TESTS=OFF` to the configure command.
 
 ### Windows
 
 Use an x64 Visual Studio Developer PowerShell. Run one example at a time.
 
 ```powershell
-cmake --preset windows-debug -DBUILD_ENABLE_EXAMPLES=ON
-cmake --build --preset windows-debug --target bouncingball fireworks pixelpainter meteorcourier
+cmake --preset windows-debug
+cmake --build --preset windows-debug
 .\build\windows-debug\example\bouncingball.exe
 .\build\windows-debug\example\fireworks.exe
 .\build\windows-debug\example\pixelpainter.exe
@@ -93,8 +97,8 @@ The commands below use the Linux GCC preset. On Apple Silicon, substitute
 `arm64-macos-clang-debug` for `linux-gcc-debug` throughout.
 
 ```sh
-cmake --preset linux-gcc-debug -DBUILD_ENABLE_EXAMPLES=ON
-cmake --build --preset linux-gcc-debug --target bouncingball fireworks pixelpainter meteorcourier
+cmake --preset linux-gcc-debug
+cmake --build --preset linux-gcc-debug
 ./build/linux-gcc-debug/example/bouncingball
 ./build/linux-gcc-debug/example/fireworks
 ./build/linux-gcc-debug/example/pixelpainter
@@ -107,8 +111,8 @@ After [setting up Emscripten](../README.md#webassembly), build the HTML
 pages and serve them locally. This example uses Python 3 on Windows.
 
 ```powershell
-cmake --preset windows-emcc-debug -DBUILD_ENABLE_EXAMPLES=ON
-cmake --build --preset windows-emcc-debug --target bouncingball fireworks pixelpainter meteorcourier
+cmake --preset windows-emcc-debug
+cmake --build --preset windows-emcc-debug
 python -m http.server 8136 --bind 127.0.0.1 --directory build/windows-emcc-debug/example
 ```
 
