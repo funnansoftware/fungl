@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Meteor Courier</title>
+    <style>
+        body { margin: 0; background: #060617; display: grid; place-items: center; height: 100dvh; }
+        canvas { width: min(100vw, 100dvh * 16 / 9); height: min(100dvh, 100vw * 9 / 16); outline: none; }
+    </style>
+</head>
+<body>
+    <canvas id="canvas" width="1280" height="720" tabindex="0" aria-label="Meteor Courier"></canvas>
+    <input id="ship" type="file" accept="image/png" aria-label="Choose a Pixel Painter ship" hidden>
+    <script>
+        var Module = { canvas: document.getElementById('canvas') };
+        Module.canvas.focus();
+    </script>
+    {{{ SCRIPT }}}
+</body>
+</html>

@@ -1,0 +1,15 @@
+foreach(example IN ITEMS BouncingBall Fireworks PixelPainter MeteorCourier)
+    add_executable(${example} ${example}/main.cpp)
+    target_link_libraries(${example} PRIVATE fungl)
+
+    if(EMSCRIPTEN)
+        set_target_properties(${example} PROPERTIES SUFFIX ".html")
+        target_link_options(${example} PRIVATE -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1)
+    endif()
+endforeach()
+
+if(EMSCRIPTEN)
+    set(courier_shell "${CMAKE_CURRENT_SOURCE_DIR}/MeteorCourier/shell.html")
+    target_link_options(MeteorCourier PRIVATE --shell-file "${courier_shell}")
+    set_property(TARGET MeteorCourier APPEND PROPERTY LINK_DEPENDS "${courier_shell}")
+endif()

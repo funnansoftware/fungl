@@ -1,8 +1,11 @@
 # fungl
 
 fungl is a C++23 window and drawing library. Use `import fungl` to access its
-public API. The [triangle test](test/Triangle.test.cpp) draws shapes, sprites
-and multiline text in one frame.
+public API. Explore the [working examples](example/README.md) to animate
+a bouncing ball, launch fireworks or paint a spaceship and fly it in
+[Meteor Courier](example/README.md#meteor-courier). The
+[triangle test](test/Triangle.test.cpp) draws shapes, sprites and multiline
+text in one frame.
 
 Create and use windows on the main thread. `fungl::Window::create()` returns
 `std::expected<fungl::Window, fungl::Error>`. A successful result contains
@@ -396,6 +399,10 @@ remain enabled, and operations such as memory allocation can still throw.
 Use CMake 4.5, Ninja and a C++23 compiler with `import std` support. The presets
 use vcpkg to install SDL3, SDL3_image, SDL3_ttf and FreeType for the target, and the
 Slang compiler (`shader-slang`) for the build host.
+
+To build the [examples](example/README.md), add `-DBUILD_ENABLE_EXAMPLES=ON`
+when configuring a preset. Examples are off by default and can be built with
+or without tests.
 
 Edit [Triangle.slang](src/Triangle.slang) for all backends. CMake runs
 `slangc` at build time and embeds the results in fungl. Windows and Linux
