@@ -1,15 +1,11 @@
-foreach(example IN ITEMS BouncingBall Fireworks PixelPainter MeteorCourier)
-    add_executable(${example} ${example}/main.cpp)
-    target_link_libraries(${example} PRIVATE fungl)
-
-    if(EMSCRIPTEN)
-        set_target_properties(${example} PROPERTIES SUFFIX ".html")
-        target_link_options(${example} PRIVATE -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1)
-    endif()
-endforeach()
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
 
 if(EMSCRIPTEN)
-    set(courier_shell "${CMAKE_CURRENT_SOURCE_DIR}/MeteorCourier/shell.html")
-    target_link_options(MeteorCourier PRIVATE --shell-file "${courier_shell}")
-    set_property(TARGET MeteorCourier APPEND PROPERTY LINK_DEPENDS "${courier_shell}")
+    set(CMAKE_EXECUTABLE_SUFFIX ".html")
+    add_link_options(-sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1)
 endif()
+
+# Keep build directories separate from the same-named executables on Unix.
+foreach(example IN ITEMS bouncingball fireworks pixelpainter meteorcourier)
+    add_subdirectory(${example} targets/${example})
+endforeach()

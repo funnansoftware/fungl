@@ -1,6 +1,6 @@
 ---
 name: fungl-style-guide
-description: Apply fungl's conventions for C++ file organization, error handling, filesystem paths, STL free functions, test filenames, and CMake function definitions when writing or reviewing C++ or CMake code.
+description: Apply fungl's conventions for C++ file organization, error handling, filesystem paths, STL free functions, test filenames, example names, and CMake function definitions when writing or reviewing C++ or CMake code.
 ---
 
 # fungl style guide
@@ -108,6 +108,14 @@ CTest presets. Apply those prefixes directly to manually registered CTest names.
 
 When renaming a test file, update its CMake source entries and documentation links.
 
+## Example names
+
+Use the same lowercase name for an example's folder, CMake target, and
+executable. For example, define `add_executable(pixelpainter main.cpp)` in
+`example/pixelpainter/CMakeLists.txt`. Use `pixelpainter`, `pixelpainter.exe`,
+or `pixelpainter.html` in commands and links for the corresponding platform.
+Keep the display name **Pixel Painter** in headings and the UI.
+
 ## CMake functions
 
 Define each project function in its own file under `cmake/`, named after the
@@ -121,3 +129,4 @@ Include the file before calling the function from `CMakeLists.txt`.
 - [ ] Use a single-step factory for fallible construction and test ownership transfers.
 - [ ] Use `std::filesystem::path` for C++ filesystem paths.
 - [ ] Prefer equivalent standard free functions for STL operations.
+- [ ] Match each example's lowercase folder, CMake target, and executable name.

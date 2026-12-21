@@ -1,19 +1,19 @@
 # fungl examples
 
-Each example is a standalone program that imports `std` and `fungl`.
-All four run from any directory without external assets.
+Each example has its own `CMakeLists.txt` and a `main.cpp` that imports
+`std` and `fungl`. All four run from any directory without external assets.
 
-## [Bouncing Ball](BouncingBall/main.cpp)
+## [Bouncing Ball](bouncingball/main.cpp)
 
 Resize the window to change the playing field. The ball changes color each
 time it hits an edge.
 
-## [Fireworks](Fireworks/main.cpp)
+## [Fireworks](fireworks/main.cpp)
 
 Click or tap to set off a burst at that point. Leave the window idle to
 watch the automatic show.
 
-## [Pixel Painter](PixelPainter/main.cpp)
+## [Pixel Painter](pixelpainter/main.cpp)
 
 Edit the starter rocket or choose **Clear** for a blank 16×16 canvas. The
 checkerboard marks transparent pixels. The live preview shows the artwork
@@ -30,7 +30,7 @@ On desktop, exports go to the working directory as `pixel-painter.png`,
 `pixel-painter-1.png` and so on. The terminal shows the filename. In a
 browser, export starts a PNG download.
 
-## [Meteor Courier](MeteorCourier/main.cpp)
+## [Meteor Courier](meteorcourier/main.cpp)
 
 Collect five blue crystals, then steer into the green docking gate near the
 top of the screen. A meteor costs one of your three hearts. A gold shield
@@ -60,11 +60,11 @@ For a numbered export or a file in another directory, pass its path when
 starting the desktop game. Press **L** on the launch screen to reload that path.
 
 ```powershell
-.\build\windows-debug\example\MeteorCourier.exe ".\pixel-painter-1.png"
+.\build\windows-debug\example\meteorcourier.exe ".\pixel-painter-1.png"
 ```
 
 ```sh
-./build/linux-gcc-debug/example/MeteorCourier "./pixel-painter-1.png"
+./build/linux-gcc-debug/example/meteorcourier "./pixel-painter-1.png"
 ```
 
 ## Build and run
@@ -80,11 +80,11 @@ Use an x64 Visual Studio Developer PowerShell. Run one example at a time.
 
 ```powershell
 cmake --preset windows-debug -DBUILD_ENABLE_EXAMPLES=ON
-cmake --build --preset windows-debug --target BouncingBall Fireworks PixelPainter MeteorCourier
-.\build\windows-debug\example\BouncingBall.exe
-.\build\windows-debug\example\Fireworks.exe
-.\build\windows-debug\example\PixelPainter.exe
-.\build\windows-debug\example\MeteorCourier.exe
+cmake --build --preset windows-debug --target bouncingball fireworks pixelpainter meteorcourier
+.\build\windows-debug\example\bouncingball.exe
+.\build\windows-debug\example\fireworks.exe
+.\build\windows-debug\example\pixelpainter.exe
+.\build\windows-debug\example\meteorcourier.exe
 ```
 
 ### Linux and macOS
@@ -94,11 +94,11 @@ The commands below use the Linux GCC preset. On Apple Silicon, substitute
 
 ```sh
 cmake --preset linux-gcc-debug -DBUILD_ENABLE_EXAMPLES=ON
-cmake --build --preset linux-gcc-debug --target BouncingBall Fireworks PixelPainter MeteorCourier
-./build/linux-gcc-debug/example/BouncingBall
-./build/linux-gcc-debug/example/Fireworks
-./build/linux-gcc-debug/example/PixelPainter
-./build/linux-gcc-debug/example/MeteorCourier
+cmake --build --preset linux-gcc-debug --target bouncingball fireworks pixelpainter meteorcourier
+./build/linux-gcc-debug/example/bouncingball
+./build/linux-gcc-debug/example/fireworks
+./build/linux-gcc-debug/example/pixelpainter
+./build/linux-gcc-debug/example/meteorcourier
 ```
 
 ### WebAssembly
@@ -108,31 +108,31 @@ pages and serve them locally. This example uses Python 3 on Windows.
 
 ```powershell
 cmake --preset windows-emcc-debug -DBUILD_ENABLE_EXAMPLES=ON
-cmake --build --preset windows-emcc-debug --target BouncingBall Fireworks PixelPainter MeteorCourier
+cmake --build --preset windows-emcc-debug --target bouncingball fireworks pixelpainter meteorcourier
 python -m http.server 8136 --bind 127.0.0.1 --directory build/windows-emcc-debug/example
 ```
 
-Open [Bouncing Ball](http://127.0.0.1:8136/BouncingBall.html),
-[Fireworks](http://127.0.0.1:8136/Fireworks.html),
-[Pixel Painter](http://127.0.0.1:8136/PixelPainter.html) or
-[Meteor Courier](http://127.0.0.1:8136/MeteorCourier.html) in a WebGPU-capable browser.
+Open [Bouncing Ball](http://127.0.0.1:8136/bouncingball.html),
+[Fireworks](http://127.0.0.1:8136/fireworks.html),
+[Pixel Painter](http://127.0.0.1:8136/pixelpainter.html) or
+[Meteor Courier](http://127.0.0.1:8136/meteorcourier.html) in a WebGPU-capable browser.
 Press Ctrl+C in the terminal to stop the server.
 
 ## What to look for
 
-- **Bouncing Ball** shows the event and drawing loop in [one file](BouncingBall/main.cpp).
+- **Bouncing Ball** shows the event and drawing loop in [one file](bouncingball/main.cpp).
   It uses elapsed seconds to move the ball, checks the window size each frame
   and draws smaller, more transparent copies at earlier positions.
-- **Fireworks** combines mouse and touch handlers with [`fungl::Overloaded`](Fireworks/main.cpp).
-  Each [`Spark`](Fireworks/Spark.h) is a custom drawable. Its `draw` method
+- **Fireworks** combines mouse and touch handlers with [`fungl::Overloaded`](fireworks/main.cpp).
+  Each [`Spark`](fireworks/Spark.h) is a custom drawable. Its `draw` method
   traces the last part of the spark's flight with short lines and layers
   translucent circles around the tip.
-- **Pixel Painter** [edits the pixels](PixelPainter/Painter.h) of a `fungl::Image`.
-  After an edit, [the main loop](PixelPainter/main.cpp) uploads one new texture
-  that [both sprites](PixelPainter/draw.h) share. [PNG export](PixelPainter/exportPng.h)
+- **Pixel Painter** [edits the pixels](pixelpainter/Painter.h) of a `fungl::Image`.
+  After an edit, [the main loop](pixelpainter/main.cpp) uploads one new texture
+  that [both sprites](pixelpainter/draw.h) share. [PNG export](pixelpainter/exportPng.h)
   reads the original image using `savePng` on desktop or `encodePng` in the browser.
-- **Meteor Courier** converts [keyboard and controller events](MeteorCourier/Controls.h)
-  into one steering direction. The [game loop](MeteorCourier/Game.h) handles
-  collisions in fixed coordinates. The [renderer](MeteorCourier/View.h) scales
-  the playfield to the window, rotates the [ship](MeteorCourier/Ship.h) around
-  its center and animates the exhaust from a [sprite sheet](MeteorCourier/Artwork.h).
+- **Meteor Courier** converts [keyboard and controller events](meteorcourier/Controls.h)
+  into one steering direction. The [game loop](meteorcourier/Game.h) handles
+  collisions in fixed coordinates. The [renderer](meteorcourier/View.h) scales
+  the playfield to the window, rotates the [ship](meteorcourier/Ship.h) around
+  its center and animates the exhaust from a [sprite sheet](meteorcourier/Artwork.h).
