@@ -1,6 +1,6 @@
 ---
 name: fungl-style-guide
-description: Apply fungl's conventions for C++ file organization, error handling, filesystem paths, STL free functions, test filenames, and CMake function definitions when writing or reviewing C++ or CMake code.
+description: Apply fungl's conventions for C++ file organization, error handling, filesystem paths, STL free functions, test filenames, example names, and CMake function definitions when writing or reviewing C++ or CMake code.
 ---
 
 # fungl style guide
@@ -17,6 +17,11 @@ use `src/<Name>.ixx`.
 
 Register new partitions in `src/CMakeLists.txt` and re-export public ones
 through `src/Module.ixx` so callers can continue to use `import fungl;`.
+
+Keep headers focused on declarations and type definitions, including in
+`example/` and `test/`. Put function bodies, private helpers, and data tables
+in the corresponding `.cpp` file. Keep definitions in headers when callers
+need them, such as templates and shared compile-time constants.
 
 ## Blank lines around scopes
 
@@ -108,6 +113,14 @@ CTest presets. Apply those prefixes directly to manually registered CTest names.
 
 When renaming a test file, update its CMake source entries and documentation links.
 
+## Example names
+
+Use the same lowercase name for an example's folder, CMake target, and
+executable. For example, define `add_executable(pixelpainter main.cpp)` in
+`example/pixelpainter/CMakeLists.txt`. Use `pixelpainter`, `pixelpainter.exe`,
+or `pixelpainter.html` in commands and links for the corresponding platform.
+Keep the display name **Pixel Painter** in headings and the UI.
+
 ## CMake functions
 
 Define each project function in its own file under `cmake/`, named after the
@@ -117,7 +130,9 @@ Include the file before calling the function from `CMakeLists.txt`.
 ## Review checklist
 
 - [ ] Check that each class, struct, and concept has its own matching file.
+- [ ] Move implementation details out of headers wherever possible.
 - [ ] Separate scopes from surrounding statements and declarations with one blank line.
 - [ ] Use a single-step factory for fallible construction and test ownership transfers.
 - [ ] Use `std::filesystem::path` for C++ filesystem paths.
 - [ ] Prefer equivalent standard free functions for STL operations.
+- [ ] Match each example's lowercase folder, CMake target, and executable name.

@@ -7,18 +7,23 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${test_font}")
 file(SIZE "${test_font}" font_size)
 file(READ "${test_font}" font_bytes HEX)
 string(REGEX REPLACE "(..)" "0x\\1," font_bytes "${font_bytes}")
-configure_file(support/TestFont.h.in TestFont.h @ONLY)
+configure_file(support/TestFont.cpp.in TestFont.cpp @ONLY)
 
-add_executable(fungl-tests Event.test.cpp Triangle.test.cpp)
+add_executable(fungl-tests
+    Event.test.cpp
+    Triangle.test.cpp
+    support/TriangleWithBase.cpp
+    "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp"
+)
 target_link_libraries(fungl-tests PRIVATE fungl GTest::gtest_main)
-target_include_directories(fungl-tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_include_directories(fungl-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 
 if(EMSCRIPTEN)
     # The WebGPU test runs in a webview. Discover the unit tests separately in Node.js.
     add_subdirectory(vscode)
-    add_executable(fungl-unit-tests)
+    add_executable(fungl-unit-tests "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp")
     target_link_libraries(fungl-unit-tests PRIVATE fungl GTest::gtest_main)
-    target_include_directories(fungl-unit-tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_include_directories(fungl-unit-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_options(fungl-unit-tests PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1)
     set(discovery_target fungl-unit-tests)
     # A cold Node.js process can take over 30 seconds to load WebAssembly on CI.
@@ -32,6 +37,9 @@ else()
         EventTouch.test.cpp
         Sprite.test.cpp
         Window.test.cpp
+        support/CopyOnlyHandler.cpp
+        support/InputWindow.cpp
+        support/RecordCount.cpp
     )
     target_link_libraries(fungl-tests PRIVATE SDL3::SDL3)
     set(discovery_target fungl-tests)
@@ -50,6 +58,8 @@ target_sources(${discovery_target} PRIVATE
     Rectangle.test.cpp
     Text.test.cpp
     Texture.test.cpp
+    support/ExpectVertex.cpp
+    support/House.cpp
 )
 
 gtest_discover_tests(${discovery_target}

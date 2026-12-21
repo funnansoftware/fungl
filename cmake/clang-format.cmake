@@ -8,7 +8,7 @@ endif()
 
 set(format_sources)
 
-foreach(directory IN ITEMS src test)
+foreach(directory IN ITEMS src test example)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}"
         "${directory}/*.cpp" "${directory}/*.ixx" "${directory}/*.h" "${directory}/*.hpp")
     list(APPEND format_sources ${sources})

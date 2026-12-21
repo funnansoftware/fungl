@@ -3,7 +3,7 @@
 import std;
 import fungl;
 
-#include "TestFont.h"
+#include "support/TestFont.h"
 #include "support/TriangleWithBase.h"
 
 namespace
@@ -197,7 +197,7 @@ namespace
         {
             ASSERT_TRUE(window_) << window_.error().message;
             constexpr float fontSize = 32;
-            const auto font = fungl::Font::create(test::fontData(), fontSize);
+            const auto font = fungl::Font::create(test::FontData(), fontSize);
             ASSERT_TRUE(font) << font.error().message;
             auto label = fungl::Text::create(*font, u8"fungl\nT\u00E9st");
             ASSERT_TRUE(label) << label.error().message;

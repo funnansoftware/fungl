@@ -7,7 +7,7 @@ import :error;
 import :font;
 import :point;
 import :size;
-export import :text_mask;
+import :text_mask;
 
 export namespace fungl
 {

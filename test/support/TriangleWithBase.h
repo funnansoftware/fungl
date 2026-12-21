@@ -10,11 +10,7 @@ namespace test
         fungl::Triangle triangle;
         fungl::Rectangle base;
 
-        auto draw(fungl::DrawList& list) const -> void
-        {
-            list.draw(triangle);
-            list.draw(base);
-        }
+        auto draw(fungl::DrawList& list) const -> void;
     };
 }
 

@@ -1,0 +1,142 @@
+# fungl examples
+
+Each example has its own `CMakeLists.txt` and a `main.cpp` that imports
+`std` and `fungl`. All four run from any directory without external assets.
+
+## [Bouncing Ball](bouncingball/main.cpp)
+
+Resize the window to change the playing field. The ball changes color each
+time it hits an edge.
+
+## [Fireworks](fireworks/main.cpp)
+
+Click or tap to set off a burst at that point. Leave the window idle to
+watch the automatic show.
+
+## [Pixel Painter](pixelpainter/main.cpp)
+
+Edit the starter rocket or choose **Clear** for a blank 16×16 canvas. The
+checkerboard marks transparent pixels. The live preview shows the artwork
+without the grid.
+
+| Action | Controls |
+| --- | --- |
+| Paint | Select a swatch, then click, tap or drag on the grid. Press **P** to return to the pencil. |
+| Erase | Choose **Eraser** or press **E**. Right-drag to erase temporarily. |
+| Undo | Choose **Undo** or press **Z**. A stroke or Clear counts as one step. The editor keeps up to 32 steps. |
+| Save | Choose **Export PNG** or press **S** to export the 16×16 image with transparency. |
+
+On desktop, exports go to the working directory as `pixel-painter.png`,
+`pixel-painter-1.png` and so on. The terminal shows the filename. In a
+browser, export starts a PNG download.
+
+## [Meteor Courier](meteorcourier/main.cpp)
+
+Collect five blue crystals, then steer into the green docking gate near the
+top of the screen. A meteor costs one of your three hearts. A gold shield
+briefly protects you after a hit. Try to beat your delivery time on the
+next flight.
+
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Steer | WASD or arrow keys | Left stick or D-pad |
+| Launch, resume or fly again | Space or Enter | Bottom face button (`South`) |
+| Pause or resume | P or Escape | Start |
+
+The game pauses when the window loses focus. Stick movement is proportional
+to how far you push it beyond the dead zone.
+
+### Fly your Pixel Painter ship
+
+1. In [Pixel Painter](#pixel-painter), draw your ship facing up with its
+   cockpit near the center. Erase the background to keep it transparent.
+2. Choose **Export PNG**. The game accepts a 16×16 image with at least one
+   visible pixel. Every design uses the same collision radius.
+3. On the launch screen, press **L**. The desktop game loads
+   `pixel-painter.png` from the working directory. The browser opens a
+   file picker and reads the selected PNG locally.
+
+For a numbered export or a file in another directory, pass its path when
+starting the desktop game. Press **L** on the launch screen to reload that path.
+
+```powershell
+.\build\windows-debug\example\meteorcourier.exe ".\pixel-painter-1.png"
+```
+
+```sh
+./build/linux-gcc-debug/example/meteorcourier "./pixel-painter-1.png"
+```
+
+## Build and run
+
+Set up the [build tools](../README.md#building) for your platform, then run
+the commands below from the repository root. CMake builds all four examples
+by default. To build only Pixel Painter, for example, add `--target pixelpainter`
+to the build command.
+
+If you previously disabled examples in this build directory, reconfigure
+once with `-DBUILD_ENABLE_EXAMPLES=ON`. To skip the test dependencies, add
+`-DBUILD_ENABLE_TESTS=OFF` to the configure command.
+
+### Windows
+
+Use an x64 Visual Studio Developer PowerShell. Run one example at a time.
+
+```powershell
+cmake --preset windows-debug
+cmake --build --preset windows-debug
+.\build\windows-debug\example\bouncingball.exe
+.\build\windows-debug\example\fireworks.exe
+.\build\windows-debug\example\pixelpainter.exe
+.\build\windows-debug\example\meteorcourier.exe
+```
+
+### Linux and macOS
+
+The commands below use the Linux GCC preset. On Apple Silicon, substitute
+`arm64-macos-clang-debug` for `linux-gcc-debug` throughout.
+
+```sh
+cmake --preset linux-gcc-debug
+cmake --build --preset linux-gcc-debug
+./build/linux-gcc-debug/example/bouncingball
+./build/linux-gcc-debug/example/fireworks
+./build/linux-gcc-debug/example/pixelpainter
+./build/linux-gcc-debug/example/meteorcourier
+```
+
+### WebAssembly
+
+After [setting up Emscripten](../README.md#webassembly), build the HTML
+pages and serve them locally. This example uses Python 3 on Windows.
+
+```powershell
+cmake --preset windows-emcc-debug
+cmake --build --preset windows-emcc-debug
+python -m http.server 8136 --bind 127.0.0.1 --directory build/windows-emcc-debug/example
+```
+
+Open [Bouncing Ball](http://127.0.0.1:8136/bouncingball.html),
+[Fireworks](http://127.0.0.1:8136/fireworks.html),
+[Pixel Painter](http://127.0.0.1:8136/pixelpainter.html) or
+[Meteor Courier](http://127.0.0.1:8136/meteorcourier.html) in a WebGPU-capable browser.
+Press Ctrl+C in the terminal to stop the server.
+
+## What to look for
+
+- **Bouncing Ball** shows the event and drawing loop in [one file](bouncingball/main.cpp).
+  It uses elapsed seconds to move the ball, checks the window size each frame
+  and draws smaller, more transparent copies at earlier positions.
+- **Fireworks** combines mouse and touch handlers with [`fungl::Overloaded`](fireworks/main.cpp).
+  Each [`Spark`](fireworks/Spark.cpp) is a custom drawable. Its `draw` method
+  traces the last part of the spark's flight with short lines and layers
+  translucent circles around the tip.
+- **Pixel Painter** [edits the pixels](pixelpainter/Painter.cpp) of a `fungl::Image`.
+  After an edit, [the main loop](pixelpainter/main.cpp) uploads one new texture
+  that [both sprites](pixelpainter/draw.cpp) share. [PNG export](pixelpainter/exportPng.cpp)
+  reads the original image using `savePng` on desktop or `encodePng` in the browser.
+- **Meteor Courier** converts [keyboard and controller events](meteorcourier/Controls.cpp)
+  into one steering direction. The [game loop](meteorcourier/Game.cpp) handles
+  collisions in fixed coordinates. The [renderer](meteorcourier/View.cpp) scales
+  the playfield to the window, rotates the [ship](meteorcourier/Ship.cpp) around
+  its center and animates the exhaust from a [sprite sheet](meteorcourier/Artwork.cpp).

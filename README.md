@@ -1,8 +1,11 @@
 # fungl
 
 fungl is a C++23 window and drawing library. Use `import fungl` to access its
-public API. The [triangle test](test/Triangle.test.cpp) draws shapes, sprites
-and multiline text in one frame.
+public API. Explore the [working examples](example/README.md) to animate
+a bouncing ball, launch fireworks or paint a spaceship and fly it in
+[Meteor Courier](example/README.md#meteor-courier). The
+[triangle test](test/Triangle.test.cpp) draws shapes, sprites and multiline
+text in one frame.
 
 Create and use windows on the main thread. `fungl::Window::create()` returns
 `std::expected<fungl::Window, fungl::Error>`. A successful result contains
@@ -397,6 +400,10 @@ Use CMake 4.5, Ninja and a C++23 compiler with `import std` support. The presets
 use vcpkg to install SDL3, SDL3_image, SDL3_ttf and FreeType for the target, and the
 Slang compiler (`shader-slang`) for the build host.
 
+The default build includes all four [examples](example/README.md). To skip
+them, add `-DBUILD_ENABLE_EXAMPLES=OFF` when configuring a preset. You can
+build the examples with or without tests.
+
 Edit [Triangle.slang](src/Triangle.slang) for all backends. CMake runs
 `slangc` at build time and embeds the results in fungl. Windows and Linux
 builds generate SPIR-V for Vulkan and DXIL for Direct3D 12 using vcpkg's DXC.
@@ -526,14 +533,17 @@ cmake --build --preset linux-clang-debug --target clang-tidy-diff
 cmake --build --preset linux-clang-debug --target clang-tidy
 ```
 
-- `clang-format-check` checks C++ sources, module interfaces and headers under
-  `src/` and `test/`. Use `--target clang-format` to apply the changes in place.
+The checks cover `src/`, `test/` and `example/`. The clang-tidy targets skip
+the test or example directory when you disable that part of the build.
+
+- `clang-format-check` checks C++ sources, module interfaces and headers.
+  Use `--target clang-format` to apply the changes in place.
 - `clang-tidy-changed` checks each changed C++ source, module interface and
-  header under `src/` and `test/` in full. It includes renamed files and files
-  where you only removed lines. It requires Git and `xargs`.
+  header in full. It includes renamed files and files where you only removed
+  lines. It requires Git and `xargs`.
 - `clang-tidy-diff` uses `clang-tidy-diff.py` for local feedback on changed lines.
-- `clang-tidy` checks all project translation units in the compilation database
-  and reports diagnostics in the source and test headers they include.
+- `clang-tidy` checks the project's translation units in the compilation
+  database and reports diagnostics in the headers they include.
 
 Both Git targets compare tracked files in the working tree with `origin/main`
 by default. Stage new files to include them. To choose another base, configure

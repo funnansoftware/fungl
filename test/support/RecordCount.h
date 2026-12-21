@@ -10,10 +10,7 @@ namespace test
     {
         std::reference_wrapper<std::vector<std::size_t>> counts;
 
-        auto draw(fungl::DrawList& list) const -> void
-        {
-            counts.get().push_back(std::size(list.triangles()));
-        }
+        auto draw(fungl::DrawList& list) const -> void;
     };
 }
 

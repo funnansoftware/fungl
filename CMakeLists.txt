@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.31)
 
+option(BUILD_ENABLE_EXAMPLES "Build fungl examples" ON)
 option(BUILD_ENABLE_TESTS "Build fungl tests" OFF)
 option(BUILD_ENABLE_COVERAGE "Instrument fungl and its tests for LLVM coverage" OFF)
 
@@ -20,6 +21,10 @@ set(CMAKE_CXX_MODULE_STD ON)
 find_package(SDL3 3.4 CONFIG REQUIRED)
 
 add_subdirectory(src)
+
+if(BUILD_ENABLE_EXAMPLES)
+    add_subdirectory(example)
+endif()
 
 if(BUILD_ENABLE_TESTS)
     enable_testing()

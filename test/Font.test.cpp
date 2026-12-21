@@ -3,7 +3,7 @@
 import std;
 import fungl;
 
-#include "TestFont.h"
+#include "support/TestFont.h"
 
 namespace
 {
@@ -20,14 +20,14 @@ namespace
 
 UNIT_TEST_F(Font, RejectsInvalidDataAndSizes)
 {
-    const auto invalid = fungl::Font::create(test::fontData().first(4), PointSize);
+    const auto invalid = fungl::Font::create(test::FontData().first(4), PointSize);
     ASSERT_FALSE(invalid);
     EXPECT_EQ(invalid.error().code, fungl::ErrorCode::FontLoadFailed);
     EXPECT_FALSE(std::empty(invalid.error().message));
 
     for (const float pointSize : {0.0F, -1.0F, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()})
     {
-        const auto failed = fungl::Font::create(test::fontData(), pointSize);
+        const auto failed = fungl::Font::create(test::FontData(), pointSize);
         ASSERT_FALSE(failed);
         EXPECT_EQ(failed.error().code, fungl::ErrorCode::FontLoadFailed);
     }
@@ -35,7 +35,7 @@ UNIT_TEST_F(Font, RejectsInvalidDataAndSizes)
 
 UNIT_TEST_F(Font, OwnsTheFontBytesAcrossMoves)
 {
-    const auto data = test::fontData();
+    const auto data = test::FontData();
     std::vector<std::byte> bytes(std::begin(data), std::end(data));
     auto created = fungl::Font::create(bytes, PointSize);
     ASSERT_TRUE(created) << created.error().message;
@@ -52,15 +52,15 @@ UNIT_TEST_F(Font, OwnsTheFontBytesAcrossMoves)
 
 UNIT_TEST_F(Font, KeepsTheActiveFaceUsableAcrossFailureAndMoveAssignment)
 {
-    auto font = fungl::Font::create(test::fontData(), PointSize);
+    auto font = fungl::Font::create(test::FontData(), PointSize);
     ASSERT_TRUE(font) << font.error().message;
-    const auto failed = fungl::Font::create(test::fontData().first(4), PointSize);
+    const auto failed = fungl::Font::create(test::FontData().first(4), PointSize);
     ASSERT_FALSE(failed);
     EXPECT_EQ(failed.error().code, fungl::ErrorCode::FontLoadFailed);
     const auto before = font->measure("A");
     ASSERT_TRUE(before) << before.error().message;
 
-    auto replacement = fungl::Font::create(test::fontData(), PointSize * 2);
+    auto replacement = fungl::Font::create(test::FontData(), PointSize * 2);
     ASSERT_TRUE(replacement) << replacement.error().message;
     *font = std::move(*replacement);
     const auto after = font->measure("A");
@@ -71,7 +71,7 @@ UNIT_TEST_F(Font, KeepsTheActiveFaceUsableAcrossFailureAndMoveAssignment)
 
 UNIT_TEST_F(Font, MeasuresUtf8UsingTheWidestLine)
 {
-    const auto font = fungl::Font::create(test::fontData(), PointSize);
+    const auto font = fungl::Font::create(test::FontData(), PointSize);
     ASSERT_TRUE(font) << font.error().message;
     const auto single = font->measure("A");
     const auto multiple = font->measure(u8"A\nB\u00E9");
@@ -88,7 +88,7 @@ UNIT_TEST_F(Font, MeasuresUtf8UsingTheWidestLine)
 #ifndef __EMSCRIPTEN__
 UNIT_TEST_F(Font, RejectsEmptyPathsAndEmbeddedNulls)
 {
-    auto path = test::fontPath;
+    auto path = test::FontPath();
     path += std::filesystem::path::value_type{};
     path += "extra";
 
@@ -102,8 +102,8 @@ UNIT_TEST_F(Font, RejectsEmptyPathsAndEmbeddedNulls)
 
 UNIT_TEST_F(Font, FileAndMemorySourcesHaveTheSameMetrics)
 {
-    const auto file = fungl::Font::create(test::fontPath, PointSize);
-    const auto memory = fungl::Font::create(test::fontData(), PointSize);
+    const auto file = fungl::Font::create(test::FontPath(), PointSize);
+    const auto memory = fungl::Font::create(test::FontData(), PointSize);
     ASSERT_TRUE(file) << file.error().message;
     ASSERT_TRUE(memory) << memory.error().message;
     const auto fromFile = file->measure("fungl");

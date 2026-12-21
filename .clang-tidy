@@ -14,7 +14,7 @@ Checks: "-*,
   performance-*"
 
 WarningsAsErrors: "*"
-HeaderFilterRegex: '.*[/\\](src|test|app|plugin)[/\\].*'
+HeaderFilterRegex: '.*[/\\](src|test|example|app|plugin)[/\\].*'
 ExcludeHeaderFilterRegex: '.*[/\\](build|vcpkg_installed)[/\\].*'
 FormatStyle: file
 UseColor: "true"
