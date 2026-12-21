@@ -2,10 +2,11 @@ export module fungl:text_mask;
 
 import std;
 import :size;
-import :texture_run;
 
 namespace fungl::detail
 {
+    // Text and TextureRun share this definition. A forward declaration in TextureRun triggers LNK1179 in MSVC Release builds.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
     struct TextMask
     {
         Size size{};
