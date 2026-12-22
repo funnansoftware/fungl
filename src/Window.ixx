@@ -11,6 +11,7 @@ import :error;
 export import :event_handler;
 import :events;
 import :graphics;
+import :overloaded;
 import :render_list;
 import :render_list_source;
 
@@ -42,41 +43,27 @@ export namespace fungl
         template <detail::EventHandler F>
         auto handleEvent(F&& f) -> void
         {
-            // An empty callback must stay empty when adapted to a different function type.
-            if constexpr (std::is_pointer_v<std::remove_cvref_t<F>> || requires { f.operator bool(); })
+            if (detail::IsEmptyHandler(f))
             {
-                if (!f)
-                {
-                    handleEvent(nullptr);
-                    return;
-                }
+                handleEvent(nullptr);
+                return;
             }
 
-            using Handler = std::decay_t<F>;
+            installEventHandler(std::forward<F>(f));
+        }
 
-#ifndef __cpp_lib_move_only_function
-            // std::function needs a copyable target. Only wrap move-only captures.
-            if constexpr (!std::is_copy_constructible_v<Handler>)
+        template <typename... F>
+            requires detail::EventHandlerSet<F...>
+        auto handleEvent(F&&... handlers) -> void
+        {
+            // Check each callback before combining potentially ambiguous bool conversions.
+            if ((detail::IsEmptyHandler(handlers) || ...))
             {
-                auto handler = std::make_shared<Handler>(std::forward<F>(f));
-                setEventHandler([handler = std::move(handler)](const Event& event) { return detail::InvokeHandler(*handler, event); });
+                handleEvent(nullptr);
+                return;
             }
-            else
-#endif
-            {
-                // An lvalue handler may be copyable even when it explicitly deletes its move constructor.
-                struct Adapter
-                {
-                    Handler handler;
 
-                    [[nodiscard]] auto operator()(const Event& event) -> std::expected<bool, Error>
-                    {
-                        return detail::InvokeHandler(handler, event);
-                    }
-                };
-
-                setEventHandler(Adapter{.handler = std::forward<F>(f)});
-            }
+            installEventHandler(Overloaded<std::decay_t<F>...>{std::forward<F>(handlers)...});
         }
 
         auto clear(Color color = {}) noexcept -> void;
@@ -114,6 +101,36 @@ export namespace fungl
         explicit Window(std::shared_ptr<Surface> surface) noexcept;
         auto setEventHandler(EventHandler handler) -> void;
         [[nodiscard]] auto pendingDrawList() noexcept -> std::shared_ptr<DrawList>;
+
+        template <detail::EventHandler F>
+        auto installEventHandler(F&& f) -> void
+        {
+            using Handler = std::decay_t<F>;
+
+#ifndef __cpp_lib_move_only_function
+            // std::function needs a copyable target. Only wrap move-only captures.
+            if constexpr (!std::is_copy_constructible_v<Handler>)
+            {
+                auto handler = std::make_shared<Handler>(std::forward<F>(f));
+                setEventHandler([handler = std::move(handler)](const Event& event) { return detail::InvokeHandler(*handler, event); });
+            }
+            else
+#endif
+            {
+                // An lvalue handler may be copyable even when it explicitly deletes its move constructor.
+                struct Adapter
+                {
+                    Handler handler;
+
+                    [[nodiscard]] auto operator()(const Event& event) -> std::expected<bool, Error>
+                    {
+                        return detail::InvokeHandler(handler, event);
+                    }
+                };
+
+                setEventHandler(Adapter{.handler = std::forward<F>(f)});
+            }
+        }
 
         // Event dispatch keeps the surface alive if a handler closes or replaces the window.
         std::shared_ptr<Surface> surface_;

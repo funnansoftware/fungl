@@ -4,7 +4,7 @@
 import std;
 import fungl;
 
-// A small bitmap alphabet shared by the two pixel art examples.
+// A small bitmap alphabet shared by the pixel art examples.
 struct PixelLabel
 {
     std::string_view text;

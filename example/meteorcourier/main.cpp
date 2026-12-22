@@ -45,7 +45,7 @@ namespace
     {
         using Keyboard = fungl::EventKeyboard;
         using WindowEvent = fungl::EventWindow;
-        window.handleEvent(fungl::Overloaded{
+        window.handleEvent(
             [&](const Keyboard& key)
             {
                 controls.handle(key);
@@ -71,8 +71,7 @@ namespace
                         game.pause();
                     }
                 }
-            },
-        });
+            });
     }
 
     [[nodiscard]] auto ReloadShip(Ship& ship, const std::filesystem::path& path) -> std::string_view

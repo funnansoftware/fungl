@@ -3,6 +3,7 @@ export module fungl:event_handler;
 import std;
 import :error;
 import :events;
+import :overloaded;
 
 namespace fungl::detail
 {
@@ -23,6 +24,35 @@ namespace fungl::detail
 
         return (std::invocable<Handler, T> || ...) && (valid.template operator()<T>() && ...);
     }(Event{});
+
+    // Check for duplicate base classes before instantiating Overloaded.
+    template <typename Handler, typename... F>
+    concept UniqueHandler = ((std::same_as<Handler, F> ? 1 : 0) + ...) == 1;
+
+    template <typename... F>
+    concept EventHandlerSet = sizeof...(F) > 1 && (EventHandler<F> && ...) && (UniqueHandler<std::decay_t<F>, std::decay_t<F>...> && ...)
+                              && requires { Overloaded<std::decay_t<F>...>{std::declval<F>()...}; } && []<typename... T>(const std::variant<T...>&)
+    {
+        // An ambiguous call and an unhandled event both fail std::invocable.
+        // Only allow the latter when none of the callbacks accept that event.
+        using Combined = Overloaded<std::decay_t<F>...>;
+        constexpr auto unambiguous = []<typename E>() { return std::invocable<Combined&, E> || !(std::invocable<std::decay_t<F>&, E> || ...); };
+
+        return (unambiguous.template operator()<T>() && ...);
+    }(Event{});
+
+    template <typename F>
+    [[nodiscard]] extern constexpr auto IsEmptyHandler(F& handler) -> bool
+    {
+        if constexpr (std::is_pointer_v<F> || requires { handler.operator bool(); })
+        {
+            return !handler;
+        }
+        else
+        {
+            return false;
+        }
+    }
 
     // False leaves the event to the default window behavior.
     template <EventHandler F>

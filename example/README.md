@@ -1,7 +1,7 @@
 # fungl examples
 
 Each example has its own `CMakeLists.txt` and a `main.cpp` that imports
-`std` and `fungl`. All four run from any directory without external assets.
+`std` and `fungl`. They run from any directory without external assets.
 
 ## [Bouncing Ball](bouncingball/main.cpp)
 
@@ -12,6 +12,14 @@ time it hits an edge.
 
 Click or tap to set off a burst at that point. Leave the window idle to
 watch the automatic show.
+
+## [Falling Sand](fallingsand/main.cpp)
+
+Hold the left mouse button or touch the playfield to pour sand. Drag to
+move the stream. Grains fall straight down, slide around obstacles and
+stack into piles. Right-drag to dig a hole, or press **C** to clear the
+field. The counter in the upper right shows frames per second (FPS),
+averaged over half a second.
 
 ## [Pixel Painter](pixelpainter/main.cpp)
 
@@ -70,7 +78,7 @@ starting the desktop game. Press **L** on the launch screen to reload that path.
 ## Build and run
 
 Set up the [build tools](../README.md#building) for your platform, then run
-the commands below from the repository root. CMake builds all four examples
+the commands below from the repository root. CMake builds all examples
 by default. To build only Pixel Painter, for example, add `--target pixelpainter`
 to the build command.
 
@@ -87,6 +95,7 @@ cmake --preset windows-debug
 cmake --build --preset windows-debug
 .\build\windows-debug\example\bouncingball.exe
 .\build\windows-debug\example\fireworks.exe
+.\build\windows-debug\example\fallingsand.exe
 .\build\windows-debug\example\pixelpainter.exe
 .\build\windows-debug\example\meteorcourier.exe
 ```
@@ -101,6 +110,7 @@ cmake --preset linux-gcc-debug
 cmake --build --preset linux-gcc-debug
 ./build/linux-gcc-debug/example/bouncingball
 ./build/linux-gcc-debug/example/fireworks
+./build/linux-gcc-debug/example/fallingsand
 ./build/linux-gcc-debug/example/pixelpainter
 ./build/linux-gcc-debug/example/meteorcourier
 ```
@@ -118,6 +128,7 @@ python -m http.server 8136 --bind 127.0.0.1 --directory build/windows-emcc-debug
 
 Open [Bouncing Ball](http://127.0.0.1:8136/bouncingball.html),
 [Fireworks](http://127.0.0.1:8136/fireworks.html),
+[Falling Sand](http://127.0.0.1:8136/fallingsand.html),
 [Pixel Painter](http://127.0.0.1:8136/pixelpainter.html) or
 [Meteor Courier](http://127.0.0.1:8136/meteorcourier.html) in a WebGPU-capable browser.
 Press Ctrl+C in the terminal to stop the server.
@@ -127,10 +138,13 @@ Press Ctrl+C in the terminal to stop the server.
 - **Bouncing Ball** shows the event and drawing loop in [one file](bouncingball/main.cpp).
   It uses elapsed seconds to move the ball, checks the window size each frame
   and draws smaller, more transparent copies at earlier positions.
-- **Fireworks** combines mouse and touch handlers with [`fungl::Overloaded`](fireworks/main.cpp).
+- **Fireworks** passes [mouse and touch callbacks](fireworks/main.cpp) to a single `handleEvent()` call.
   Each [`Spark`](fireworks/Spark.cpp) is a custom drawable. Its `draw` method
   traces the last part of the spark's flight with short lines and layers
   translucent circles around the tip.
+- **Falling Sand** uses a [pixel grid](fallingsand/Sand.cpp) as both the
+  simulation state and the image for a single sprite. The [main loop](fallingsand/main.cpp)
+  advances gravity in fixed steps and reuses the texture once the grains settle.
 - **Pixel Painter** [edits the pixels](pixelpainter/Painter.cpp) of a `fungl::Image`.
   After an edit, [the main loop](pixelpainter/main.cpp) uploads one new texture
   that [both sprites](pixelpainter/draw.cpp) share. [PNG export](pixelpainter/exportPng.cpp)

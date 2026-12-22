@@ -5,6 +5,20 @@ import fungl;
 
 namespace
 {
+    template <typename... F>
+    concept CanRegister = requires(fungl::Window& window, F&&... handlers) { window.handleEvent(std::forward<F>(handlers)...); };
+
+    using Mouse = decltype([](const fungl::EventMouse&) {});
+    using Keyboard = decltype([](fungl::EventKeyboard) {});
+    static_assert(CanRegister<Mouse&, Keyboard>);
+    static_assert(CanRegister<Mouse, decltype([](const auto&) {})>);
+    static_assert(!CanRegister<>);
+    static_assert(!CanRegister<Mouse, std::nullptr_t>);
+    static_assert(!CanRegister<Mouse, decltype([](int) {})>);
+    static_assert(!CanRegister<Mouse, decltype([](fungl::EventTouch) { return false; })>);
+    static_assert(!CanRegister<Mouse, Mouse&, Keyboard>);
+    static_assert(!CanRegister<Mouse, decltype([](const fungl::EventMouse&) {}), Keyboard>);
+
     class Event : public ::testing::Test
     {
     protected:
@@ -17,7 +31,7 @@ namespace
 
         auto installHandlers(std::vector<int>& order) -> void
         {
-            window_->handleEvent(fungl::Overloaded{
+            window_->handleEvent(
                 [&order](fungl::EventMouse event)
                 {
                     if (event.device == Device)
@@ -50,8 +64,7 @@ namespace
                     {
                         order.push_back(4);
                     }
-                },
-            });
+                });
         }
 
         [[nodiscard]] auto window() -> fungl::Window&
@@ -79,4 +92,70 @@ GPU_TEST_F(Event, MixedHandlersResumeWithUndeliveredInputAfterFailure)
     EXPECT_EQ(order, (std::vector{1, 2}));
     ASSERT_TRUE(window().processEvents());
     EXPECT_EQ(order, (std::vector{1, 2, 3, 4, 1}));
+}
+
+GPU_TEST_F(Event, VariadicHandlersReplaceAnExplicitVisitorAndPreserveDefaultClose)
+{
+    int presses{};
+    const auto onKey = [&presses](const fungl::EventKeyboard& event)
+    {
+        if (event.device == Device)
+        {
+            ++presses;
+        }
+    };
+
+    window().handleEvent(fungl::Overloaded{onKey, [](fungl::EventWindow) {}});
+    window().sendEvent(fungl::EventKeyboard{.device = Device});
+    window().sendEvent(fungl::EventWindow{.type = fungl::EventWindow::Type::Closed});
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(window().isOpen());
+
+    window().handleEvent(onKey, [](fungl::EventMouse) {});
+    window().sendEvent(fungl::EventKeyboard{.device = Device});
+    window().sendEvent(fungl::EventWindow{.type = fungl::EventWindow::Type::Closed});
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_EQ(presses, 2);
+    EXPECT_FALSE(window().isOpen());
+}
+
+GPU_TEST_F(Event, SpecificHandlerWinsOverFallbackUntilRegistrationIsCleared)
+{
+    std::vector<int> order;
+    window().handleEvent(
+        [&order](const fungl::Event& event)
+        {
+            if (const auto* key = std::get_if<fungl::EventKeyboard>(&event); key && key->device == Device)
+            {
+                order.push_back(2);
+            }
+        },
+        [&order](const fungl::EventMouse& event)
+        {
+            if (event.device == Device)
+            {
+                order.push_back(1);
+            }
+        });
+    window().sendEvent(fungl::EventMouse{.device = Device});
+    window().sendEvent(fungl::EventKeyboard{.device = Device});
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_EQ(order, (std::vector{1, 2}));
+
+    window().handleEvent(nullptr);
+    window().sendEvent(fungl::EventMouse{.device = Device});
+    window().sendEvent(fungl::EventKeyboard{.device = Device});
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_EQ(order, (std::vector{1, 2}));
+}
+
+GPU_TEST_F(Event, EmptyCallbackClearsTheWholeRegistration)
+{
+    const std::function<void(fungl::EventWindow)> onWindow = [](fungl::EventWindow) {};
+    const std::function<void(fungl::EventTouch)> empty;
+    window().handleEvent(onWindow);
+    window().handleEvent(onWindow, empty);
+    window().sendEvent(fungl::EventWindow{.type = fungl::EventWindow::Type::Closed});
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_FALSE(window().isOpen());
 }

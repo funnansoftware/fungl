@@ -2,7 +2,8 @@
 
 fungl is a C++23 window and drawing library. Use `import fungl` to access its
 public API. Explore the [working examples](example/README.md) to animate
-a bouncing ball, launch fireworks or paint a spaceship and fly it in
+a bouncing ball, launch fireworks, [pour sand](example/README.md#falling-sand)
+or paint a spaceship and fly it in
 [Meteor Courier](example/README.md#meteor-courier). The
 [triangle test](test/Triangle.test.cpp) draws shapes, sprites and multiline
 text in one frame.
@@ -68,15 +69,15 @@ reference, register it after moving the window into its final location.
 
 ## Input events
 
-Use `handleEvent()` to register one callback per window. Pass a lambda for a
-single event type or combine several with `fungl::Overloaded`. For example,
-this handler moves a rectangle with the mouse and closes the window on Escape.
-Keep the rectangle alive while the handler is installed.
+Pass one or more lambdas to `window.handleEvent()`. Each lambda declares
+the event type it handles. This example moves a rectangle with the mouse
+and closes the window on Escape. Keep the rectangle alive while the
+callbacks are installed.
 
 ```cpp
 auto attachInput(fungl::Window& window, fungl::Rectangle& panel) -> void
 {
-    window.handleEvent(fungl::Overloaded{
+    window.handleEvent(
         [&panel](const fungl::EventMouse& mouse)
         {
             if (mouse.type == fungl::EventMouse::Type::Moved && !mouse.synthetic)
@@ -92,15 +93,29 @@ auto attachInput(fungl::Window& window, fungl::Rectangle& panel) -> void
             {
                 window.close();
             }
-        },
-    });
+        });
 }
 ```
 
-Each call replaces the previous handler. Pass `nullptr` to remove it. A
-callback taking `const fungl::Event&` receives every event as a variant,
-including window events. Use `sendEvent(event)` to queue an event directly
-on a particular window. Events queued by a handler wait until the next poll.
+Each call replaces the window's entire registration. Pass `nullptr` to
+clear it. An empty callback such as an empty `std::function` also clears
+the registration. Callbacks can capture move-only state and return either
+`void` or `std::expected<void, fungl::Error>`.
+
+The compiler selects one callback per event using C++ overload resolution.
+Ambiguous matches are rejected at compile time. A callback taking
+`const fungl::Event&` receives every event as a variant when used alone,
+or acts as a fallback alongside typed handlers. Unhandled events keep
+their default behavior. If a callback handles window events, including
+through a fallback, call `window.close()` to accept a close request.
+
+You can still pass a reusable `fungl::Overloaded` visitor as a single
+argument. The multi-argument form uses the same inheritance-based
+overload set. Wrap free functions or `final` functors in typed lambdas
+when combining them with other handlers.
+
+Use `sendEvent(event)` to queue an event directly on a particular window.
+Events queued by a handler wait until the next poll.
 
 - [EventMouse](src/EventMouse.ixx) reports movement, button presses and
   releases with click counts, wheel scrolling, and window entry and exit.
@@ -436,7 +451,7 @@ Use CMake 4.5, Ninja and a C++23 compiler with `import std` support. The presets
 use vcpkg to install SDL3, SDL3_image, SDL3_ttf and FreeType for the target, and the
 Slang compiler (`shader-slang`) for the build host.
 
-The default build includes all four [examples](example/README.md). To skip
+The default build includes all [examples](example/README.md). To skip
 them, add `-DBUILD_ENABLE_EXAMPLES=OFF` when configuring a preset. You can
 build the examples with or without tests.
 

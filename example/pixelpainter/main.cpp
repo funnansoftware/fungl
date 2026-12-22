@@ -123,10 +123,7 @@ auto main() -> int
     std::optional<fungl::EventTouch> finger;
     using WindowEvent = fungl::EventWindow;
 
-    window->handleEvent(fungl::Overloaded{
-        [&](const Mouse& event) { HandleMouse(painter, layout, finger, event); },
-        [&](const Touch& event) { HandleTouch(painter, layout, finger, event); },
-        [&](const Keyboard& event) { HandleKeyboard(painter, event); },
+    window->handleEvent(
         [&](const WindowEvent& event) -> std::expected<void, fungl::Error>
         {
             if (event.type == WindowEvent::Type::Closed)
@@ -149,7 +146,8 @@ auto main() -> int
 
             return {};
         },
-    });
+        [&](const Mouse& event) { HandleMouse(painter, layout, finger, event); },
+        [&](const Touch& event) { HandleTouch(painter, layout, finger, event); }, [&](const Keyboard& event) { HandleKeyboard(painter, event); });
 
     while (window->isOpen())
     {

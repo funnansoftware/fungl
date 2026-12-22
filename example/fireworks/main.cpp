@@ -79,7 +79,7 @@ try
     };
 
     // A touch can also produce a synthetic mouse event, and vice versa.
-    window->handleEvent(fungl::Overloaded{
+    window->handleEvent(
         [&launch](const fungl::EventMouse& mouse)
         {
             if (!mouse.synthetic && mouse.type == fungl::EventMouse::Type::ButtonPressed)
@@ -93,8 +93,7 @@ try
             {
                 launch(touch.position);
             }
-        },
-    });
+        });
 
     constexpr float interval = 0.65F;
     constexpr float left = 0.18F;
