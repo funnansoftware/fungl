@@ -29,11 +29,11 @@ export namespace fungl
         friend class Text;
         struct Face;
 
-        explicit Font(std::unique_ptr<Face> face) noexcept;
-        [[nodiscard]] static auto fromStream(std::unique_ptr<Face> face, float size) -> std::expected<Font, Error>;
-        [[nodiscard]] auto prepare(std::span<const std::byte> utf8) const -> std::expected<std::string, Error>;
+        explicit Font(std::shared_ptr<Face> face) noexcept;
+        [[nodiscard]] static auto fromStream(std::shared_ptr<Face> face, float size) -> std::expected<Font, Error>;
         [[nodiscard]] auto measureBytes(std::span<const std::byte> utf8) const -> std::expected<Size, Error>;
 
-        std::unique_ptr<Face> face_;
+        // A Text keeps its original face alive for later edits.
+        std::shared_ptr<Face> face_;
     };
 }

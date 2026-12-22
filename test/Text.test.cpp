@@ -9,6 +9,17 @@ import fungl;
 namespace
 {
     static_assert(fungl::Drawable<fungl::Text>);
+    static_assert(std::same_as<decltype(fungl::Text::text), std::string>);
+    constexpr fungl::Size TestCharacter{.width = 24, .height = 32};
+    constexpr fungl::Size BitmapCharacter{.width = 5, .height = 7};
+
+    auto ExpectSize(const fungl::Text& label, fungl::Size expected) -> void
+    {
+        const auto size = label.size();
+        ASSERT_TRUE(size) << size.error().message;
+        EXPECT_EQ(size->width, expected.width);
+        EXPECT_EQ(size->height, expected.height);
+    }
 
     class Text : public ::testing::Test
     {
@@ -37,14 +48,104 @@ namespace
             ASSERT_TRUE(text) << text.error().message;
             EXPECT_EQ(size->width, 120);
             EXPECT_EQ(size->height, 96);
-            EXPECT_EQ(text->size().width, size->width);
-            EXPECT_EQ(text->size().height, size->height);
+            ExpectSize(*text, *size);
         }
 
     private:
         static constexpr float PointSize = 32;
         std::expected<fungl::Font, fungl::Error> font_{fungl::Font::create(test::FontData(), PointSize)};
     };
+}
+
+UNIT_TEST(DefaultText, MeasuresTheCurrentStringAndScaleBeforeDrawing)
+{
+    constexpr fungl::Size hello{.width = 29, .height = 7};
+    constexpr fungl::Size doubled{.width = 58, .height = 14};
+    constexpr fungl::Size threeLines{.width = 70, .height = 46};
+    constexpr fungl::Size twoLines{.width = 70, .height = 30};
+    fungl::Text value;
+    ExpectSize(value, {});
+    value.text = "hello";
+    ExpectSize(value, hello);
+    value.scale = 2;
+    ExpectSize(value, doubled);
+    value.text += "\nworld!\r\n";
+    ExpectSize(value, threeLines);
+    value.text.erase(0, value.text.find('\n') + 1);
+    ExpectSize(value, twoLines);
+    value.text.clear();
+    ExpectSize(value, {});
+    fungl::DrawList list;
+    list.draw(value);
+    EXPECT_TRUE(list.status());
+    EXPECT_TRUE(std::empty(list.triangles()));
+}
+
+UNIT_TEST(DefaultText, DrawsPrintableAsciiAndOneReplacementPerUnsupportedCodePoint)
+{
+    fungl::Text value;
+    fungl::DrawList list;
+
+    for (char letter = '!'; letter <= '~'; ++letter)
+    {
+        list.clear();
+        value.text = letter;
+        list.draw(value);
+        ASSERT_TRUE(list.status());
+        EXPECT_FALSE(std::empty(list.triangles())) << letter;
+    }
+
+    value.text = "\xC3\xA9\xF0\x9F\x98\x80";
+    constexpr fungl::Size replacements{.width = 11, .height = 7};
+    ExpectSize(value, replacements);
+    list.clear();
+    list.draw(value);
+    ASSERT_TRUE(list.status());
+    EXPECT_FALSE(std::empty(list.triangles()));
+}
+
+UNIT_TEST(DefaultText, DrawCapturesIndependentGeometryAcrossEdits)
+{
+    fungl::Text value;
+    value.text = "A";
+    fungl::DrawList list;
+    list.draw(value);
+    value.text.front() = 'B';
+    value.scale = 2;
+    list.draw(value);
+    value.text.clear();
+    list.draw(value);
+    ASSERT_TRUE(list.status());
+
+    const auto triangles = list.triangles();
+    ASSERT_EQ(std::size(triangles), 4U);
+    const auto& first = triangles.front();
+    const auto& second = triangles.last<2>().front();
+    EXPECT_FLOAT_EQ(first.back().x, 5);
+    EXPECT_FLOAT_EQ(first.back().y, 7);
+    EXPECT_FLOAT_EQ(second.back().x, 10);
+    EXPECT_FLOAT_EQ(second.back().y, 14);
+    const auto a = first.front().texCoord;
+    const auto b = second.front().texCoord;
+    EXPECT_TRUE(a.x != b.x || a.y != b.y);
+}
+
+UNIT_TEST(DefaultText, RejectsInvalidScalesAndRecoversWithTheSameString)
+{
+    fungl::Text value;
+    value.text = "A";
+    ASSERT_TRUE(value.prepare());
+
+    for (const int scale : {0, -1, std::numeric_limits<int>::max()})
+    {
+        value.scale = scale;
+        const auto size = value.size();
+        ASSERT_FALSE(size);
+        EXPECT_EQ(size.error().code, fungl::ErrorCode::TextRenderingFailed);
+    }
+
+    value.scale = 1;
+    ExpectSize(value, BitmapCharacter);
 }
 
 UNIT_TEST_F(Text, EmptyTextHasNoSizeOrGeometry)
@@ -55,8 +156,7 @@ UNIT_TEST_F(Text, EmptyTextHasNoSizeOrGeometry)
     ASSERT_TRUE(text) << text.error().message;
     EXPECT_EQ(size->width, 0);
     EXPECT_EQ(size->height, 0);
-    EXPECT_EQ(text->size().width, 0);
-    EXPECT_EQ(text->size().height, 0);
+    ExpectSize(*text, {});
     fungl::DrawList list;
     list.draw(*text);
     EXPECT_TRUE(std::empty(list.triangles()));
@@ -82,15 +182,15 @@ UNIT_TEST_F(Text, UsesOnlyTheSuppliedUtf8CodeUnits)
     ASSERT_TRUE(text) << text.error().message;
     EXPECT_EQ(measured->width, expected->width);
     EXPECT_EQ(measured->height, expected->height);
-    EXPECT_EQ(text->size().width, expected->width);
-    EXPECT_EQ(text->size().height, expected->height);
+    EXPECT_EQ(text->text, "\xC3\xA9\rA");
+    ExpectSize(*text, *expected);
 }
 
 UNIT_TEST_F(Text, WhitespaceHasMetricsWithoutVisibleTriangles)
 {
     const auto text = fungl::Text::create(font(), " ");
     ASSERT_TRUE(text) << text.error().message;
-    EXPECT_EQ(text->size().width, 24);
+    ExpectSize(*text, TestCharacter);
     fungl::DrawList list;
     list.draw(*text);
     EXPECT_TRUE(std::empty(list.triangles()));
@@ -111,11 +211,102 @@ UNIT_TEST_F(Text, RejectsEmbeddedNullsWithoutTruncating)
     EXPECT_FALSE(fungl::Text::create(font(), utf8));
 }
 
+UNIT_TEST_F(Text, ReusesLoadedFontForEditsAndIndependentCopiesAfterFontDestruction)
+{
+    constexpr fungl::Size pair{.width = 48, .height = 32};
+    constexpr fungl::Size scaledWord{.width = 240, .height = 64};
+    auto value = textWithTemporaryFont("A");
+    ASSERT_TRUE(value) << value.error().message;
+    auto copy = *value;
+    value->text += "B";
+    ASSERT_TRUE(value->prepare());
+    ExpectSize(*value, pair);
+    ExpectSize(copy, TestCharacter);
+    copy.text = "fungl";
+    copy.scale = 2;
+    ExpectSize(copy, scaledWord);
+    ExpectSize(*value, pair);
+}
+
+UNIT_TEST_F(Text, DoesNotSubstituteTheBitmapFontForAMovedFromFont)
+{
+    auto original = textWithTemporaryFont("A");
+    ASSERT_TRUE(original);
+    fungl::Text invalid{font()};
+    invalid.text = "A";
+    const auto prepared = invalid.prepare();
+    ASSERT_FALSE(prepared);
+    EXPECT_EQ(prepared.error().code, fungl::ErrorCode::TextRenderingFailed);
+    EXPECT_FALSE(fungl::Text::create(font(), "A"));
+    ExpectSize(*original, TestCharacter);
+}
+
+UNIT_TEST_F(Text, RemeasuresDirectEditsWithTheOriginalFont)
+{
+    fungl::Text value{font()};
+
+    for (const auto* content : {"AB\nA", "A\nAB", "A\r\n\r\nB", "AB\r", "", "A\n\xC3\xA9"})
+    {
+        value.text = content;
+        const auto measured = font().measure(content);
+        ASSERT_TRUE(measured) << measured.error().message;
+        ExpectSize(value, *measured);
+    }
+}
+
+UNIT_TEST_F(Text, PreservesTrailingSpacesAndEmptyLinesDuringEdits)
+{
+    fungl::Text value{font()};
+    value.text = "A  \nB  ";
+    const auto measured = font().measure(value.text);
+    ASSERT_TRUE(measured) << measured.error().message;
+    EXPECT_EQ(measured->width, 72);
+    EXPECT_EQ(measured->height, 64);
+    ExpectSize(value, *measured);
+
+    value.text.insert(value.text.find('\n'), "\n");
+    constexpr fungl::Size expanded{.width = 72, .height = 96};
+    ExpectSize(value, expanded);
+    fungl::DrawList list;
+    list.draw(value);
+    ASSERT_TRUE(list.status());
+    const auto triangles = list.triangles();
+    ASSERT_FALSE(std::empty(triangles));
+    EXPECT_FLOAT_EQ(triangles.back().back().y, 96);
+}
+
+UNIT_TEST_F(Text, ReportsInPlaceCorruptionWithoutDrawingThePreviousMask)
+{
+    fungl::Text value{font()};
+    value.text = "AB";
+    ASSERT_TRUE(value.prepare());
+    value.text.front() = '\0';
+    const auto prepared = value.prepare();
+    const auto size = value.size();
+    ASSERT_FALSE(prepared);
+    ASSERT_FALSE(size);
+    EXPECT_EQ(prepared.error().code, fungl::ErrorCode::TextRenderingFailed);
+    EXPECT_EQ(size.error().code, prepared.error().code);
+    fungl::DrawList list;
+    list.draw(value);
+    const auto status = list.status();
+    ASSERT_FALSE(status);
+    EXPECT_EQ(status.error().code, prepared.error().code);
+    EXPECT_EQ(status.error().message, prepared.error().message);
+    EXPECT_TRUE(std::empty(list.triangles()));
+    value.text.front() = 'A';
+    list.clear();
+    list.draw(value);
+    ASSERT_TRUE(list.status());
+    EXPECT_EQ(std::size(list.triangles()), 2U);
+}
+
 UNIT_TEST_F(Text, CapturesPositionAndColorInDrawOrderAfterFontDestruction)
 {
     auto text = textWithTemporaryFont("AB");
     ASSERT_TRUE(text) << text.error().message;
     const auto size = text->size();
+    ASSERT_TRUE(size) << size.error().message;
     constexpr fungl::Color tint{.r = 0.5F, .g = 1, .b = 0, .a = 0.75F};
     constexpr fungl::Point firstPosition{.x = -2.5F, .y = 3};
     constexpr fungl::Point secondPosition{.x = 7, .y = 9};
@@ -136,7 +327,7 @@ UNIT_TEST_F(Text, CapturesPositionAndColorInDrawOrderAfterFontDestruction)
     test::ExpectVertex(firstLabel.front(), {.x = firstPosition.x, .y = firstPosition.y, .color = tint});
     test::ExpectVertex(
         firstLabel.back(),
-        {.x = firstPosition.x + static_cast<float>(size.width), .y = firstPosition.y + static_cast<float>(size.height), .color = tint});
+        {.x = firstPosition.x + static_cast<float>(size->width), .y = firstPosition.y + static_cast<float>(size->height), .color = tint});
     test::ExpectVertex(separator.front(), {.x = 0, .y = 0, .color = {.r = 1, .g = 0, .b = 0}});
     test::ExpectVertex(secondLabel.front(), {.x = secondPosition.x, .y = secondPosition.y, .color = {.r = 0, .g = 0, .b = 1}});
     list.clear();

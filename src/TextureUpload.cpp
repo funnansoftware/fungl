@@ -15,6 +15,14 @@ namespace fungl::detail
 {
     using GPUTexture = std::unique_ptr<SDL_GPUTexture, GPUDeleter<SDL_GPUTexture, SDL_ReleaseGPUTexture>>;
 
+#ifdef __EMSCRIPTEN__
+    // SDL requests WebGPU's default limits. Invalid WebGPU objects can still have non-null handles.
+    inline constexpr int MaxTextureDimension = 8192;
+#else
+    // SDL_GPU's 2D dimension check otherwise only runs in device debug mode.
+    inline constexpr int MaxTextureDimension = 16384;
+#endif
+
     // SDL's WebGPU backend derives the row stride from the destination width.
     // Pad the texture to the transfer pitch and keep the padding outside the UVs.
     template <typename T>
@@ -33,17 +41,9 @@ namespace fungl::detail
     {
         using CopyPass = std::unique_ptr<SDL_GPUCopyPass, decltype(&SDL_EndGPUCopyPass)>;
 
-#ifdef __EMSCRIPTEN__
-        // SDL requests WebGPU's default limits. Invalid WebGPU objects can still have non-null handles.
-        constexpr int maxDimension = 8192;
-#else
-        // SDL_GPU's 2D dimension check otherwise only runs in device debug mode.
-        constexpr int maxDimension = 16384;
-#endif
-
-        if (size.width <= 0 || size.height <= 0 || size.width > maxDimension || size.height > maxDimension)
+        if (size.width <= 0 || size.height <= 0 || size.width > MaxTextureDimension || size.height > MaxTextureDimension)
         {
-            return std::unexpected{Error{.code = code, .message = std::format("Texture dimensions must be between 1 and {}", maxDimension)}};
+            return std::unexpected{Error{.code = code, .message = std::format("Texture dimensions must be between 1 and {}", MaxTextureDimension)}};
         }
 
         constexpr Uint32 bytesPerPixel = sizeof(T);
@@ -51,7 +51,7 @@ namespace fungl::detail
         const auto height = static_cast<Uint32>(size.height);
 
         // Both dimension limits are multiples of the alignment and fit in a 32-bit transfer.
-        static_assert(maxDimension <= std::numeric_limits<Uint32>::max() / bytesPerPixel / maxDimension);
+        static_assert(MaxTextureDimension <= std::numeric_limits<Uint32>::max() / bytesPerPixel / MaxTextureDimension);
         const Uint32 pitch = width * bytesPerPixel;
         const Uint32 rowBytes = static_cast<Uint32>(size.width) * bytesPerPixel;
 

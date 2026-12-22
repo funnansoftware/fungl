@@ -11,5 +11,6 @@ namespace fungl::detail
     {
         Size size{};
         std::vector<std::uint8_t> pixels;
+        bool nearest{};
     };
 }

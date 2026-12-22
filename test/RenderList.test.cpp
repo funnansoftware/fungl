@@ -350,3 +350,21 @@ UNIT_TEST(RenderList, DiscardsPartialCapturesAfterDrawableExceptions)
     fail = false;
     EXPECT_TRUE(items.update(id, drawable));
 }
+
+UNIT_TEST(RenderList, RejectsATextFailureInsideACompositeUpdateAndAllowsRetry)
+{
+    fungl::RenderList items;
+    const auto id = items.add(Box);
+    fungl::Text label;
+    label.text.assign("A\0B", 3);
+    const CustomDrawable composite{[&label](fungl::DrawList& list)
+                                   {
+                                       list.draw(Box);
+                                       list.draw(label);
+                                   }};
+
+    ExpectError(items.update(id, composite), fungl::ErrorCode::TextRenderingFailed);
+    EXPECT_TRUE(items.contains(id));
+    label.text = "fixed";
+    EXPECT_TRUE(items.update(id, composite));
+}

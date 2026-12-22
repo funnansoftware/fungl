@@ -27,13 +27,13 @@ namespace fungl::detail
             for (const auto& run : runs)
             {
                 const auto* mask = std::get_if<Mask>(&run.source);
-                const bool isMask = mask != nullptr;
-                auto& sampler = isMask ? linear_ : nearest_;
+                const bool linear = mask != nullptr && !(*mask)->nearest;
+                auto& sampler = linear ? linear_ : nearest_;
 
                 if (!sampler)
                 {
                     SDL_GPUSamplerCreateInfo info{};
-                    info.min_filter = info.mag_filter = isMask ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
+                    info.min_filter = info.mag_filter = linear ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
                     info.address_mode_u = info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
                     sampler = Sampler{SDL_CreateGPUSampler(device, &info), {device}};
 
@@ -44,7 +44,7 @@ namespace fungl::detail
                 }
 
                 // Sprites already own their GPU texture. Only text needs a per-window upload.
-                if (!isMask || masks_.contains(*mask))
+                if (mask == nullptr || masks_.contains(*mask))
                 {
                     continue;
                 }
@@ -76,14 +76,13 @@ namespace fungl::detail
 
             if (isMask)
             {
-                binding = {.texture = masks_.find(*mask)->second.get(), .sampler = linear_.get()};
+                binding = {.texture = masks_.find(*mask)->second.get(), .sampler = (*mask)->nearest ? nearest_.get() : linear_.get()};
                 size = (*mask)->size;
             }
-            else
+            else if (const auto* texture = std::get_if<std::shared_ptr<const TextureResource>>(&run.source))
             {
-                const auto& resource = *std::get<std::shared_ptr<const TextureResource>>(run.source);
-                binding = {.texture = resource.texture.get(), .sampler = nearest_.get()};
-                size = resource.size;
+                binding = {.texture = (*texture)->texture.get(), .sampler = nearest_.get()};
+                size = (*texture)->size;
             }
 
             SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);

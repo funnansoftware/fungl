@@ -6,7 +6,6 @@ add_executable(meteorcourier
     Ship.cpp
     View.cpp
     sky.cpp
-    ../common/PixelLabel.cpp
 )
 target_link_libraries(meteorcourier PRIVATE fungl)
 

@@ -3,9 +3,9 @@
 import std;
 import fungl;
 
-#include "../common/PixelLabel.h"
 #include "Brush.h"
 #include "Sand.h"
+#include "StatusBar.h"
 
 namespace
 {
@@ -72,41 +72,59 @@ namespace
         return size.width < compactWidth || size.height < compactHeight ? height / 2 : height;
     }
 
-    auto DrawBar(fungl::Window& window, fungl::Size size, std::string_view fps) -> void
+    [[nodiscard]] auto DrawBar(fungl::Window& window, fungl::Size size, StatusBar& labels) -> std::expected<void, fungl::Error>
     {
         constexpr fungl::Color bar{.r = 0.09F, .g = 0.115F, .b = 0.18F};
-        constexpr fungl::Color gold{.r = 1, .g = 0.8F, .b = 0.4F};
-        constexpr fungl::Color muted{.r = 0.72F, .g = 0.77F, .b = 0.85F};
-        constexpr fungl::Color mint{.r = 0.51F, .g = 0.94F, .b = 0.78F};
-        constexpr int glyphHeight = 7;
         constexpr int unit = 24;
         const int height = BarHeight(size);
         const int scale = height / unit;
         const int margin = height / 2;
-        const int inset = (height - (glyphHeight * scale)) / 2;
+        labels.counter.scale = scale;
+        labels.title.scale = scale;
+        labels.controls.scale = scale;
+        auto counterSize = labels.counter.size();
+
+        if (!counterSize)
+        {
+            return std::unexpected{std::move(counterSize.error())};
+        }
+
+        auto titleSize = labels.title.size();
+
+        if (!titleSize)
+        {
+            return std::unexpected{std::move(titleSize.error())};
+        }
+
+        auto controlsSize = labels.controls.size();
+
+        if (!controlsSize)
+        {
+            return std::unexpected{std::move(controlsSize.error())};
+        }
+
+        const int inset = (height - counterSize->height) / 2;
         const auto top = static_cast<float>(inset);
         window.draw(fungl::Rectangle{.size = {.width = size.width, .height = height}, .color = bar});
+        labels.counter.position = {.x = static_cast<float>(std::max(0, size.width - margin - counterSize->width)), .y = top};
+        window.draw(labels.counter);
 
-        PixelLabel counter{.text = fps, .position = {.y = top}, .scale = scale, .color = mint};
-        counter.position.x = static_cast<float>(std::max(0, size.width - margin - counter.width()));
-        window.draw(counter);
+        const int reserved = titleSize->width + (2 * margin);
 
-        const PixelLabel title{.text = "FALLING SAND", .position = {.x = static_cast<float>(margin), .y = top}, .scale = scale, .color = gold};
-        const int reserved = title.width() + (2 * margin);
-
-        if (size.width >= reserved + counter.width() + margin)
+        if (size.width >= reserved + counterSize->width + margin)
         {
-            window.draw(title);
+            labels.title.position = {.x = static_cast<float>(margin), .y = top};
+            window.draw(labels.title);
         }
 
-        PixelLabel controls{.text = "HOLD TO POUR    RIGHT DRAG TO ERASE    C TO CLEAR", .position = {.y = top}, .scale = scale, .color = muted};
-
-        if (size.width >= controls.width() + (2 * reserved))
+        if (size.width >= controlsSize->width + (2 * reserved))
         {
-            const int left = (size.width - controls.width()) / 2;
-            controls.position.x = static_cast<float>(left);
-            window.draw(controls);
+            const int left = (size.width - controlsSize->width) / 2;
+            labels.controls.position = {.x = static_cast<float>(left), .y = top};
+            window.draw(labels.controls);
         }
+
+        return {};
     }
 
     [[nodiscard]] auto Field(fungl::Size size) -> fungl::Rectangle
@@ -115,7 +133,7 @@ namespace
         return {.position = {.y = static_cast<float>(top)}, .size = {.width = size.width, .height = size.height - top}};
     }
 
-    auto Draw(fungl::Window& window, fungl::Size size, const fungl::Texture& texture, std::string_view fps) -> void
+    auto DrawField(fungl::Window& window, fungl::Size size, const fungl::Texture& texture) -> void
     {
         constexpr fungl::Color night{.r = 0.035F, .g = 0.047F, .b = 0.09F};
         constexpr fungl::Color horizon{.r = 0.13F, .g = 0.17F, .b = 0.26F};
@@ -130,7 +148,6 @@ namespace
         window.draw(fungl::Triangle{a, b, c});
         window.draw(fungl::Triangle{a, c, d});
         window.draw(fungl::Sprite{.texture = texture, .position = field.position, .size = field.size});
-        DrawBar(window, size, fps);
     }
 }
 
@@ -158,6 +175,17 @@ try
     Brush brush;
     RegisterHandlers(*window, brush, sand);
 
+    constexpr fungl::Color gold{.r = 1, .g = 0.8F, .b = 0.4F};
+    constexpr fungl::Color muted{.r = 0.72F, .g = 0.77F, .b = 0.85F};
+    constexpr fungl::Color mint{.r = 0.51F, .g = 0.94F, .b = 0.78F};
+    StatusBar labels;
+    labels.counter.text = "-- FPS";
+    labels.counter.color = mint;
+    labels.title.text = "FALLING SAND";
+    labels.title.color = gold;
+    labels.controls.text = "HOLD TO POUR    RIGHT DRAG TO ERASE    C TO CLEAR";
+    labels.controls.color = muted;
+
     using Clock = std::chrono::steady_clock;
     constexpr double tick = 1.0 / 144;
     constexpr double maxElapsed = 0.05;
@@ -166,7 +194,6 @@ try
     auto sampleStart = previous;
     double pending{};
     int frames{};
-    std::string fps{"-- FPS"};
     std::optional<fungl::Texture> texture;
 
     while (window->isOpen())
@@ -214,7 +241,13 @@ try
             texture = std::move(*updated);
         }
 
-        Draw(*window, *size, *texture, fps);
+        DrawField(*window, *size, *texture);
+
+        if (auto drawn = DrawBar(*window, *size, labels); !drawn)
+        {
+            std::cerr << drawn.error().message << '\n';
+            return 1;
+        }
 
         if (auto presented = window->display(); !presented)
         {
@@ -229,7 +262,7 @@ try
 
         if (seconds >= sampleInterval)
         {
-            fps = std::to_string(std::lround(frames / seconds)) + " FPS";
+            labels.counter.text = std::to_string(std::lround(frames / seconds)) + " FPS";
             frames = 0;
             sampleStart = end;
         }

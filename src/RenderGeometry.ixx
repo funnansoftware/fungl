@@ -2,6 +2,7 @@ export module fungl:render_geometry;
 
 import std;
 import :draw_list;
+import :error;
 import :graphics;
 import :point;
 import :transform_2d;
@@ -27,6 +28,16 @@ namespace fungl::detail
         };
 
         std::variant<DrawList, Quad, Fan> data;
+
+        [[nodiscard]] auto status() const -> std::expected<void, Error>
+        {
+            if (const auto* list = std::get_if<DrawList>(&data))
+            {
+                return list->status();
+            }
+
+            return {};
+        }
 
         [[nodiscard]] auto count() const noexcept -> std::size_t;
         [[nodiscard]] auto textures() const noexcept -> std::span<const TextureRun>;

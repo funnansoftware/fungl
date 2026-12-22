@@ -4,7 +4,7 @@ import fungl;
 #include "Artwork.h"
 #include "Layout.h"
 #include "Painter.h"
-#include "draw.h"
+#include "View.h"
 
 namespace
 {
@@ -120,6 +120,7 @@ auto main() -> int
     }
 
     Layout layout{*size};
+    View view;
     std::optional<fungl::EventTouch> finger;
     using WindowEvent = fungl::EventWindow;
 
@@ -176,7 +177,7 @@ auto main() -> int
             painter.texture = std::move(*texture);
         }
 
-        Draw(*window, layout, painter);
+        view.draw(*window, layout, painter);
 
         if (auto presented = window->display(); !presented)
         {

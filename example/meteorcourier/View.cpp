@@ -1,6 +1,5 @@
 #include "View.h"
 
-#include "../common/PixelLabel.h"
 #include "Game.h"
 #include "Ship.h"
 
@@ -22,6 +21,12 @@ namespace
 View::View(fungl::Window& window, const fungl::Texture& sky, const Ship& ship, const fungl::Texture& sheet)
     : window_{window}, sky_{sky}, ship_{ship}, sheet_{sheet}
 {
+    meteor_.text = "METEOR";
+    courier_.text = "COURIER";
+    instructions_.text = "COLLECT 5 CRYSTALS AND REACH THE GATE";
+    controls_.text = "WASD OR ARROWS    LEFT STICK OR D-PAD    P OR START TO PAUSE";
+    dock_.text = "DOCK";
+    hull_.text = "HULL";
 }
 
 auto View::draw(const Flight& state, fungl::Size size, float time, std::string_view notice) -> void
@@ -74,13 +79,20 @@ auto View::panel(fungl::Point center, float width, float height, fungl::Color co
     window_.draw(fungl::Rectangle{.position = corner, .size = {.width = pixels(width), .height = pixels(height)}, .color = color});
 }
 
-auto View::label(std::string_view text, fungl::Point center, float height, fungl::Color color) const -> void
+auto View::label(fungl::Text& line, fungl::Point center, float height, fungl::Color color) const -> void
 {
     // Round down so whole-pixel glyphs still fit their controls after resizing.
-    PixelLabel line{.text = text, .position = point(center), .scale = std::max(1, static_cast<int>(height * scale_)), .color = color};
-    constexpr float halfGlyphHeight = 3.5F;
-    line.position.x -= static_cast<float>(line.width()) / 2;
-    line.position.y -= halfGlyphHeight * static_cast<float>(line.scale);
+    line.scale = std::max(1, static_cast<int>(height * scale_));
+    line.color = color;
+    line.position = point(center);
+
+    if (const auto size = line.size())
+    {
+        line.position.x -= static_cast<float>(size->width) / 2;
+        line.position.y -= static_cast<float>(size->height) / 2;
+    }
+
+    // Always draw so display() can report a text preparation failure.
     window_.draw(line);
 }
 
@@ -146,7 +158,7 @@ auto View::rocket(fungl::Point center, float diameter, float bank) const -> void
                                .rotation = bank});
 }
 
-auto View::prompt(std::string_view action, float y) const -> void
+auto View::prompt(std::string_view action, float y) -> void
 {
     constexpr float width = 540;
     constexpr float height = 58;
@@ -154,10 +166,12 @@ auto View::prompt(std::string_view action, float y) const -> void
     constexpr fungl::Color shade{.r = 0.06F, .g = 0.42F, .b = 0.5F};
     panel({.x = CenterX, .y = y + shadow}, width, height, shade);
     panel({.x = CenterX, .y = y}, width, height, Mint);
-    label("SPACE OR SOUTH - " + std::string{action}, {.x = CenterX, .y = y}, 3, Ink);
+    prompt_.text = "SPACE OR SOUTH - ";
+    prompt_.text += action;
+    label(prompt_, {.x = CenterX, .y = y}, 3, Ink);
 }
 
-auto View::title(std::string_view notice) const -> void
+auto View::title(std::string_view notice) -> void
 {
     constexpr std::array meteors{
         Body{.position = {.x = 1100, .y = 159}, .radius = 58, .spin = 15},
@@ -185,10 +199,10 @@ auto View::title(std::string_view notice) const -> void
     constexpr float courierY = 218;
     constexpr fungl::Color purple{.r = 0.34F, .g = 0.25F, .b = 0.62F};
     constexpr fungl::Color red{.r = 0.75F, .g = 0.21F, .b = 0.35F};
-    label("METEOR", {.x = CenterX, .y = meteorY + shadow}, titleScale, purple);
-    label("METEOR", {.x = CenterX, .y = meteorY}, titleScale, White);
-    label("COURIER", {.x = CenterX, .y = courierY + shadow}, titleScale, red);
-    label("COURIER", {.x = CenterX, .y = courierY}, titleScale, Gold);
+    label(meteor_, {.x = CenterX, .y = meteorY + shadow}, titleScale, purple);
+    label(meteor_, {.x = CenterX, .y = meteorY}, titleScale, White);
+    label(courier_, {.x = CenterX, .y = courierY + shadow}, titleScale, red);
+    label(courier_, {.x = CenterX, .y = courierY}, titleScale, Gold);
 
     constexpr fungl::Point instructions{.x = CenterX, .y = 307};
     constexpr float rocketY = 404;
@@ -197,14 +211,15 @@ auto View::title(std::string_view notice) const -> void
     constexpr float launchY = 555;
     constexpr fungl::Point controls{.x = CenterX, .y = 628};
     constexpr fungl::Point status{.x = CenterX, .y = 675};
-    label("COLLECT 5 CRYSTALS AND REACH THE GATE", instructions, 3, Mint);
+    label(instructions_, instructions, 3, Mint);
     rocket({.x = CenterX, .y = rocketY + (rocketBob * std::sin(time_ * 3))}, rocketSize, 0);
     prompt("LAUNCH", launchY);
-    label("WASD OR ARROWS    LEFT STICK OR D-PAD    P OR START TO PAUSE", controls, 2, White);
-    label(notice, status, 2, ship_.custom ? Mint : Muted);
+    label(controls_, controls, 2, White);
+    notice_.text = notice;
+    label(notice_, status, 2, ship_.custom ? Mint : Muted);
 }
 
-auto View::flight(const Flight& state) const -> void
+auto View::flight(const Flight& state) -> void
 {
     if (state.cargo == Game::Capacity)
     {
@@ -215,7 +230,7 @@ auto View::flight(const Flight& state) const -> void
                                    .radius = scale_ * (ringRadius + (4 * std::sin(time_ * pulseSpeed))),
                                    .color = glow,
                                    .outline = {.color = Mint, .thickness = 4 * scale_}});
-        label("DOCK", Game::Gate, 3, Mint);
+        label(dock_, Game::Gate, 3, Mint);
     }
 
     for (const auto& body : state.bodies)
@@ -253,19 +268,21 @@ auto View::flight(const Flight& state) const -> void
     constexpr float cargoX = 1125;
     rocket(state.ship, shipSize, state.bank);
     panel({.x = CenterX, .y = y}, Game::Width, statusHeight, Ink);
-    label("HULL", {.x = hullX, .y = y}, 3, White);
+    label(hull_, {.x = hullX, .y = y}, 3, White);
 
     for (int i = 0; i < state.hull; ++i)
     {
         sprite(Heart, statusHeight / 2, {.x = firstHeart + (spacing * static_cast<float>(i)), .y = y});
     }
 
-    label(state.cargo == Game::Capacity ? "FLY TO THE GATE" : "COLLECT CRYSTALS", {.x = CenterX, .y = y}, 3, Mint);
+    objective_.text = state.cargo == Game::Capacity ? "FLY TO THE GATE" : "COLLECT CRYSTALS";
+    label(objective_, {.x = CenterX, .y = y}, 3, Mint);
     sprite(Crystal, crystalSize, {.x = crystalX, .y = y});
-    label("CARGO " + std::to_string(state.cargo) + " OF " + std::to_string(Game::Capacity), {.x = cargoX, .y = y}, 3, White);
+    cargo_.text = "CARGO " + std::to_string(state.cargo) + " OF " + std::to_string(Game::Capacity);
+    label(cargo_, {.x = cargoX, .y = y}, 3, White);
 }
 
-auto View::result(const Flight& state) const -> void
+auto View::result(const Flight& state) -> void
 {
     constexpr fungl::Color shade{.r = 0.025F, .g = 0.025F, .b = 0.1F, .a = 0.76F};
     constexpr fungl::Point heading{.x = CenterX, .y = 270};
@@ -276,8 +293,9 @@ auto View::result(const Flight& state) const -> void
     const bool won = state.phase == Flight::Phase::Delivered;
     panel({.x = CenterX, .y = Game::Height / 2}, Game::Width, Game::Height, shade);
     const std::string_view outcome = won ? "CARGO DELIVERED" : "SHIP LOST";
-    label(paused ? "PAUSED" : outcome, heading, headingScale, won ? Mint : White);
-    const auto stats = std::to_string(state.cargo) + " CRYSTALS   " + std::to_string(static_cast<int>(state.elapsed)) + " SECONDS";
-    label(stats, score, 3, White);
+    heading_.text = paused ? "PAUSED" : outcome;
+    label(heading_, heading, headingScale, won ? Mint : White);
+    score_.text = std::to_string(state.cargo) + " CRYSTALS   " + std::to_string(static_cast<int>(state.elapsed)) + " SECONDS";
+    label(score_, score, 3, White);
     prompt(paused ? "RESUME" : "FLY AGAIN", promptY);
 }

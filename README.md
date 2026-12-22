@@ -2,8 +2,8 @@
 
 fungl is a C++23 window and drawing library. Use `import fungl` to access its
 public API. Explore the [working examples](example/README.md) to animate
-a bouncing ball, launch fireworks, [pour sand](example/README.md#falling-sand)
-or paint a spaceship and fly it in
+a bouncing ball, launch fireworks, [pour sand](example/README.md#falling-sand),
+[edit a large document](example/README.md#text-editor) or paint a spaceship and fly it in
 [Meteor Courier](example/README.md#meteor-courier). The
 [triangle test](test/Triangle.test.cpp) draws shapes, sprites and multiline
 text in one frame.
@@ -299,8 +299,45 @@ on native builds and 8,192 on WebGPU. Devices may have lower limits.
 
 ## Fonts and text
 
-Load a font once, then prepare a `Text` object for each label. Both operations
-return `std::expected`. Neither requires an open window.
+Create a `Text` and edit its `text` string directly. Each draw records the
+current string, position, scale and color. This example draws two labels
+in one frame with the built-in font.
+
+```cpp
+auto drawGreetings(fungl::Window& window) -> std::expected<void, fungl::Error>
+{
+    fungl::Text value;
+    value.scale = 3;
+    value.position = {40, 60};
+
+    window.clear();
+    value.text = "hello";
+    window.draw(value);
+
+    value.position.y += 30;
+    value.text = "world";
+    window.draw(value);
+    return window.display();
+}
+```
+
+The built-in 5×7 bitmap font covers printable ASCII. Other code points
+display as `?`. The top-left corner of the text block is `position`.
+`scale` is a positive integer multiplier for either font type and defaults to 1.
+The bitmap font has a six-pixel advance and eight-pixel line spacing at scale 1.
+
+Keep a label across frames and change its owning `std::string` with assignment,
+`insert`, `erase` or in-place edits. The next measurement or draw prepares the
+latest contents. Moving, scaling or recoloring a label reuses the same glyphs.
+For a large document, put the visible text in the drawable. Loaded fonts reuse
+unchanged lines across edits and scrolling.
+The [Text Editor example](example/README.md#text-editor) measures editing and
+drawing time on a 100,000-line sample or a file of your choice.
+
+### Loading a font
+
+Load a font once and pass it to as many labels as needed. A label keeps its
+font alive for later edits, even when the original `Font` goes out of scope.
 
 ```cpp
 auto makeLabel(const std::filesystem::path& path) -> std::expected<fungl::Text, fungl::Error>
@@ -312,14 +349,10 @@ auto makeLabel(const std::filesystem::path& path) -> std::expected<fungl::Text, 
         return std::unexpected{std::move(font.error())};
     }
 
-    auto label = fungl::Text::create(*font, u8"Hello, fungl!\nCafé");
-
-    if (label)
-    {
-        label->position = {40, 60};
-        label->color = {1, 0.8f, 0.3f};
-    }
-
+    fungl::Text label{*font};
+    label.text = "Hello, fungl!";
+    label.position = {40, 60};
+    label.color = {1, 0.8f, 0.3f};
     return label;
 }
 ```
@@ -328,18 +361,27 @@ Pass a `std::filesystem::path` or a `std::span<const std::byte>` of font data to
 `Font::create`. The second argument is the point size. The memory overload
 copies the bytes, so the source can be released immediately. This is useful
 on WebAssembly, where paths refer to the application's virtual filesystem.
-The library ships without a default font.
+Use a loaded font and its labels on the thread where it was created.
 
-Use `font->measure(text)` to get a `std::expected<fungl::Size, fungl::Error>`
-before rendering. Measurement and label creation accept UTF-8 strings and
-`u8` literals. Explicit line breaks start a new line, including a final empty
-line. Use the font on the thread where it was created.
+### Measurement and errors
 
-After checking the result of `makeLabel`, call `window->draw(*label)` in the
-frame loop. Position is the top-left of the text block. `label->size()`
-returns its dimensions in window units. You can move or recolor a label
-between draws without rasterizing it again. A label retains its own coverage
-mask and can outlive its font. Create a new label to change the string or font.
+`label.size()` returns `std::expected<fungl::Size, fungl::Error>` in window
+units, including scale. Check the result before using `size->width` or
+`size->height`. To measure without rasterizing, use `font->measure(text)`
+at the font's original size. Both paths preserve trailing spaces and handle
+LF, CRLF and CR, including a final empty line. An empty string has zero size.
+
+Call `label.prepare()` to check for errors or do the work before drawing.
+It returns `std::expected<void, fungl::Error>`. The convenience factory
+`fungl::Text::create(*font, u8"Café")` creates and prepares a label in one
+step. The factory and `Font::measure` accept both UTF-8 byte strings and
+`u8` literals. Preparation and measurement work without a window.
+
+You can also draw directly. If preparation fails, for example on an embedded
+null byte, `display()` returns the first recorded error and discards the
+failed frame. The last successful frame stays available for redraw. Fix the
+string and draw again to retry. `window.clear()` discards all pending draws
+and their errors.
 
 Text is rendered in one tint using the supplied font's glyphs. This API
 does not provide automatic wrapping, fallback fonts or bidirectional layout.
@@ -373,9 +415,10 @@ constexpr House house{
 
 Use `window->draw(house)` in the loop above. You can also create a standalone
 `fungl::DrawList` to test a shape without a GPU. Its `triangles()` method
-returns a read-only view of the recorded vertex arrays. Each visible label
-or sprite contributes two triangles with texture coordinates in pixels. The view is valid
-until the list changes or is destroyed.
+returns a read-only view of the recorded vertex arrays. Each visible bitmap glyph,
+loaded-font line or sprite contributes two triangles with texture coordinates
+in pixels. The view is valid until the list changes or is destroyed.
+Check `list.status()` for the first deferred error. `list.clear()` resets it.
 
 ## Retained rendering
 

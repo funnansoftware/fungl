@@ -2,6 +2,7 @@ module fungl:frame;
 
 import std;
 import :draw_list;
+import :error;
 import :render_snapshot;
 
 namespace fungl::detail
@@ -31,6 +32,24 @@ namespace fungl::detail
         {
             layers.clear();
             immediate.clear();
+        }
+
+        [[nodiscard]] auto status() const -> std::expected<void, Error>
+        {
+            for (const auto& layer : layers)
+            {
+                if (auto result = layer.before.status(); !result)
+                {
+                    return result;
+                }
+
+                if (layer.retained && !layer.retained->layout->status)
+                {
+                    return layer.retained->layout->status;
+                }
+            }
+
+            return immediate.status();
         }
 
         [[nodiscard]] auto empty() const noexcept -> bool

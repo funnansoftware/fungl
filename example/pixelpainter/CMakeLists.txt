@@ -3,8 +3,7 @@ add_executable(pixelpainter
     Artwork.cpp
     Layout.cpp
     Painter.cpp
-    draw.cpp
+    View.cpp
     exportPng.cpp
-    ../common/PixelLabel.cpp
 )
 target_link_libraries(pixelpainter PRIVATE fungl)

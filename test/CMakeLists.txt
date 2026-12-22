@@ -64,6 +64,15 @@ target_sources(${discovery_target} PRIVATE
     support/House.cpp
 )
 
+if(TARGET texteditor)
+    target_sources(${discovery_target} PRIVATE
+        Document.test.cpp
+        View.test.cpp
+        ../example/texteditor/Document.cpp
+        ../example/texteditor/View.cpp
+    )
+endif()
+
 gtest_discover_tests(${discovery_target}
     DISCOVERY_MODE PRE_TEST
     DISCOVERY_TIMEOUT ${discovery_timeout}

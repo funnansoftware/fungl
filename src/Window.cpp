@@ -243,6 +243,13 @@ namespace fungl
             return {};
         }
 
+        // Consume a failed submission without replacing the last frame used for redraws.
+        if (auto result = surface_->pending.status(); !result)
+        {
+            surface_->pending.clear();
+            return result;
+        }
+
         // During a synchronous redraw the event watch presents the frame once.
         surface_->renderer.setFrame(surface_->clearColor, surface_->pending);
 
