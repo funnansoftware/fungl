@@ -2,20 +2,83 @@ module fungl:render_snapshot;
 
 import std;
 import :graphics;
+import :render_geometry;
 import :render_list;
 import :texture_run;
 
 namespace fungl::detail
 {
-    // Each page holds 12 KiB of vertices. Windows compare page identity to find changed regions.
     struct RenderSnapshot
     {
+        // Layout identity scopes the revision numbers, even for untextured geometry.
+        struct Layout
+        {
+            std::size_t count{};
+            std::vector<TextureRun> textures;
+
+            auto append(const RenderGeometry& geometry) -> void
+            {
+                for (auto run : geometry.textures())
+                {
+                    run.firstTriangle += count;
+
+                    if (!std::empty(textures))
+                    {
+                        auto& last = textures.back();
+
+                        if (last.firstTriangle + last.triangleCount == run.firstTriangle && last.source == run.source)
+                        {
+                            last.triangleCount += run.triangleCount;
+                            continue;
+                        }
+                    }
+
+                    textures.push_back(std::move(run));
+                }
+
+                count += geometry.count();
+            }
+        };
+
+        // Each page holds 12 KiB of vertices.
         static constexpr std::size_t PageSize = 128;
         using Page = std::vector<Triangle>;
 
+        std::shared_ptr<const Layout> layout;
+        std::uint64_t revision{1};
         std::vector<std::shared_ptr<Page>> pages;
-        // Bindings and offsets are immutable until a structural edit rebuilds the layout.
-        std::shared_ptr<const std::vector<TextureRun>> textures;
-        std::size_t count{};
+        // A window may skip revisions. Track the last write to each page.
+        std::vector<std::uint64_t> modified;
+
+        // Prepare all shared storage before any geometry is generated. A page
+        // may be shared even when no other frame holds this particular table.
+        auto prepare(std::size_t first, std::size_t count) -> void
+        {
+            if (count == 0)
+            {
+                return;
+            }
+
+            const auto last = (first + count - 1) / PageSize;
+
+            for (auto index = first / PageSize; index <= last; ++index)
+            {
+                auto& stamp = modified.at(index);
+
+                if (stamp == revision)
+                {
+                    continue;
+                }
+
+                auto& page = pages.at(index);
+
+                if (page.use_count() > 1)
+                {
+                    page = std::make_shared<Page>(*page);
+                }
+
+                stamp = revision;
+            }
+        }
     };
 }

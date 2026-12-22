@@ -1,0 +1,36 @@
+export module fungl:render_geometry;
+
+import std;
+import :draw_list;
+import :graphics;
+import :point;
+import :transform_2d;
+
+namespace fungl::detail
+{
+    // A capture owns local positions. Only the snapshot stores transformed vertices.
+    // RenderList and its template callers must agree on this type across partitions.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
+    struct RenderGeometry
+    {
+        struct Quad
+        {
+            std::array<Point, 4> corners;
+            Color color;
+        };
+
+        struct Fan
+        {
+            Point center;
+            Color color;
+            std::vector<Point> contour;
+        };
+
+        std::variant<DrawList, Quad, Fan> data;
+
+        [[nodiscard]] auto count() const noexcept -> std::size_t;
+        [[nodiscard]] auto textures() const noexcept -> std::span<const TextureRun>;
+        [[nodiscard]] auto sameLayout(const RenderGeometry& other) const noexcept -> bool;
+        auto write(std::span<Triangle> destination, std::size_t first, const Transform2D& transform) const noexcept -> void;
+    };
+}

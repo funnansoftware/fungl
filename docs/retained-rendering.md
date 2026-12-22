@@ -61,10 +61,10 @@ and [`Transform2D`](../src/Transform2D.ixx). Lists are move-only. Keep the ID re
 | `contains`, `size`, `empty` | Inspect membership, including hidden and zero-triangle entries. |
 | `clear()` | Remove all entries and invalidate their IDs. The list can be reused. |
 
-**Capture.** `add` and `update` invoke the existing [`Drawable`](../src/Drawable.ixx) once,
+**Capture.** `add` and `update` capture the existing [`Drawable`](../src/Drawable.ixx) once,
 as if drawing into an empty, private [`DrawList`](../src/DrawList.ixx). A composite drawable
 can emit any number of shapes, sprites and text runs in one entry. The list owns the resulting
-vertices and retains the texture and text-mask resources. It never keeps a reference to the
+geometry and retains the texture and text-mask resources. It never keeps a reference to the
 source object or calls it during presentation. A caller can pass a temporary or a noncopyable
 drawable. Subsequent source changes require an explicit `update`.
 
@@ -108,8 +108,8 @@ storage must never make an old ID valid again.
    only that segment with `DrawList::clear()`. Consecutive immediate draws share the same
    segment. The standalone contiguous view and the immediate-only path remain unchanged.
 4. **Presentation consumes the pending sequence.**
-   A [synchronous redraw](../README.md#rendering) reuses the last submitted snapshots unless the handler submits a new
-   frame. Pending work for the next frame stays separate. A closed window ignores draws, including
+   A [synchronous redraw](../README.md#rendering) reuses the last submitted frame unless the
+   handler submits a new one. Pending work stays separate. A closed window ignores draws, including
    calls to a list source. GPU errors propagate through `display()` or, for synchronous redraws,
    `processEvents()`.
 
@@ -149,17 +149,27 @@ no render ID. The core does not provide a `fungl.scene` module.
 
 ## How reuse works
 
-- The list keeps local geometry for each entry and shares snapshots between windows.
-  Repeated edits before the next draw are combined. When the geometry layout stays the
-  same, the next snapshot copies only the affected vertex pages. Transform changes always
-  start from the captured local geometry, avoiding cumulative rounding errors.
+The [hybrid renderer](hybrid-retained-renderer.md) can store plain filled rectangles as
+corners and plain filled circles as tessellated contours. Custom drawables still run
+once per capture with a private draw list. Both representations produce the same
+triangle format at submission.
+
+- The list keeps local geometry for each entry and combines repeated edits before the next
+  draw. Transform changes always start from the captured local geometry, avoiding cumulative
+  rounding errors.
+- When the layout stays the same, the list updates its snapshot in place. If a queued frame
+  still needs that snapshot, the list first copies the page table. Only pages that are both
+  shared and about to change need a copy.
 - Adding, removing, reordering or changing visibility invalidates the layout. Changing a
   triangle count or texture run can also cause a rebuild. The next draw repacks visible
   entries in painter order.
-- Each window caches GPU buffers by submission position. Drawing the same revision in the
-  same position can skip uploading vertices. The renderer combines nearby changed pages or
-  uploads the whole buffer for dense updates. Moving a list to a different position can
-  require a fresh upload. Separate positions can show different revisions of one list.
-- A successful submission to a drawable target makes the revision resident. The renderer
-  can retry after a skipped or failed upload. An unchanged list still draws every visible
-  triangle on each submitted frame.
+- Each window caches GPU buffers by submission position. Each page records its most recent
+  change, so a window that skips several revisions can upload all the changes it missed.
+  The renderer combines nearby changed pages or uploads the whole buffer for dense updates.
+  Separate positions can show different revisions of one list. Moving a list to another
+  position can require a fresh upload.
+- After a successful submission to a drawable target, the renderer keeps the layout and
+  revision with the GPU buffer and releases its reference to the CPU snapshot. It can redraw
+  from that buffer or retry a skipped or failed upload from a pending snapshot. Drawing the
+  same revision in the same position skips the vertex upload but still draws every visible
+  triangle.

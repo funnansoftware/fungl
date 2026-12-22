@@ -1,11 +1,14 @@
 export module fungl:render_list;
 
 import std;
+import :circle;
 import :draw_list;
 import :drawable;
 import :error;
+import :rectangle;
 import :render_id;
 import :transform_2d;
+export import :render_geometry;
 
 namespace fungl::detail
 {
@@ -28,9 +31,7 @@ export namespace fungl
 
         [[nodiscard]] auto add(const Drawable auto& object) -> RenderId
         {
-            DrawList capture;
-            capture.draw(object);
-            return append(std::move(capture));
+            return append(capture(object));
         }
 
         [[nodiscard]] auto update(RenderId id, const Drawable auto& object) -> std::expected<void, Error>
@@ -40,10 +41,7 @@ export namespace fungl
                 return invalidId();
             }
 
-            // A custom drawable can change the list while it is being captured.
-            DrawList capture;
-            capture.draw(object);
-            return replace(id, std::move(capture));
+            return replace(id, capture(object));
         }
 
         [[nodiscard]] auto remove(RenderId id) -> std::expected<void, Error>;
@@ -60,9 +58,23 @@ export namespace fungl
         friend class Window;
         struct State;
 
+        // The template wins for derived types and wrappers. Only exact built-ins
+        // can bypass a private DrawList without changing observable callbacks.
+        [[nodiscard]] auto capture(const Drawable auto& object) -> detail::RenderGeometry
+        {
+            // Detach the spare before a custom drawable can update or clear this list.
+            auto list = takeCapture();
+            list.draw(object);
+            return {.data = std::move(list)};
+        }
+
+        [[nodiscard]] auto capture(const Rectangle& object) -> detail::RenderGeometry;
+        [[nodiscard]] auto capture(const Circle& object) -> detail::RenderGeometry;
         [[nodiscard]] static auto invalidId() -> std::unexpected<Error>;
-        [[nodiscard]] auto append(DrawList capture) -> RenderId;
-        [[nodiscard]] auto replace(RenderId id, DrawList capture) -> std::expected<void, Error>;
+        [[nodiscard]] auto find(RenderId id) const noexcept -> std::size_t;
+        [[nodiscard]] auto append(detail::RenderGeometry geometry) -> RenderId;
+        [[nodiscard]] auto takeCapture() noexcept -> DrawList;
+        [[nodiscard]] auto replace(RenderId id, detail::RenderGeometry geometry) -> std::expected<void, Error>;
         [[nodiscard]] auto snapshot() const -> std::shared_ptr<const detail::RenderSnapshot>;
 
         std::unique_ptr<State> state_;

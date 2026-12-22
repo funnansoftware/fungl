@@ -199,12 +199,13 @@ namespace fungl::detail
             // A new layout replaces all pages. Release old masks before pruning bindings.
             for (std::size_t i = 0; i < std::size(layers_); ++i)
             {
-                const auto& next = frame_.layers[i].retained;
-                auto& resident = layers_[i].resident;
+                const auto& next = frame_.layers.at(i).retained;
+                auto& buffers = layers_.at(i);
 
-                if (resident && (!next || resident->textures != next->textures))
+                if (!next || buffers.layout != next->layout)
                 {
-                    resident.reset();
+                    buffers.layout.reset();
+                    buffers.revision = 0;
                 }
             }
 
@@ -236,29 +237,38 @@ namespace fungl::detail
             if (!SDL_SubmitGPUCommandBuffer(commands.release()))
             {
                 auto error = SDLError(ErrorCode::PresentationFailed, "SDL_SubmitGPUCommandBuffer");
-                // The uploads were recorded but may never have reached the GPU.
-                textures_ = {};
-                layers_.clear();
-                needsUpload_ = !frame_.empty();
+
+                // Failed uploads leave the buffer contents uncertain. A redraw only reads them.
+                if (needsUpload_)
+                {
+                    textures_ = {};
+                    layers_.clear();
+                }
+
                 return error;
             }
 
-            // Resize redraws reuse the uploaded geometry. A minimized window may have skipped the upload.
-            if (drawable && recorded)
-            {
-                for (std::size_t i = 0; i < std::size(layers_); ++i)
-                {
-                    layers_[i].resident = frame_.layers[i].retained;
-                }
-
-                needsUpload_ = false;
-            }
-
-            if (!recorded)
+            if (!recorded && needsUpload_)
             {
                 // Commands submitted after a recording failure can include some of the patches.
                 layers_.clear();
-                needsUpload_ = !frame_.empty();
+            }
+            else if (drawable && needsUpload_)
+            {
+                // A successful upload leaves only the layout and revision needed for redraw.
+                // A minimized window keeps its pending snapshots until it can upload them.
+                for (std::size_t i = 0; i < std::size(layers_); ++i)
+                {
+                    auto& retained = frame_.layers.at(i).retained;
+
+                    if (retained)
+                    {
+                        layers_.at(i).revision = retained->revision;
+                        retained.reset();
+                    }
+                }
+
+                needsUpload_ = false;
             }
 
             return recorded;
@@ -288,13 +298,13 @@ namespace fungl::detail
 
             for (std::size_t i = 0; i < std::size(frame_.layers); ++i)
             {
-                const auto& layer = frame_.layers[i];
-                const auto& buffers = layers_[i];
+                const auto& layer = frame_.layers.at(i);
+                const auto& buffers = layers_.at(i);
                 drawBatch(commands, pass.get(), size, buffers.before, std::size(layer.before.triangles()), TextureRuns(layer.before));
 
-                if (layer.retained)
+                if (buffers.layout)
                 {
-                    drawBatch(commands, pass.get(), size, buffers.retained, layer.retained->count, *layer.retained->textures);
+                    drawBatch(commands, pass.get(), size, buffers.retained, buffers.layout->count, buffers.layout->textures);
                 }
             }
 
@@ -308,31 +318,38 @@ namespace fungl::detail
 
             for (std::size_t i = 0; i < std::size(frame_.layers); ++i)
             {
-                const auto& layer = frame_.layers[i];
-                auto& buffers = layers_[i];
+                const auto& layer = frame_.layers.at(i);
+                auto& buffers = layers_.at(i);
 
                 if (auto result = uploadImmediate(device, window, commands, buffers.before, layer.before); !result)
                 {
                     return result;
                 }
 
-                if (!layer.retained || !layer.retained->count || layer.retained == buffers.resident)
+                if (!layer.retained || layer.retained->revision == buffers.revision)
+                {
+                    continue;
+                }
+
+                buffers.layout = layer.retained->layout;
+
+                if (buffers.layout->count == 0)
                 {
                     continue;
                 }
 
                 // Invalidate before recording. A later allocation can throw and the command
                 // buffer will still be submitted by its deleter.
-                const auto previous = std::move(buffers.resident);
+                const auto previous = std::exchange(buffers.revision, 0);
 
-                if (auto result = buffers.retained.upload(device, commands, *layer.retained, previous.get()); !result)
+                if (auto result = buffers.retained.upload(device, commands, *layer.retained, previous); !result)
                 {
                     return result;
                 }
 
-                if (!previous)
+                if (previous == 0)
                 {
-                    if (auto result = prepareTextures(device, window, commands, *layer.retained->textures); !result)
+                    if (auto result = prepareTextures(device, window, commands, buffers.layout->textures); !result)
                     {
                         return result;
                     }
@@ -384,7 +401,7 @@ namespace fungl::detail
         auto drawBatch(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass, Size size, const VertexBuffer& buffer, std::size_t triangleCount,
                        std::span<const TextureRun> runs) const noexcept -> void
         {
-            if (!triangleCount)
+            if (triangleCount == 0)
             {
                 return;
             }
@@ -435,7 +452,8 @@ namespace fungl::detail
         {
             VertexBuffer before;
             VertexBuffer retained;
-            std::shared_ptr<const RenderSnapshot> resident;
+            std::shared_ptr<const RenderSnapshot::Layout> layout;
+            std::uint64_t revision{};
         };
 
         std::vector<LayerBuffers> layers_;

@@ -1,0 +1,86 @@
+# Hybrid retained renderer
+
+[RenderList](../src/RenderList.ixx) keeps the same [public contract](retained-rendering.md)
+for every drawable. Its private storage depends on the geometry. Captures, snapshot
+generation and GPU submission all run on the calling thread. The renderer has no scene
+graph dependency.
+
+## Capture local geometry once
+
+| Input | Owned data | Snapshot generation |
+| --- | --- | --- |
+| Plain filled rectangle | Four corners and color | Emit two triangles across the same diagonal as immediate drawing. |
+| Plain filled circle | Center, closed contour and color | Emit a triangle fan from the saved edges. |
+| Other drawables | Local triangles and texture runs | Copy the triangles, transforming positions if needed. |
+
+The private overloads in [RenderList.cpp](../src/RenderList.cpp) select compact capture
+only for the exact built-in types. The corner and contour math is shared with
+[Rectangle](../src/Rectangle.ixx) and [Ellipse](../src/Ellipse.ixx). Visible outlines,
+rounded corners and subnormal circle radii use ordinary capture. For subnormal radii,
+a skipped edge can connect coordinates with different signs of zero. Storing the original
+triangles preserves both endpoints.
+
+Plain circle captures reuse unit-circle directions by segment count. Each calling
+thread builds a table on first use and shares it across its render lists. Every
+capture applies the current center and radius, skips collapsed edges and closes
+the contour with the exact starting point. Immediate drawing computes the same
+directions directly. Transform edits reuse the captured contour.
+
+A derived type or wrapper always receives an empty, private `DrawList`. It can draw
+nested shapes, inspect the contiguous triangle view, clear it, edit the retained list
+or throw. No capture target is installed on the immediate draw list. No user code
+runs during snapshot generation or presentation.
+
+An update validates the ID before capture, detaches reusable storage and looks up the
+ID again after capture. No entry address or index survives a callback. A failed capture
+leaves the previous geometry intact, and any independent edits made by the callback
+stand. Successful updates preserve the current visibility, transform and painter
+position. The list reuses the old triangle or contour allocation for a later capture.
+
+## Dense storage and stable IDs
+
+Live entries occupy a dense vector. [RenderSlots](../src/RenderSlots.cpp) maps a stable
+slot to its current dense position. It also links occupied slots in painter order.
+Removing an entry unlinks the slot and moves the last entry into the hole. Reordering
+only changes links. Vacant slots form a free list.
+
+The existing opaque 64-bit `RenderId` normally packs a slot number and a nonzero
+process-wide token. Fresh slots can share a token. Removing a slot forces a new
+token before reuse. Lookups check the full ID, so a stale ID cannot identify its
+replacement or an entry in another list. If either packed field is exhausted, a
+disjoint range of IDs uses an auxiliary table. Neither field wraps.
+
+For a stable layout, each edited visible entry contributes its dense position to the
+dirty list at most once. Changing a visible entry's triangle count or ordered texture
+runs invalidates the layout. Structural edits discard the dirty positions before they
+can become stale. Hidden edits stay local until the entry is shown.
+
+## Prepare, generate and publish
+
+1. **Prepare.** A clean submission returns the existing snapshot. A rebuild walks
+   the painter links, assigns visible entries disjoint triangle intervals, merges
+   adjacent texture runs and allocates pages. An incremental edit copies the page
+   table only if it is shared, advances the revision, detaches shared pages before
+   writes and stamps each touched page. All allocation finishes before generation.
+2. **Generate.** `State::generate` reads a span of dense positions and the prepared
+   page table. It splits each interval at 128-triangle page boundaries and passes
+   bounded destination spans to [RenderGeometry::write](../src/RenderGeometry.cpp).
+   A split can occur between the two triangles of a quad or anywhere in a fan.
+   Transforms always start from the captured local positions. Colors and UVs survive
+   unchanged. Transform edits never tessellate the circle again.
+3. **Publish.** After the writes complete, the list clears dirty flags and returns
+   the snapshot to the [frame](../src/Frame.cpp). Queued revisions retain their
+   original pages and resources. The [renderer](../src/TriangleRenderer.cpp) and
+   [upload planner](../src/VertexBuffer.cpp) continue to track revisions by window
+   and submission position.
+
+The current implementation makes one serial generation call. A future scheduler
+can divide the position span into independent subspans. Each entry has a unique
+destination interval even when neighboring entries share a page. Workers would
+only write their assigned triangles. Page allocation, revision changes, callback
+execution, publication and GPU operations stay outside that work. All writers must
+finish before publication. This separation does not permit concurrent public edits.
+
+Consumers should rebuild against the updated module and library because the exported
+`add` and `update` templates call different private helpers. The public signatures and
+the layouts of `RenderList`, `RenderId` and `DrawList` are unchanged.

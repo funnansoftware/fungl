@@ -20,10 +20,9 @@ export namespace fungl
 
         auto draw(DrawList& list) const -> void
         {
-            const bool validX = radiusX > 0 && std::isfinite(std::abs(center.x) + radiusX);
-            const bool validY = radiusY > 0 && std::isfinite(std::abs(center.y) + radiusY);
+            const auto count = segmentCount();
 
-            if (!validX || !validY)
+            if (count == 0)
             {
                 return;
             }
@@ -32,12 +31,49 @@ export namespace fungl
             const bool covered = thickness >= std::min(radiusX, radiusY);
             const bool hasBorder = thickness > 0 && !covered;
             const Color fill = covered ? outline.color : color;
+            drawContour(count, hasBorder ? &list : nullptr, [&](Point from, Point to) { list.draw(Triangle{center, from, to, fill}); });
+        }
 
-            // Keep the same outer contour with or without an outline.
-            const int segments = 4 * detail::SegmentsPerQuadrant(std::max(radiusX, radiusY));
+    private:
+        friend class RenderList;
+
+        [[nodiscard]] auto segmentCount() const noexcept -> int
+        {
+            const bool validX = radiusX > 0 && std::isfinite(std::abs(center.x) + radiusX);
+            const bool validY = radiusY > 0 && std::isfinite(std::abs(center.y) + radiusY);
+            return validX && validY ? 4 * detail::SegmentsPerQuadrant(std::max(radiusX, radiusY)) : 0;
+        }
+
+        [[nodiscard]] static auto directionSampler(int segments) noexcept
+        {
             const double step = 2 * std::numbers::pi / segments;
+            return [step](int index) noexcept -> Point
+            {
+                const double angle = step * index;
+                return {.x = static_cast<float>(std::cos(angle)), .y = static_cast<float>(std::sin(angle))};
+            };
+        }
+
+        auto drawContour(int segments, DrawList* border, const auto& emit) const -> void
+        {
+            const auto direction = directionSampler(segments);
+
+            if (border)
+            {
+                drawContour<true>(segments, border, direction, emit);
+            }
+            else
+            {
+                drawContour<false>(segments, nullptr, direction, emit);
+            }
+        }
+
+        template <bool HasBorder>
+        auto drawContour(int segments, DrawList* border, const auto& direction, const auto& emit) const -> void
+        {
+            // Keep the same outer contour with or without an outline.
             const Point start{.x = center.x + radiusX, .y = center.y};
-            const detail::OutlinePoint first{.outer = start, .inner = hasBorder ? inset(1, 0) : start};
+            const detail::OutlinePoint first{.outer = start, .inner = HasBorder ? inset(1, 0) : start};
             auto previous = first;
 
             for (int i = 1; i <= segments; ++i)
@@ -46,28 +82,25 @@ export namespace fungl
 
                 if (i < segments)
                 {
-                    const double angle = step * i;
-                    const auto cosine = static_cast<float>(std::cos(angle));
-                    const auto sine = static_cast<float>(std::sin(angle));
+                    const auto [cosine, sine] = direction(i);
                     next.outer = {.x = center.x + (radiusX * cosine), .y = center.y + (radiusY * sine)};
-                    next.inner = hasBorder ? inset(cosine, sine) : next.outer;
+                    next.inner = HasBorder ? inset(cosine, sine) : next.outer;
                 }
 
                 if (next.inner.x != previous.inner.x || next.inner.y != previous.inner.y)
                 {
-                    list.draw(Triangle{center, previous.inner, next.inner, fill});
+                    emit(previous.inner, next.inner);
                 }
 
-                if (hasBorder)
+                if constexpr (HasBorder)
                 {
-                    detail::DrawOutlineEdge(list, previous, next, outline.color);
+                    detail::DrawOutlineEdge(*border, previous, next, outline.color);
                 }
 
                 previous = next;
             }
         }
 
-    private:
         [[nodiscard]] auto inset(double cosine, double sine) const noexcept -> Point
         {
             // Offset along the unit normal to keep the width constant between axes.

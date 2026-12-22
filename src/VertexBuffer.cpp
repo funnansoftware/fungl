@@ -21,30 +21,31 @@ namespace fungl::detail
         [[nodiscard]] auto upload(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, std::span<const Triangle> triangles)
             -> std::expected<void, Error>
         {
-            const std::array ranges{Range{0, std::size(triangles)}};
+            const std::array ranges{Range{.first = 0, .end = std::size(triangles)}};
             return stage(device, commands, std::size(triangles), ranges,
-                         [&](std::byte* mapped) { std::memcpy(mapped, std::data(triangles), triangles.size_bytes()); });
+                         [&](std::span<std::byte> mapped) { std::memcpy(std::data(mapped), std::data(triangles), triangles.size_bytes()); });
         }
 
-        [[nodiscard]] auto upload(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, const RenderSnapshot& next, const RenderSnapshot* previous)
+        [[nodiscard]] auto upload(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, const RenderSnapshot& next, std::uint64_t residentRevision)
             -> std::expected<void, Error>
         {
-            const auto ranges = changedRanges(next, previous);
+            const auto ranges = changedRanges(next, residentRevision);
 
             if (std::empty(ranges))
             {
                 return {};
             }
 
-            return stage(device, commands, next.count, ranges,
-                         [&](std::byte* mapped)
+            return stage(device, commands, next.layout->count, ranges,
+                         [&](std::span<std::byte> mapped)
                          {
                              for (const auto& range : ranges)
                              {
                                  for (auto first = range.first; first < range.end; first += RenderSnapshot::PageSize)
                                  {
-                                     const auto& page = *next.pages[first / RenderSnapshot::PageSize];
-                                     std::memcpy(mapped + first * sizeof(Triangle), std::data(page), std::size(page) * sizeof(Triangle));
+                                     const auto& page = *next.pages.at(first / RenderSnapshot::PageSize);
+                                     const auto destination = mapped.subspan(first * sizeof(Triangle), std::size(page) * sizeof(Triangle));
+                                     std::memcpy(std::data(destination), std::data(page), destination.size_bytes());
                                  }
                              }
                          });
@@ -63,26 +64,30 @@ namespace fungl::detail
             std::size_t end;
         };
 
-        [[nodiscard]] static auto changedRanges(const RenderSnapshot& next, const RenderSnapshot* previous) -> std::vector<Range>
+        [[nodiscard]] static auto changedRanges(const RenderSnapshot& next, std::uint64_t residentRevision) -> std::vector<Range>
         {
-            if (!previous || previous->count != next.count)
+            const auto count = next.layout->count;
+
+            // Zero means the buffer has no successful upload for this layout.
+            if (residentRevision == 0 || residentRevision > next.revision)
             {
-                return {{0, next.count}};
+                return {{.first = 0, .end = count}};
             }
 
-            constexpr auto maxGap = 24 * 1024 / sizeof(Triangle);
+            constexpr std::size_t maxGapKiB = 24;
+            constexpr auto maxGap = maxGapKiB * 1024 / sizeof(Triangle);
             std::vector<Range> ranges;
             std::size_t covered{};
 
             for (std::size_t i = 0; i < std::size(next.pages); ++i)
             {
-                if (previous->pages[i] == next.pages[i])
+                if (next.modified.at(i) <= residentRevision)
                 {
                     continue;
                 }
 
                 const auto first = i * RenderSnapshot::PageSize;
-                const auto end = std::min(first + RenderSnapshot::PageSize, next.count);
+                const auto end = std::min(first + RenderSnapshot::PageSize, count);
 
                 if (!std::empty(ranges) && first - ranges.back().end <= maxGap)
                 {
@@ -91,15 +96,17 @@ namespace fungl::detail
                 }
                 else
                 {
-                    ranges.push_back({first, end});
+                    ranges.push_back({.first = first, .end = end});
                     covered += end - first;
                 }
             }
 
             // At 95% coverage a full replacement also lets the driver cycle the destination.
-            if (covered >= next.count - next.count / 20)
+            constexpr std::size_t cleanFractionDenominator = 20;
+
+            if (covered >= count - (count / cleanFractionDenominator))
             {
-                return {{0, next.count}};
+                return {{.first = 0, .end = count}};
             }
 
             return ranges;
@@ -131,7 +138,7 @@ namespace fungl::detail
                 return SDLError(ErrorCode::PresentationFailed, "SDL_MapGPUTransferBuffer");
             }
 
-            fill(static_cast<std::byte*>(mapped));
+            fill(std::span{static_cast<std::byte*>(mapped), count * sizeof(Triangle)});
             SDL_UnmapGPUTransferBuffer(device, transfer_.get());
 
             const CopyPass pass{SDL_BeginGPUCopyPass(commands), SDL_EndGPUCopyPass};

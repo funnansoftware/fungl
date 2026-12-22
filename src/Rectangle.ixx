@@ -27,7 +27,7 @@ export namespace fungl
 
             const float inset = outline.visible() ? outline.thickness : 0;
 
-            if (radius > 0 && std::isfinite(radius))
+            if (rounded())
             {
                 drawRounded(list, inset);
                 return;
@@ -46,10 +46,7 @@ export namespace fungl
                 return;
             }
 
-            const Point innerTopLeft{.x = position.x + inset, .y = position.y + inset};
-            const Point innerTopRight{.x = topRight.x - inset, .y = innerTopLeft.y};
-            const Point innerBottomLeft{.x = innerTopLeft.x, .y = bottomLeft.y - inset};
-            const Point innerBottomRight{.x = innerTopRight.x, .y = innerBottomLeft.y};
+            const auto [innerTopLeft, innerTopRight, innerBottomRight, innerBottomLeft] = corners(inset);
             list.draw(Triangle{innerTopLeft, innerTopRight, innerBottomRight, color});
             list.draw(Triangle{innerTopLeft, innerBottomRight, innerBottomLeft, color});
 
@@ -67,6 +64,20 @@ export namespace fungl
         }
 
     private:
+        friend class RenderList;
+
+        [[nodiscard]] auto rounded() const noexcept -> bool
+        {
+            return radius > 0 && std::isfinite(radius);
+        }
+
+        [[nodiscard]] auto corners(float inset) const noexcept -> std::array<Point, 4>
+        {
+            const Point first{.x = position.x + inset, .y = position.y + inset};
+            const Point last{.x = position.x + static_cast<float>(size.width) - inset, .y = position.y + static_cast<float>(size.height) - inset};
+            return {first, Point{.x = last.x, .y = first.y}, last, Point{.x = first.x, .y = last.y}};
+        }
+
         auto drawRounded(DrawList& list, float thickness) const -> void
         {
             const float halfWidth = static_cast<float>(size.width) * 0.5F;

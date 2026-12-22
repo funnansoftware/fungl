@@ -28,7 +28,7 @@ namespace
 
     struct ImmediateClear : ListSource
     {
-        auto draw(fungl::DrawList& list) const -> void
+        static auto draw(fungl::DrawList& list) -> void
         {
             list.clear();
         }
@@ -42,6 +42,63 @@ namespace
     static_assert(fungl::RenderListSource<ListSource>);
     static_assert(!fungl::RenderListSource<TemporarySource>);
     static_assert(fungl::Drawable<ImmediateClear> && !fungl::RenderListSource<ImmediateClear>);
+
+    constexpr std::size_t BoxCount = 465;
+    using BoxIds = std::array<fungl::RenderId, BoxCount>;
+
+    [[nodiscard]] auto AddBoxes(fungl::RenderList& items) -> BoxIds
+    {
+        BoxIds boxes{};
+        constexpr std::size_t columns = 32;
+        constexpr float pitch = 10;
+        constexpr fungl::Size boxSize{.width = 8, .height = 8};
+
+        for (std::size_t i = 0; i < std::size(boxes); ++i)
+        {
+            const auto row = i / columns;
+            const fungl::Point position{.x = static_cast<float>(i % columns) * pitch, .y = static_cast<float>(row) * pitch};
+            boxes.at(i) = items.add(fungl::Rectangle{.position = position, .size = boxSize});
+        }
+
+        return boxes;
+    }
+
+    auto PresentSparseEdits(fungl::Window& window, fungl::RenderList& items, const BoxIds& boxes) -> void
+    {
+        // Exercise disjoint ranges, repeated edits to one page and the short final page.
+        constexpr std::size_t middle = 193;
+        constexpr fungl::Rectangle resized{.position = {.x = 10, .y = 60}, .size = {.width = 9, .height = 9}};
+        ASSERT_TRUE(items.setTransform(boxes.front(), {.tx = 1}));
+        ASSERT_TRUE(items.setTransform(boxes.front(), {.tx = 2}));
+        ASSERT_TRUE(items.update(boxes.at(middle), resized));
+        ASSERT_TRUE(items.setTransform(boxes.back(), {.ty = 1}));
+        window.draw(items);
+        ASSERT_TRUE(window.display());
+        window.draw(items);
+        ASSERT_TRUE(window.display());
+    }
+
+    auto ReorderDirtyBoxes(fungl::RenderList& items, const BoxIds& boxes) -> void
+    {
+        // Removing the first entry relocates the last while both have pending edits.
+        ASSERT_TRUE(items.setTransform(boxes.front(), {}));
+        ASSERT_TRUE(items.setTransform(boxes.back(), {.tx = 1}));
+        ASSERT_TRUE(items.remove(boxes.front()));
+        ASSERT_TRUE(items.moveBefore(boxes.back(), boxes.at(1)));
+    }
+
+    auto PresentReorderedBoxes(fungl::Window& window, fungl::RenderList& items, const BoxIds& boxes) -> void
+    {
+        ReorderDirtyBoxes(items, boxes);
+        const auto replacement = items.add(fungl::Circle{.radius = 5});
+        EXPECT_FALSE(items.contains(boxes.front()));
+        window.draw(items);
+        ASSERT_TRUE(items.setTransform(boxes.back(), {}));
+        ASSERT_TRUE(items.setTransform(replacement, {.tx = 20, .ty = 20}));
+        window.draw(items);
+        items.clear();
+        ASSERT_TRUE(window.display());
+    }
 
     class Window : public test::InputWindow
     {
@@ -254,35 +311,82 @@ GPU_TEST_F(Window, ReadsListSourcesOnlyAtSubmissionAndNeverAfterClose)
 GPU_TEST_F(Window, PresentsSparseEditsAndReusesTheResultAcrossFrames)
 {
     fungl::RenderList items;
-    std::array<fungl::RenderId, 465> boxes{};
-    constexpr std::size_t columns = 32;
+    const auto boxes = AddBoxes(items);
+    window().draw(items);
+    ASSERT_TRUE(window().display());
 
-    for (std::size_t i = 0; i < std::size(boxes); ++i)
+    ASSERT_NO_FATAL_FAILURE(PresentSparseEdits(window(), items, boxes));
+    PresentReorderedBoxes(window(), items, boxes);
+}
+
+GPU_TEST_F(Window, SwitchesCaptureForATransformedCircleSpanningMultiplePages)
+{
+    // Start the fan one triangle into a page. Its 256 triangles end on a short third page.
+    constexpr fungl::Triangle prefix{fungl::Vertex{}, fungl::Vertex{.x = 10}, fungl::Vertex{.y = 10}};
+    constexpr float radius = 4096;
+    constexpr float scale = 1.0F / 256;
+    constexpr fungl::Circle circle{.radius = radius};
+    constexpr fungl::Ellipse ellipse{.radiusX = radius, .radiusY = radius, .color = {.g = 1}};
+    fungl::RenderList items;
+    std::ignore = items.add(prefix);
+    const auto id = items.add(circle);
+    ASSERT_TRUE(items.setTransform(id, {.xx = scale, .yy = scale, .tx = 30, .ty = 30}));
+    window().draw(items);
+
+    // Both forms have the same layout. Keep the first revision queued while rewriting all three pages.
+    ASSERT_TRUE(items.update(id, ellipse));
+    ASSERT_TRUE(items.setTransform(id, {.xx = -scale, .yy = scale, .tx = 70, .ty = 30}));
+    window().draw(items);
+    ASSERT_TRUE(window().display());
+    ASSERT_TRUE(items.update(id, circle));
+    window().draw(items);
+    ASSERT_TRUE(window().display());
+}
+
+GPU_TEST_F(Window, PresentsAQueuedRevisionThenCatchesUpOnDisjointEdits)
+{
+    auto delayed = fungl::Window::create();
+    ASSERT_TRUE(delayed) << delayed.error().message;
+    fungl::RenderList items;
+    const auto boxes = AddBoxes(items);
+    delayed->draw(items);
+    window().draw(items);
+    ASSERT_TRUE(window().display());
+
+    // The first edit forks the queued snapshot. The short last page is still shared.
+    ASSERT_TRUE(items.setTransform(boxes.front(), {.tx = 2}));
+    window().draw(items);
+    ASSERT_TRUE(window().display());
+    constexpr fungl::Rectangle replacement{.position = {.x = 20, .y = 150}, .size = {.width = 9, .height = 9}};
+    ASSERT_TRUE(items.update(boxes.back(), replacement));
+    window().draw(items);
+    ASSERT_TRUE(window().display());
+
+    // The delayed window first uploads the original pages, then needs both edits.
+    ASSERT_TRUE(delayed->display());
+    delayed->draw(items);
+    items.clear();
+    ASSERT_TRUE(delayed->display());
+}
+
+GPU_TEST_F(Window, RedrawsTwoRevisionsOfOneListInTheSameFrame)
+{
+    fungl::RenderList items;
+    constexpr fungl::Rectangle box{.size = {.width = 20, .height = 10}};
+    const auto id = items.add(box);
+    constexpr std::array offsets{30.0F, 60.0F};
+
+    for (const auto offset : offsets)
     {
-        const fungl::Point position{.x = static_cast<float>(i % columns) * 10, .y = static_cast<float>(i / columns) * 10};
-        boxes.at(i) = items.add(fungl::Rectangle{.position = position, .size = {8, 8}});
+        window().draw(items);
+        ASSERT_TRUE(items.setTransform(id, {.tx = offset}));
+        window().draw(items);
+        ASSERT_TRUE(window().display());
     }
 
-    window().draw(items);
-    ASSERT_TRUE(window().display());
-
-    // Exercise disjoint ranges, repeated edits to one page and the short final page.
-    ASSERT_TRUE(items.setTransform(boxes.front(), {.tx = 1}));
-    ASSERT_TRUE(items.setTransform(boxes.front(), {.tx = 2}));
-    ASSERT_TRUE(items.update(boxes.at(193), fungl::Rectangle{.position = {10, 60}, .size = {9, 9}}));
-    ASSERT_TRUE(items.setTransform(boxes.back(), {.ty = 1}));
-    window().draw(items);
-    ASSERT_TRUE(window().display());
-    window().draw(items);
-    ASSERT_TRUE(window().display());
-
-    // The layout changes before a pending edit has been submitted.
-    ASSERT_TRUE(items.setTransform(boxes.front(), {}));
-    ASSERT_TRUE(items.remove(boxes.front()));
-    ASSERT_TRUE(items.moveBefore(boxes.back(), boxes.at(1)));
-    window().draw(items);
     items.clear();
-    ASSERT_TRUE(window().display());
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
 }
 
 GPU_TEST_F(Window, PresentsRetainedRevisionsAcrossWindowsAfterTheirResourcesLeaveScope)
@@ -301,9 +405,15 @@ GPU_TEST_F(Window, PresentsRetainedRevisionsAcrossWindowsAfterTheirResourcesLeav
         ASSERT_TRUE(label) << label.error().message;
 
         ListSource source;
-        const auto id = source.items.add(fungl::Sprite{.texture = *texture, .size = {.width = 20, .height = 20}});
+        constexpr fungl::Size size{.width = 20, .height = 20};
+        const auto id = source.items.add(fungl::Rectangle{.size = size});
+        ASSERT_TRUE(source.items.setVisible(id, false));
         window().draw(source);
-        window().draw(fungl::Circle{.radius = 15});
+        ASSERT_TRUE(source.items.update(id, fungl::Sprite{.texture = *texture, .size = size}));
+        ASSERT_TRUE(source.items.setVisible(id, true));
+        window().draw(source);
+        constexpr fungl::Circle circle{.radius = 15};
+        window().draw(circle);
         ASSERT_TRUE(source.items.update(id, *label));
         second->draw(source);
         ASSERT_TRUE(source.items.setTransform(id, {.tx = 40, .ty = 50}));
@@ -320,7 +430,8 @@ GPU_TEST_F(Window, PresentsRetainedRevisionsAcrossWindowsAfterTheirResourcesLeav
     const auto nextId = next.add(fungl::Circle{.radius = 5});
     window().draw(next);
     ASSERT_TRUE(next.remove(nextId));
-    window().draw(fungl::Rectangle{.size = {.width = 10, .height = 10}});
+    constexpr fungl::Rectangle pending{.size = {.width = 10, .height = 10}};
+    window().draw(pending);
     ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
     ASSERT_TRUE(window().processEvents());
     std::vector<std::size_t> counts;

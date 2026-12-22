@@ -7,6 +7,8 @@ import :render_snapshot;
 namespace fungl::detail
 {
     // The last immediate segment stays at a stable address while custom drawables record into it.
+    // Window, Surface and the renderer must share the same type across module partitions.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
     struct Frame
     {
         struct Layer

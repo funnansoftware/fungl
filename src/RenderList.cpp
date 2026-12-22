@@ -1,6 +1,7 @@
 module fungl;
 
 import std;
+import :render_slots;
 import :render_snapshot;
 
 namespace fungl
@@ -9,17 +10,49 @@ namespace fungl
     {
         struct Entry
         {
-            DrawList geometry;
+            detail::RenderGeometry geometry;
             Transform2D transform;
+            std::size_t slot{};
             std::size_t offset{};
             bool visible{true};
             bool dirty{};
         };
 
-        std::list<Entry> entries;
-        std::unordered_map<std::uint64_t, std::list<Entry>::iterator> index;
-        std::shared_ptr<const detail::RenderSnapshot> current;
-        std::vector<Entry*> dirty;
+        std::vector<Entry> entries;
+        detail::RenderSlots slots;
+        std::shared_ptr<detail::RenderSnapshot> current;
+        std::vector<std::size_t> dirty;
+        DrawList spare;
+        std::vector<Point> spareContour;
+
+        [[nodiscard]] static auto circleDirections(int segments) -> const std::vector<Point>&
+        {
+            // Segment counts are four times the bounded number of segments per quadrant.
+            // Share each table across lists on this thread, including after a list is cleared.
+            thread_local std::vector<std::vector<Point>> tables;
+            const auto index = static_cast<std::size_t>(segments / 4);
+
+            if (index >= std::size(tables))
+            {
+                tables.resize(index + 1);
+            }
+
+            auto& directions = tables.at(index);
+
+            if (std::empty(directions))
+            {
+                // Ellipse closes the contour with the exact starting point.
+                const auto sample = Ellipse::directionSampler(segments);
+                directions.reserve(static_cast<std::size_t>(segments - 1));
+
+                for (int i = 1; i < segments; ++i)
+                {
+                    directions.push_back(sample(i));
+                }
+            }
+
+            return directions;
+        }
 
         auto invalidateLayout() noexcept -> void
         {
@@ -27,135 +60,130 @@ namespace fungl
             dirty.clear();
         }
 
-        auto markDirty(Entry& entry) -> void
+        auto markDirty(std::size_t position) -> void
         {
+            auto& entry = entries.at(position);
+
             if (current && entry.visible && !entry.dirty)
             {
-                dirty.push_back(&entry);
+                dirty.push_back(position);
                 entry.dirty = true;
             }
         }
 
-        // Flatten positions only. Color and texel coordinates belong to the capture.
-        static auto write(detail::RenderSnapshot& result, const Entry& entry) -> void
+        auto recycle(detail::RenderGeometry& geometry) noexcept -> void
         {
-            constexpr auto pageSize = detail::RenderSnapshot::PageSize;
-            const auto& matrix = entry.transform;
-            auto remaining = entry.geometry.triangles();
-            auto offset = entry.offset;
-
-            while (!std::empty(remaining))
+            if (auto* list = std::get_if<DrawList>(&geometry.data))
             {
-                auto& page = result.pages[offset / pageSize];
-
-                if (page.use_count() > 1)
-                {
-                    page = std::make_shared<detail::RenderSnapshot::Page>(*page);
-                }
-
-                const auto length = std::min(std::size(remaining), pageSize - offset % pageSize);
-                const auto destination = std::span{*page}.subspan(offset % pageSize, length);
-                std::ranges::copy(remaining.first(length), std::begin(destination));
-
-                if (matrix != Transform2D{})
-                {
-                    for (auto& triangle : destination)
-                    {
-                        for (auto& vertex : triangle)
-                        {
-                            const auto x = vertex.x;
-                            const auto y = vertex.y;
-                            vertex.x = matrix.xx * x + matrix.xy * y + matrix.tx;
-                            vertex.y = matrix.yx * x + matrix.yy * y + matrix.ty;
-                        }
-                    }
-                }
-
-                remaining = remaining.subspan(length);
-                offset += length;
+                list->clear();
+                spare = std::move(*list);
+            }
+            else if (auto* fan = std::get_if<detail::RenderGeometry::Fan>(&geometry.data))
+            {
+                fan->contour.clear();
+                spareContour = std::move(fan->contour);
             }
         }
 
-        [[nodiscard]] auto build() -> std::shared_ptr<const detail::RenderSnapshot>
+        [[nodiscard]] auto build() -> std::shared_ptr<detail::RenderSnapshot>
         {
             auto result = std::make_shared<detail::RenderSnapshot>();
-            auto textures = std::make_shared<std::vector<detail::TextureRun>>();
-
-            for (auto& entry : entries)
-            {
-                entry.dirty = false;
-
-                if (!entry.visible)
+            auto layout = std::make_shared<detail::RenderSnapshot::Layout>();
+            dirty.clear();
+            dirty.reserve(std::size(entries));
+            slots.inOrder(
+                [&](std::size_t position)
                 {
-                    continue;
-                }
+                    auto& entry = entries.at(position);
+                    entry.dirty = false;
 
-                entry.offset = result->count;
-                result->count += std::size(entry.geometry.triangles());
-
-                for (auto run : detail::TextureRuns(entry.geometry))
-                {
-                    run.firstTriangle += entry.offset;
-
-                    if (!std::empty(*textures))
+                    if (entry.visible)
                     {
-                        auto& last = textures->back();
-
-                        if (last.firstTriangle + last.triangleCount == run.firstTriangle && last.source == run.source)
-                        {
-                            last.triangleCount += run.triangleCount;
-                            continue;
-                        }
+                        dirty.push_back(position);
+                        entry.offset = layout->count;
+                        layout->append(entry.geometry);
                     }
+                });
 
-                    textures->push_back(std::move(run));
-                }
-            }
-
-            result->textures = std::move(textures);
+            const auto count = layout->count;
+            result->layout = std::move(layout);
             constexpr auto pageSize = detail::RenderSnapshot::PageSize;
 
-            for (std::size_t first = 0; first < result->count; first += pageSize)
+            for (std::size_t first = 0; first < count; first += pageSize)
             {
-                result->pages.push_back(std::make_shared<detail::RenderSnapshot::Page>(std::min(result->count - first, pageSize)));
+                result->pages.push_back(std::make_shared<detail::RenderSnapshot::Page>(std::min(count - first, pageSize)));
             }
 
-            for (const auto& entry : entries)
+            result->modified.resize(std::size(result->pages), result->revision);
+            return result;
+        }
+
+        auto prepareChanges() -> void
+        {
+            // Only frames still waiting for upload need the old snapshot.
+            if (current.use_count() > 1)
             {
-                if (entry.visible)
+                current = std::make_shared<detail::RenderSnapshot>(*current);
+            }
+
+            ++current->revision;
+
+            for (const auto position : dirty)
+            {
+                const auto& entry = entries.at(position);
+                current->prepare(entry.offset, entry.geometry.count());
+            }
+        }
+
+        // Each position owns a disjoint interval. The caller can partition this
+        // span without sharing a cursor, allocating pages or invoking user code.
+        auto generate(const detail::RenderSnapshot& result, std::span<const std::size_t> positions) const noexcept -> void
+        {
+            constexpr auto pageSize = detail::RenderSnapshot::PageSize;
+
+            for (const auto position : positions)
+            {
+                const auto& entry = entries.at(position);
+                const auto count = entry.geometry.count();
+                std::size_t first = 0;
+
+                while (first < count)
                 {
-                    write(*result, entry);
+                    const auto offset = entry.offset + first;
+                    const auto pageOffset = offset % pageSize;
+                    const auto length = std::min(count - first, pageSize - pageOffset);
+                    const auto destination = std::span{*result.pages.at(offset / pageSize)}.subspan(pageOffset, length);
+                    entry.geometry.write(destination, first, entry.transform);
+                    first += length;
                 }
             }
-
-            return result;
         }
 
         [[nodiscard]] auto snapshot() -> std::shared_ptr<const detail::RenderSnapshot>
         {
-            if (!current)
+            if (current && std::empty(dirty))
             {
+                return current;
+            }
+
+            if (!current || current->revision == std::numeric_limits<std::uint64_t>::max())
+            {
+                invalidateLayout();
                 current = build();
             }
-            else if (!std::empty(dirty))
+            else
             {
-                // The previous revision can still be pending in this window or another one.
-                auto next = std::make_shared<detail::RenderSnapshot>(*current);
-
-                for (const auto* entry : dirty)
-                {
-                    write(*next, *entry);
-                }
-
-                for (auto* entry : dirty)
-                {
-                    entry->dirty = false;
-                }
-
-                dirty.clear();
-                current = std::move(next);
+                prepareChanges();
             }
 
+            generate(*current, dirty);
+
+            for (const auto position : dirty)
+            {
+                entries.at(position).dirty = false;
+            }
+
+            dirty.clear();
             return current;
         }
     };
@@ -170,80 +198,154 @@ namespace fungl
         return std::unexpected{Error{.code = ErrorCode::InvalidRenderId, .message = "Render ID does not belong to this list"}};
     }
 
-    auto RenderList::append(DrawList capture) -> RenderId
+    auto RenderList::find(RenderId id) const noexcept -> std::size_t
+    {
+        return state_ ? state_->slots.find(id.value_) : detail::RenderSlots::End;
+    }
+
+    auto RenderList::capture(const Rectangle& object) -> detail::RenderGeometry
+    {
+        if (object.outline.visible() || object.rounded() || object.size.width <= 0 || object.size.height <= 0)
+        {
+            return capture<Rectangle>(object);
+        }
+
+        return {.data = detail::RenderGeometry::Quad{.corners = object.corners(0), .color = object.color}};
+    }
+
+    auto RenderList::capture(const Circle& object) -> detail::RenderGeometry
+    {
+        // At subnormal radii a skipped edge can join opposite signed zeros.
+        // Preserve both original endpoints in that case.
+        if (object.outline.visible() || object.radius < std::numeric_limits<float>::min())
+        {
+            return capture<Circle>(object);
+        }
+
+        const Ellipse ellipse{.center = object.center, .radiusX = object.radius, .radiusY = object.radius};
+        const auto segments = ellipse.segmentCount();
+        detail::RenderGeometry::Fan fan{.center = object.center, .color = object.color, .contour = {}};
+
+        if (segments > 0)
+        {
+            if (state_)
+            {
+                fan.contour = std::exchange(state_->spareContour, {});
+            }
+
+            fan.contour.reserve(static_cast<std::size_t>(segments) + 1);
+            const auto& directions = State::circleDirections(segments);
+            const auto direction = [&directions](int index) { return directions.at(static_cast<std::size_t>(index - 1)); };
+            ellipse.drawContour<false>(segments, nullptr, direction,
+                                       [&](Point from, Point to)
+                                       {
+                                           if (std::empty(fan.contour))
+                                           {
+                                               fan.contour.push_back(from);
+                                           }
+
+                                           fan.contour.push_back(to);
+                                       });
+        }
+
+        return {.data = std::move(fan)};
+    }
+
+    auto RenderList::append(detail::RenderGeometry geometry) -> RenderId
     {
         if (!state_)
         {
             state_ = std::make_unique<State>();
         }
 
-        // Never recycle a slot's ID, including across moves, clears and unrelated lists.
-        static std::atomic<std::uint64_t> next{1};
-        const RenderId id{next.fetch_add(1, std::memory_order_relaxed)};
-        std::list<State::Entry> added;
-        added.push_back({.geometry = std::move(capture), .transform = {}});
-        state_->index.emplace(id.value_, std::begin(added));
-        state_->entries.splice(std::end(state_->entries), added);
-        state_->invalidateLayout();
-        return id;
+        const auto position = std::size(state_->entries);
+        auto& entry = state_->entries.emplace_back(State::Entry{.geometry = std::move(geometry), .transform = {}});
+
+        try
+        {
+            const auto [slot, id] = state_->slots.append(position);
+            entry.slot = slot;
+            state_->invalidateLayout();
+            return RenderId{id};
+        }
+        catch (...)
+        {
+            state_->entries.pop_back();
+            throw;
+        }
     }
 
-    auto RenderList::replace(RenderId id, DrawList capture) -> std::expected<void, Error>
+    auto RenderList::takeCapture() noexcept -> DrawList
     {
-        if (!contains(id))
+        return state_ ? std::exchange(state_->spare, DrawList{}) : DrawList{};
+    }
+
+    auto RenderList::replace(RenderId id, detail::RenderGeometry geometry) -> std::expected<void, Error>
+    {
+        // The callback may have removed the ID, moved the list or relocated this entry.
+        const auto position = find(id);
+
+        if (position == detail::RenderSlots::End)
         {
             return invalidId();
         }
 
-        auto& entry = *state_->index.at(id.value_);
+        auto& entry = state_->entries.at(position);
 
-        if (entry.visible)
+        if (state_->current && entry.visible && !entry.geometry.sameLayout(geometry))
         {
-            const auto sameRun = [](const detail::TextureRun& left, const detail::TextureRun& right)
-            { return left.firstTriangle == right.firstTriangle && left.triangleCount == right.triangleCount && left.source == right.source; };
-
-            if (std::size(entry.geometry.triangles()) != std::size(capture.triangles())
-                || !std::ranges::equal(detail::TextureRuns(entry.geometry), detail::TextureRuns(capture), sameRun))
-            {
-                state_->invalidateLayout();
-            }
-            else
-            {
-                state_->markDirty(entry);
-            }
+            state_->invalidateLayout();
+        }
+        else
+        {
+            state_->markDirty(position);
         }
 
-        entry.geometry = std::move(capture);
+        static_assert(std::is_nothrow_move_assignable_v<detail::RenderGeometry>);
+        state_->recycle(entry.geometry);
+        entry.geometry = std::move(geometry);
         return {};
     }
 
     auto RenderList::remove(RenderId id) -> std::expected<void, Error>
     {
-        if (!contains(id))
+        const auto position = find(id);
+
+        if (position == detail::RenderSlots::End)
         {
             return invalidId();
         }
 
         state_->invalidateLayout();
-        state_->entries.erase(state_->index.at(id.value_));
-        state_->index.erase(id.value_);
+        auto& entries = state_->entries;
+        auto& entry = entries.at(position);
+        state_->slots.remove(entry.slot);
+
+        if (position != std::size(entries) - 1)
+        {
+            entry = std::move(entries.back());
+            state_->slots.relocate(entry.slot, position);
+        }
+
+        entries.pop_back();
         return {};
     }
 
     auto RenderList::moveBefore(RenderId id, std::optional<RenderId> before) -> std::expected<void, Error>
     {
-        if (!contains(id) || (before && !contains(*before)))
+        const auto position = find(id);
+        const auto target = before ? find(*before) : detail::RenderSlots::End;
+
+        if (position == detail::RenderSlots::End || (before && target == detail::RenderSlots::End))
         {
             return invalidId();
         }
 
-        auto& entries = state_->entries;
-        const auto position = before ? state_->index.at(before->value_) : std::end(entries);
-        const auto item = state_->index.at(id.value_);
+        const auto slot = state_->entries.at(position).slot;
+        const auto next = before ? state_->entries.at(target).slot : detail::RenderSlots::End;
 
-        if (position != item && position != std::next(item))
+        if (state_->slots.moveBefore(slot, next))
         {
-            entries.splice(position, entries, item);
             state_->invalidateLayout();
         }
 
@@ -252,7 +354,9 @@ namespace fungl
 
     auto RenderList::setTransform(RenderId id, Transform2D transform) -> std::expected<void, Error>
     {
-        if (!contains(id))
+        const auto position = find(id);
+
+        if (position == detail::RenderSlots::End)
         {
             return invalidId();
         }
@@ -263,11 +367,11 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::InvalidTransform, .message = "Transform coefficients must be finite"}};
         }
 
-        auto& entry = *state_->index.at(id.value_);
+        auto& entry = state_->entries.at(position);
 
         if (entry.transform != transform)
         {
-            state_->markDirty(entry);
+            state_->markDirty(position);
             entry.transform = transform;
         }
 
@@ -276,12 +380,14 @@ namespace fungl
 
     auto RenderList::setVisible(RenderId id, bool visible) -> std::expected<void, Error>
     {
-        if (!contains(id))
+        const auto position = find(id);
+
+        if (position == detail::RenderSlots::End)
         {
             return invalidId();
         }
 
-        auto& entry = *state_->index.at(id.value_);
+        auto& entry = state_->entries.at(position);
 
         if (entry.visible != visible)
         {
@@ -294,7 +400,7 @@ namespace fungl
 
     auto RenderList::contains(RenderId id) const noexcept -> bool
     {
-        return state_ && state_->index.contains(id.value_);
+        return find(id) != detail::RenderSlots::End;
     }
 
     auto RenderList::size() const noexcept -> std::size_t
