@@ -185,7 +185,7 @@ namespace fungl
         return Image{size, {std::begin(pixels), std::end(pixels)}};
     }
 
-    auto Image::create(const std::filesystem::path& path) -> std::expected<Image, Error>
+    auto Image::load(const std::filesystem::path& path) -> std::expected<Image, Error>
     {
         auto file = detail::OpenFile(path, ErrorCode::ImageLoadFailed);
 

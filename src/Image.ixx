@@ -12,7 +12,13 @@ export namespace fungl
     public:
         [[nodiscard]] static auto create(Size size, Pixel fill = {}) -> std::expected<Image, Error>;
         [[nodiscard]] static auto create(Size size, std::span<const Pixel> pixels) -> std::expected<Image, Error>;
-        [[nodiscard]] static auto create(const std::filesystem::path& path) -> std::expected<Image, Error>;
+
+        // Braced arguments always mean a Size. MSVC could otherwise also build a path from two of them.
+        [[nodiscard]] static auto create(const std::convertible_to<std::filesystem::path> auto& path) -> std::expected<Image, Error>
+        {
+            return load(path);
+        }
+
         [[nodiscard]] static auto create(std::span<const std::byte> encoded) -> std::expected<Image, Error>;
 
         [[nodiscard]] auto size() const noexcept -> Size
@@ -41,6 +47,7 @@ export namespace fungl
         {
         }
 
+        [[nodiscard]] static auto load(const std::filesystem::path& path) -> std::expected<Image, Error>;
         [[nodiscard]] auto pixelIndex(int x, int y) const -> std::expected<std::size_t, Error>;
 
         std::vector<Pixel> pixels_;

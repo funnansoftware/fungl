@@ -87,6 +87,11 @@ Use `std::filesystem::path` for filesystem paths in C++ APIs, stored values,
 and tests. Pass read-only path arguments by `const std::filesystem::path&`.
 Convert to a string only where an external API requires a specific encoding.
 
+If another overload takes an aggregate that callers write in braces, constrain the
+path overload with `std::convertible_to<std::filesystem::path>` and forward to a
+function that takes `const std::filesystem::path&`. MSVC can otherwise build a path
+from two braced values, which makes calls such as `Image::create({64, 64})` ambiguous.
+
 ## STL free functions
 
 Prefer a standard free function when it preserves the member function's behavior
