@@ -684,12 +684,12 @@ The platform workflows run on pull requests targeting `main` and pushes to
 
 | Workflow | CMake presets | Checks |
 | --- | --- | --- |
-| [Android](.github/workflows/android.yml) | `linux-android-ndk-debug`, `linux-android-ndk-release` | Cross-compile and verify the linked test executable is ARM64 |
+| [Android](.github/workflows/android.yml) | `linux-android-ndk-release` | Cross-compile and verify the linked test executable is ARM64 |
 | [Linux](.github/workflows/linux.yml) | `linux-gcc-debug`, `linux-clang-release` | Unit and GPU tests |
 | [Linux](.github/workflows/linux.yml) | `linux-clang-debug` | Formatting and clang-tidy |
 | [Linux](.github/workflows/linux.yml) | `linux-clang-coverage` | Unit and GPU tests with HTML and LCOV reports |
 | [macOS](.github/workflows/macos.yml) | `arm64-macos-clang-release` | Unit tests and GPU tests when Metal is available |
-| [WebAssembly](.github/workflows/webassembly.yml) | `windows-emcc-debug`, `windows-emcc-release` | Unit tests in Node.js |
+| [WebAssembly](.github/workflows/webassembly.yml) | `windows-emcc-release` | Unit tests in Node.js |
 | [Windows](.github/workflows/windows.yml) | `windows-debug` | MSVC unit tests |
 
 A preparation job checks GitHub Actions for a Linux image keyed by the
@@ -707,8 +707,8 @@ or Linux CI setup run the full `clang-tidy` target. The
 Download the `llvm-coverage` artifact to view the reports.
 
 Linux GPU tests run with Xvfb and Mesa's software Vulkan driver. The other
-platforms build independently of the Linux image. Both WebAssembly jobs
-also build the WebGPU test executable. Run the Windows
+platforms build independently of the Linux image. The WebAssembly job
+also builds the WebGPU test executable. Run the Windows
 and VS Code GPU checks locally with the presets below.
 
 The workflows cache vcpkg binaries per preset. If a job fails, check its
