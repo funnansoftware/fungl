@@ -18,26 +18,40 @@ namespace fungl::detail
             std::shared_ptr<const RenderSnapshot> retained;
         };
 
+        // Only the first layerCount entries belong to this frame. The rest keep their storage for later frames.
         std::vector<Layer> layers;
+        std::size_t layerCount{};
         DrawList immediate;
 
         auto append(std::shared_ptr<const RenderSnapshot> snapshot) -> void
         {
-            auto& layer = layers.emplace_back();
+            auto& layer = layerCount == std::size(layers) ? layers.emplace_back() : layers.at(layerCount);
             std::swap(immediate, layer.before);
             layer.retained = std::move(snapshot);
+            ++layerCount;
         }
 
         auto clear() noexcept -> void
         {
-            layers.clear();
             immediate.clear();
+
+            // Undo the swaps in reverse so that each segment gets its own storage back.
+            while (layerCount > 0)
+            {
+                --layerCount;
+                auto& layer = layers.at(layerCount);
+                layer.before.clear();
+                layer.retained.reset();
+                std::swap(immediate, layer.before);
+            }
         }
 
         [[nodiscard]] auto status() const -> std::expected<void, Error>
         {
-            for (const auto& layer : layers)
+            for (std::size_t i = 0; i < layerCount; ++i)
             {
+                const auto& layer = layers.at(i);
+
                 if (auto result = layer.before.status(); !result)
                 {
                     return result;
@@ -54,7 +68,7 @@ namespace fungl::detail
 
         [[nodiscard]] auto empty() const noexcept -> bool
         {
-            return std::empty(layers) && std::empty(immediate.triangles());
+            return layerCount == 0 && std::empty(immediate.triangles());
         }
     };
 }

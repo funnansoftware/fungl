@@ -286,6 +286,50 @@ GPU_TEST_F(Window, RetainedDrawsStartFreshImmediateSegmentsEvenWhenEmptyOrHidden
     ASSERT_TRUE(window().display());
 }
 
+GPU_TEST_F(Window, ReusedImmediateSegmentsStartEmptyAsTheLayerCountChanges)
+{
+    constexpr fungl::Rectangle box{.size = {.width = 20, .height = 10}};
+    std::vector<std::size_t> counts;
+    std::vector<std::size_t> expected;
+    const test::RecordCount record{counts};
+    fungl::RenderList items;
+    static_cast<void>(items.add(box));
+
+    // Grow, shrink and regrow the frame. Alternate between presenting and discarding it.
+    for (const std::size_t layers : {3U, 3U, 1U, 0U, 2U, 4U, 4U})
+    {
+        for (std::size_t i = 0; i <= layers; ++i)
+        {
+            window().draw(record);
+
+            // Give each segment a different size so stale geometry cannot go unnoticed.
+            for (std::size_t drawn = 0; drawn <= i; ++drawn)
+            {
+                window().draw(box);
+            }
+
+            window().draw(record);
+            expected.insert(std::end(expected), {0, 2 * (i + 1)});
+
+            if (i < layers)
+            {
+                window().draw(items);
+            }
+        }
+
+        if (layers % 2 == 0)
+        {
+            window().clear();
+        }
+        else
+        {
+            ASSERT_TRUE(window().display());
+        }
+    }
+
+    EXPECT_EQ(counts, expected);
+}
+
 GPU_TEST_F(Window, ReadsListSourcesOnlyAtSubmissionAndNeverAfterClose)
 {
     ListSource source;

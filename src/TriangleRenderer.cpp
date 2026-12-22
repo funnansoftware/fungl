@@ -191,7 +191,7 @@ namespace fungl::detail
             std::swap(frame_, pending);
             pending.clear();
 
-            while (std::size(layers_) > std::size(frame_.layers))
+            while (std::size(layers_) > frame_.layerCount)
             {
                 layers_.pop_back();
             }
@@ -296,27 +296,31 @@ namespace fungl::detail
                 return SDLError(ErrorCode::PresentationFailed, "SDL_BeginGPURenderPass");
             }
 
-            for (std::size_t i = 0; i < std::size(frame_.layers); ++i)
+            // Uniform data persists across pipeline changes within a command buffer.
+            const std::array transform{2.0F / static_cast<float>(size.width), -2.0F / static_cast<float>(size.height), -1.0F, 1.0F};
+            SDL_PushGPUVertexUniformData(commands, 0, std::data(transform), static_cast<Uint32>(std::span{transform}.size_bytes()));
+
+            for (std::size_t i = 0; i < frame_.layerCount; ++i)
             {
                 const auto& layer = frame_.layers.at(i);
                 const auto& buffers = layers_.at(i);
-                drawBatch(commands, pass.get(), size, buffers.before, std::size(layer.before.triangles()), TextureRuns(layer.before));
+                drawBatch(commands, pass.get(), buffers.before, std::size(layer.before.triangles()), TextureRuns(layer.before));
 
                 if (buffers.layout)
                 {
-                    drawBatch(commands, pass.get(), size, buffers.retained, buffers.layout->count, buffers.layout->textures);
+                    drawBatch(commands, pass.get(), buffers.retained, buffers.layout->count, buffers.layout->textures);
                 }
             }
 
-            drawBatch(commands, pass.get(), size, vertices_, std::size(frame_.immediate.triangles()), TextureRuns(frame_.immediate));
+            drawBatch(commands, pass.get(), vertices_, std::size(frame_.immediate.triangles()), TextureRuns(frame_.immediate));
             return {};
         }
 
         [[nodiscard]] auto uploadFrame(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands) -> std::expected<void, Error>
         {
-            layers_.resize(std::size(frame_.layers));
+            layers_.resize(frame_.layerCount);
 
-            for (std::size_t i = 0; i < std::size(frame_.layers); ++i)
+            for (std::size_t i = 0; i < frame_.layerCount; ++i)
             {
                 const auto& layer = frame_.layers.at(i);
                 auto& buffers = layers_.at(i);
@@ -398,7 +402,7 @@ namespace fungl::detail
             return textures_.prepare(device, commands, runs);
         }
 
-        auto drawBatch(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass, Size size, const VertexBuffer& buffer, std::size_t triangleCount,
+        auto drawBatch(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass, const VertexBuffer& buffer, std::size_t triangleCount,
                        std::span<const TextureRun> runs) const noexcept -> void
         {
             if (triangleCount == 0)
@@ -407,12 +411,15 @@ namespace fungl::detail
             }
 
             constexpr Uint32 verticesPerTriangle = std::tuple_size_v<Triangle>;
-            const std::array transform{2.0F / static_cast<float>(size.width), -2.0F / static_cast<float>(size.height), -1.0F, 1.0F};
+            buffer.bind(pass);
+            SDL_GPUGraphicsPipeline* bound{};
             const auto bind = [&](const Pipeline& pipeline)
             {
-                SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
-                buffer.bind(pass);
-                SDL_PushGPUVertexUniformData(commands, 0, std::data(transform), static_cast<Uint32>(std::span{transform}.size_bytes()));
+                if (bound != pipeline.get())
+                {
+                    bound = pipeline.get();
+                    SDL_BindGPUGraphicsPipeline(pass, bound);
+                }
             };
 
             // Keep each contiguous range of shapes batched, in submission order.
