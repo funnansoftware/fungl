@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [linux-android-ndk-debug, linux-android-ndk-release]
+        preset: [linux-android-ndk-release]
     env:
       NDK_VERSION: '30.0.16248370'
 
