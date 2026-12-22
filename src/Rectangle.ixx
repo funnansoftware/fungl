@@ -66,12 +66,12 @@ export namespace fungl
     private:
         friend class RenderList;
 
-        [[nodiscard]] auto rounded() const noexcept -> bool
+        [[nodiscard]] constexpr auto rounded() const noexcept -> bool
         {
             return radius > 0 && std::isfinite(radius);
         }
 
-        [[nodiscard]] auto corners(float inset) const noexcept -> std::array<Point, 4>
+        [[nodiscard]] constexpr auto corners(float inset) const noexcept -> std::array<Point, 4>
         {
             const Point first{.x = position.x + inset, .y = position.y + inset};
             const Point last{.x = position.x + static_cast<float>(size.width) - inset, .y = position.y + static_cast<float>(size.height) - inset};
@@ -110,10 +110,10 @@ export namespace fungl
                 .inner = point({.x = -1, .y = -1}, normals.front(), inset),
             };
 
-            for (std::size_t i = 0; i < std::size(normals); ++i)
+            for (const auto& from : normals)
             {
-                const Point from = normals.at(i);
-                const Point to = normals.at((i + 1) % std::size(normals));
+                // The next normal is a quarter turn clockwise.
+                const Point to{.x = 0 - from.y, .y = from.x};
                 const Point corner{.x = from.x + to.x, .y = from.y + to.y};
 
                 for (int j = 0; j <= segments; ++j)

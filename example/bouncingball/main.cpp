@@ -89,7 +89,7 @@ try
         if (hitX || hitY)
         {
             color = (color + 1) % std::size(colors);
-            ball.color = colors.at(color);
+            ball.color = colors[color];
         }
 
         // Keep a short history of positions and colors, sampled independently of frame rate.

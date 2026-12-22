@@ -21,6 +21,8 @@ namespace fungl
         std::vector<Entry> entries;
         detail::RenderSlots slots;
         std::shared_ptr<detail::RenderSnapshot> current;
+        // Page storage from the last discarded layout. No frame or window refers to this snapshot.
+        std::shared_ptr<detail::RenderSnapshot> recycled;
         std::vector<std::size_t> dirty;
         DrawList spare;
         std::vector<Point> spareContour;
@@ -56,6 +58,14 @@ namespace fungl
 
         auto invalidateLayout() noexcept -> void
         {
+            // A frame still waiting for upload needs its snapshot intact.
+            if (current.use_count() == 1)
+            {
+                // Keep the pages without keeping removed textures alive.
+                current->layout.reset();
+                recycled = std::move(current);
+            }
+
             current.reset();
             dirty.clear();
         }
@@ -87,7 +97,7 @@ namespace fungl
 
         [[nodiscard]] auto build() -> std::shared_ptr<detail::RenderSnapshot>
         {
-            auto result = std::make_shared<detail::RenderSnapshot>();
+            auto result = recycled ? std::exchange(recycled, {}) : std::make_shared<detail::RenderSnapshot>();
             auto layout = std::make_shared<detail::RenderSnapshot::Layout>();
             dirty.clear();
             dirty.reserve(std::size(entries));
@@ -105,16 +115,29 @@ namespace fungl
                     }
                 });
 
-            const auto count = layout->count;
+            auto remaining = layout->count;
             result->layout = std::move(layout);
+            result->revision = 1;
             constexpr auto pageSize = detail::RenderSnapshot::PageSize;
+            result->pages.resize((remaining + pageSize - 1) / pageSize);
 
-            for (std::size_t first = 0; first < count; first += pageSize)
+            for (auto& page : result->pages)
             {
-                result->pages.push_back(std::make_shared<detail::RenderSnapshot::Page>(std::min(count - first, pageSize)));
+                const auto length = std::min(remaining, pageSize);
+                remaining -= length;
+
+                // An older snapshot in a waiting frame can still share individual pages.
+                if (page.use_count() == 1)
+                {
+                    page->resize(length);
+                }
+                else
+                {
+                    page = std::make_shared<detail::RenderSnapshot::Page>(length);
+                }
             }
 
-            result->modified.resize(std::size(result->pages), result->revision);
+            result->modified.assign(std::size(result->pages), result->revision);
             return result;
         }
 

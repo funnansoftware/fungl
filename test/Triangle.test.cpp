@@ -43,6 +43,8 @@ namespace
         std::expected<fungl::Window, fungl::Error> window_{fungl::Window::create()};
         std::optional<fungl::Text> label_;
         std::optional<fungl::Texture> texture_;
+        fungl::RenderList level_;
+        fungl::RenderList popup_;
 
         [[nodiscard]] auto draw(fungl::Size size, Scene scene = Scene::Gradient) -> std::expected<void, fungl::Error>
         {
@@ -95,6 +97,8 @@ namespace
             {
                 FAIL() << "The texture run scene requires a texture";
             }
+
+            window_->draw(level_);
 
             // SDL's WebGPU backend rejects a frame that pushes uniforms for this many draws.
             constexpr int pairs = 2500;
@@ -152,6 +156,10 @@ namespace
             {
                 FAIL() << "The gradient scene requires a label and a texture";
             }
+
+            // The popup takes the layer that held the level in the previous frame.
+            window_->draw(popup_);
+            window_->draw(level_);
 
             auto& label = *label_;
             constexpr float halfHeightRatio = 0.34F;
@@ -264,6 +272,14 @@ namespace
             ASSERT_TRUE(texture) << texture.error().message;
             texture_.emplace(std::move(*texture));
 
+            // The level covers the left half of the popup's first box.
+            constexpr fungl::Rectangle player{.position = {.x = 8, .y = 8}, .size = {.width = 16, .height = 16}, .color = {.r = 0, .g = 1, .b = 1}};
+            constexpr fungl::Rectangle title{.position = {.x = 16, .y = 8}, .size = {.width = 16, .height = 16}, .color = {.r = 1, .g = 0, .b = 1}};
+            constexpr fungl::Rectangle button{.position = {.x = 40, .y = 8}, .size = {.width = 16, .height = 16}, .color = {.r = 1, .g = 0, .b = 1}};
+            static_cast<void>(level_.add(player));
+            static_cast<void>(popup_.add(title));
+            static_cast<void>(popup_.add(button));
+
             window_->handleEvent(
                 [this](const fungl::EventWindow& event) -> std::expected<void, fungl::Error>
                 {
@@ -292,7 +308,7 @@ GPU_TEST_F(Triangle, PresentsColoredTriangle)
 
     for (std::size_t frame = 0; frame < frames; ++frame)
     {
-        ASSERT_NO_FATAL_FAILURE(present(scenes.at(frame % std::size(scenes))));
+        ASSERT_NO_FATAL_FAILURE(present(scenes[frame % std::size(scenes)]));
     }
 
     closeWindow();

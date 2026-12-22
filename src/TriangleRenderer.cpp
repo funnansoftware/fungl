@@ -74,18 +74,18 @@ namespace fungl::detail
             info.format = ShaderFormats;
 #elifdef __APPLE__
             const std::array msl{Bytecode{vertexMsl}, Bytecode{fragmentMsl}, Bytecode{texturedMsl}, Bytecode{maskMsl}};
-            const auto code = msl.at(index);
+            const auto code = msl[index];
             info.format = ShaderFormats;
 #else
             const std::array spirv{Bytecode{vertexSpirv}, Bytecode{fragmentSpirv}, Bytecode{texturedSpirv}, Bytecode{maskSpirv}};
-            auto code = spirv.at(index);
+            auto code = spirv[index];
             info.format = SDL_GPU_SHADERFORMAT_SPIRV;
 #ifdef FUNGL_HAS_DXIL
 
             if ((SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) == 0)
             {
                 const std::array dxil{Bytecode{vertexDxil}, Bytecode{fragmentDxil}, Bytecode{texturedDxil}, Bytecode{maskDxil}};
-                code = dxil.at(index);
+                code = dxil[index];
                 info.format = SDL_GPU_SHADERFORMAT_DXIL;
             }
 
@@ -94,7 +94,7 @@ namespace fungl::detail
             const bool vertex = entry == ShaderEntry::Vertex;
             info.code = std::data(code);
             info.code_size = std::size(code);
-            info.entrypoint = names.at(index);
+            info.entrypoint = names[index];
             info.stage = vertex ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT;
             info.num_uniform_buffers = vertex ? 1 : 0;
             info.num_samplers = entry == ShaderEntry::Textured || entry == ShaderEntry::Mask ? 1 : 0;
@@ -201,22 +201,29 @@ namespace fungl::detail
             std::swap(frame_, pending);
             pending.clear();
 
-            while (std::size(layers_) > frame_.layerCount)
+            // A buffer survives while any layer still draws its layout. Release old masks before pruning bindings.
+            for (auto&& [position, buffer] : std::views::zip(std::views::iota(0UZ), retained_))
             {
-                layers_.pop_back();
+                if (!isDrawn(buffer.layout, position))
+                {
+                    buffer.release();
+                }
             }
 
-            // A new layout replaces all pages. Release old masks before pruning bindings.
-            for (std::size_t i = 0; i < std::size(layers_); ++i)
+            // Give up unused buffers first when the frame has fewer layers.
+            if (std::size(retained_) > frame_.layerCount)
             {
-                const auto& next = frame_.layers.at(i).retained;
-                auto& buffers = layers_.at(i);
+                std::ranges::stable_partition(retained_, [](const RetainedBuffer& buffer) { return buffer.layout != nullptr; });
+            }
 
-                if (!next || buffers.layout != next->layout)
-                {
-                    buffers.layout.reset();
-                    buffers.revision = 0;
-                }
+            while (std::size(retained_) > frame_.layerCount)
+            {
+                retained_.pop_back();
+            }
+
+            while (std::size(segments_) > frame_.layerCount)
+            {
+                segments_.pop_back();
             }
 
             textures_.discardUnused();
@@ -252,7 +259,7 @@ namespace fungl::detail
                 if (needsUpload_)
                 {
                     textures_ = {};
-                    layers_.clear();
+                    clearBuffers();
                 }
 
                 return error;
@@ -261,20 +268,18 @@ namespace fungl::detail
             if (!recorded && needsUpload_)
             {
                 // Commands submitted after a recording failure can include some of the patches.
-                layers_.clear();
+                clearBuffers();
             }
             else if (drawable && needsUpload_)
             {
                 // A successful upload leaves only the layout and revision needed for redraw.
                 // A minimized window keeps its pending snapshots until it can upload them.
-                for (std::size_t i = 0; i < std::size(layers_); ++i)
+                for (auto&& [layer, buffer] : std::views::zip(frame_.submitted(), retained_))
                 {
-                    auto& retained = frame_.layers.at(i).retained;
-
-                    if (retained)
+                    if (layer.retained)
                     {
-                        layers_.at(i).revision = retained->revision;
-                        retained.reset();
+                        buffer.revision = layer.retained->revision;
+                        layer.retained.reset();
                     }
                 }
 
@@ -311,15 +316,13 @@ namespace fungl::detail
             const std::array transform{2.0F / static_cast<float>(size.width), -2.0F / static_cast<float>(size.height), -1.0F, 1.0F};
             SDL_PushGPUVertexUniformData(commands, 0, std::data(transform), static_cast<Uint32>(std::span{transform}.size_bytes()));
 
-            for (std::size_t i = 0; i < frame_.layerCount; ++i)
+            for (auto&& [layer, segment, buffer] : std::views::zip(frame_.submitted(), segments_, retained_))
             {
-                const auto& layer = frame_.layers.at(i);
-                const auto& buffers = layers_.at(i);
-                drawBatch(pass.get(), buffers.before, std::size(layer.before.triangles()), TextureRuns(layer.before));
+                drawBatch(pass.get(), segment, std::size(layer.before.triangles()), TextureRuns(layer.before));
 
-                if (buffers.layout)
+                if (buffer.layout)
                 {
-                    drawBatch(pass.get(), buffers.retained, buffers.layout->count, buffers.layout->textures);
+                    drawBatch(pass.get(), buffer.vertices, buffer.layout->count, buffer.layout->textures);
                 }
             }
 
@@ -327,44 +330,93 @@ namespace fungl::detail
             return {};
         }
 
-        [[nodiscard]] auto uploadFrame(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands) -> std::expected<void, Error>
+        [[nodiscard]] auto isDrawn(const std::shared_ptr<const RenderSnapshot::Layout>& layout, std::size_t position) const noexcept -> bool
         {
-            layers_.resize(frame_.layerCount);
+            const auto layers = frame_.submitted();
+            const auto matches = [&layout](const Frame::Layer& layer) { return layer.retained && layer.retained->layout == layout; };
 
-            for (std::size_t i = 0; i < frame_.layerCount; ++i)
+            // Layers rarely move, so check the current position before searching.
+            return (position < std::size(layers) && matches(layers[position])) || std::ranges::any_of(layers, matches);
+        }
+
+        // Move each buffer to the layer that draws its layout. Adding, removing or reordering
+        // lists then leaves the vertices of the others in place.
+        auto arrangeBuffers() -> void
+        {
+            segments_.resize(frame_.layerCount);
+            retained_.resize(frame_.layerCount);
+
+            for (auto&& [position, layer, buffer] : std::views::zip(std::views::iota(0UZ), frame_.submitted(), retained_))
             {
-                const auto& layer = frame_.layers.at(i);
-                auto& buffers = layers_.at(i);
+                const auto* layout = layer.retained ? layer.retained->layout.get() : nullptr;
 
-                if (auto result = uploadImmediate(device, window, commands, buffers.before, layer.before); !result)
-                {
-                    return result;
-                }
-
-                if (!layer.retained || layer.retained->revision == buffers.revision)
+                if (buffer.layout.get() == layout)
                 {
                     continue;
                 }
 
-                buffers.layout = layer.retained->layout;
+                const auto rest = std::span{retained_}.subspan(position);
+                auto match = std::ranges::find_if(rest, [layout](const RetainedBuffer& other) { return other.layout.get() == layout; });
 
-                if (buffers.layout->count == 0)
+                // A new layout takes an unused buffer before one that a later layer needs.
+                if (match == std::end(rest))
+                {
+                    match = std::ranges::find_if(rest, [](const RetainedBuffer& other) { return !other.layout; });
+                }
+
+                if (match == std::end(rest))
+                {
+                    // A layout drawn more than once can leave more buffers than layers that need them.
+                    buffer.release();
+                }
+                else
+                {
+                    std::swap(buffer, *match);
+                }
+            }
+        }
+
+        auto clearBuffers() noexcept -> void
+        {
+            segments_.clear();
+            retained_.clear();
+        }
+
+        [[nodiscard]] auto uploadFrame(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands) -> std::expected<void, Error>
+        {
+            arrangeBuffers();
+
+            for (auto&& [layer, segment, buffer] : std::views::zip(frame_.submitted(), segments_, retained_))
+            {
+                if (auto result = uploadImmediate(device, window, commands, segment, layer.before); !result)
+                {
+                    return result;
+                }
+
+                if (!layer.retained || layer.retained->revision == buffer.revision)
+                {
+                    continue;
+                }
+
+                buffer.layout = layer.retained->layout;
+
+                if (buffer.layout->count == 0)
                 {
                     continue;
                 }
 
                 // Invalidate before recording. A later allocation can throw and the command
                 // buffer will still be submitted by its deleter.
-                const auto previous = std::exchange(buffers.revision, 0);
+                const auto previous = std::exchange(buffer.revision, 0);
 
-                if (auto result = buffers.retained.upload(device, commands, *layer.retained, previous); !result)
+                if (auto result = buffer.vertices.upload(device, commands, *layer.retained, previous); !result)
                 {
                     return result;
                 }
 
                 if (previous == 0)
                 {
-                    if (auto result = prepareTextures(device, window, commands, buffers.layout->textures); !result)
+                    if (auto result = prepareTextures(device, window, commands, buffer.layout->textures); !result)
                     {
                         return result;
                     }
@@ -468,17 +520,25 @@ namespace fungl::detail
         VertexBuffer vertices_;
         Color clearColor_{};
 
-        // Each submission position owns its GPU storage, including when two revisions of one
-        // list occur in a single frame. The snapshots themselves are shared across windows.
-        struct LayerBuffers
+        // Each layer owns its GPU storage, including when two revisions of one list occur
+        // in a single frame. The snapshots themselves are shared across windows.
+        struct RetainedBuffer
         {
-            VertexBuffer before;
-            VertexBuffer retained;
+            VertexBuffer vertices;
             std::shared_ptr<const RenderSnapshot::Layout> layout;
             std::uint64_t revision{};
+
+            // Keep the allocation for the next layout.
+            auto release() noexcept -> void
+            {
+                layout.reset();
+                revision = 0;
+            }
         };
 
-        std::vector<LayerBuffers> layers_;
+        std::vector<RetainedBuffer> retained_;
+        // Immediate segments change every frame, so their buffers stay with the layer position.
+        std::vector<VertexBuffer> segments_;
         Frame frame_;
         bool needsUpload_{};
     };

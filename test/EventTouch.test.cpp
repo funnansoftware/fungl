@@ -79,22 +79,22 @@ GPU_TEST_F(EventTouch, ScalesUnclampedCoordinatesAndPreservesIndependentFingers)
     EXPECT_FLOAT_EQ(firstPress.pressure, pressure);
     EXPECT_FALSE(firstPress.synthetic);
 
-    const auto& secondPress = events.at(1);
+    const auto& secondPress = events[1];
     EXPECT_EQ(secondPress.type, Pressed);
     EXPECT_EQ(secondPress.finger, Finger + 1);
 
-    const auto& moved = events.at(2);
+    const auto& moved = events[2];
     EXPECT_EQ(moved.type, Moved);
     EXPECT_FLOAT_EQ(moved.position.x, width * motion.x);
     EXPECT_FLOAT_EQ(moved.position.y, height * motion.y);
     EXPECT_FLOAT_EQ(moved.delta.x, width * delta.x);
     EXPECT_FLOAT_EQ(moved.delta.y, height * delta.y);
 
-    const auto& canceled = events.at(3);
+    const auto& canceled = events[3];
     EXPECT_EQ(canceled.type, Canceled);
     EXPECT_EQ(canceled.finger, Finger + 1);
 
-    const auto& released = events.at(4);
+    const auto& released = events[4];
     EXPECT_EQ(released.type, Released);
     EXPECT_EQ(released.finger, Finger);
     EXPECT_TRUE(events.back().synthetic);

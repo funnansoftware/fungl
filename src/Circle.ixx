@@ -15,7 +15,7 @@ export namespace fungl
         Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
         Outline outline{};
 
-        auto draw(DrawList& list) const -> void
+        constexpr auto draw(DrawList& list) const -> void
         {
             list.draw(Ellipse{.center = center, .radiusX = radius, .radiusY = radius, .color = color, .outline = outline});
         }

@@ -81,7 +81,7 @@ auto Painter::move(const Layout& layout, fungl::Point point) -> void
         const int row = y + static_cast<int>(std::round(static_cast<float>(dy) * t));
         // Both endpoints lie inside the canvas, so every interpolated point does too.
         const auto index = (static_cast<std::size_t>(row) * side) + static_cast<std::size_t>(column);
-        auto& pixel = image.pixels().subspan(index, 1).front();
+        auto& pixel = image.pixels()[index];
 
         if (pixel != ink)
         {

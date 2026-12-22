@@ -285,10 +285,9 @@ auto View::draw(fungl::Window& window, const Document& document, std::string_vie
     }
 
     // Keep one reusable Text per screen row. Only visible columns reach the renderer.
-    for (std::size_t i = 0; i < page() && top_ + i < document.lineCount(); ++i)
+    for (auto&& [row, number, line] : std::views::zip(std::views::iota(top_, std::max(top_, document.lineCount())), numbers_, lines_))
     {
-        const auto row = top_ + i;
-        const int y = FirstRow + (static_cast<int>(i) * Pitch);
+        const int y = FirstRow + (static_cast<int>(row - top_) * Pitch);
         const bool active = row == document.caret().row;
 
         if (active)
@@ -297,11 +296,9 @@ auto View::draw(fungl::Window& window, const Document& document, std::string_vie
             Fill(window, 0, y, 4, Pitch, Mint);
         }
 
-        auto& number = numbers_.at(i);
         number.text = std::to_string(row + 1);
         Label(window, number, Right(Gutter - Margin, number), y + TextInset, active ? Mint : Muted);
 
-        auto& line = lines_.at(i);
         line.text = document.line({.row = row, .column = left_}, columns_);
         Label(window, line, Origin, y + TextInset, Ink);
 

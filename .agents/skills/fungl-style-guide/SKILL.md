@@ -1,6 +1,6 @@
 ---
 name: fungl-style-guide
-description: Apply fungl's conventions for C++ file organization, error handling, filesystem paths, STL free functions, test filenames, example names, and CMake function definitions when writing or reviewing C++ or CMake code.
+description: Apply fungl's conventions for C++ file organization, error handling, filesystem paths, STL free functions, element access and loops, test filenames, example names, and CMake function definitions when writing or reviewing C++ or CMake code.
 ---
 
 # fungl style guide
@@ -97,6 +97,39 @@ iterators, including `std::cbegin` and `std::rend`.
 Use `std::empty(queue_)` in a wait predicate. Keep container-specific operations
 such as key lookup in `windows.find(id) != std::end(windows)`.
 
+## Element access and loops
+
+Use `operator[]` when the index is already known to be in range, such as a remainder
+of the size or an index the code has just compared with it. If nothing bounds the index
+yet, check the size or emptiness explicitly, then use `operator[]`. Keep `.at()` for
+an index that nearby code cannot guarantee.
+
+Visit elements with a range-based `for` instead of an index. Take a subspan to visit
+part of a container. If the loop also needs the position or walks several containers
+in step, use `std::views::zip`.
+
+```cpp
+for (const auto& layer : std::span{layers}.first(layerCount))
+
+for (auto&& [i, buffer] : std::views::zip(std::views::iota(0UZ), buffers))
+
+for (auto&& [layer, buffer] : std::views::zip(layers, buffers))
+```
+
+`zip` stops at the end of the shortest range, so make sure containers visited in step
+have the same size. Do not use `std::views::enumerate` yet. As of version 22, libc++ does
+not provide it, which rules out the Emscripten, Android and macOS builds.
+
+`zip` can be measurably slower in a loop that runs for every triangle or retained edit.
+There, take the position from `std::views::iota` and index each container:
+
+```cpp
+for (const auto i : std::views::iota(first, last))
+```
+
+A plain counter is fine when the loop does not use it to visit a container, such as a
+loop over pixel rows.
+
 ## C++ test files
 
 Name each test source `test/<Class>.test.cpp`. Use the unqualified name of the
@@ -135,4 +168,6 @@ Include the file before calling the function from `CMakeLists.txt`.
 - [ ] Use a single-step factory for fallible construction and test ownership transfers.
 - [ ] Use `std::filesystem::path` for C++ filesystem paths.
 - [ ] Prefer equivalent standard free functions for STL operations.
+- [ ] Use `operator[]` for indices already known to be in range.
+- [ ] Use a range-based `for` to visit elements, with `std::views::zip` for positions or parallel containers.
 - [ ] Match each example's lowercase folder, CMake target, and executable name.

@@ -227,12 +227,12 @@ namespace fungl
 
     auto Image::getPixel(int x, int y) const -> std::expected<Pixel, Error>
     {
-        return pixelIndex(x, y).transform([this](std::size_t index) { return pixels_.at(index); });
+        return pixelIndex(x, y).transform([this](std::size_t index) { return pixels_[index]; });
     }
 
     auto Image::setPixel(int x, int y, Pixel pixel) -> std::expected<void, Error>
     {
-        return pixelIndex(x, y).transform([this, pixel](std::size_t index) { pixels_.at(index) = pixel; });
+        return pixelIndex(x, y).transform([this, pixel](std::size_t index) { pixels_[index] = pixel; });
     }
 
     auto Image::encodePng() const -> std::expected<std::vector<std::byte>, Error>

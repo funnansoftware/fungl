@@ -73,7 +73,7 @@ try
             fungl::Color{.r = 1, .g = 0.18F, .b = 0.42F}, fungl::Color{.r = 0.16F, .g = 0.85F, .b = 1}, fungl::Color{.r = 1, .g = 0.65F, .b = 0.12F},
             fungl::Color{.r = 0.72F, .g = 0.35F, .b = 1}, fungl::Color{.r = 0.18F, .g = 1, .b = 0.64F},
         };
-        Burst(sparks, generator, origin, palette.at(nextColor), age);
+        Burst(sparks, generator, origin, palette[nextColor], age);
         nextColor = (nextColor + 1) % std::size(palette);
         idle = 0;
     };

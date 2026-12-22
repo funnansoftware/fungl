@@ -23,9 +23,19 @@ namespace fungl::detail
         std::size_t layerCount{};
         DrawList immediate;
 
+        [[nodiscard]] auto submitted() noexcept -> std::span<Layer>
+        {
+            return std::span{layers}.first(layerCount);
+        }
+
+        [[nodiscard]] auto submitted() const noexcept -> std::span<const Layer>
+        {
+            return std::span{layers}.first(layerCount);
+        }
+
         auto append(std::shared_ptr<const RenderSnapshot> snapshot) -> void
         {
-            auto& layer = layerCount == std::size(layers) ? layers.emplace_back() : layers.at(layerCount);
+            auto& layer = layerCount == std::size(layers) ? layers.emplace_back() : layers[layerCount];
             std::swap(immediate, layer.before);
             layer.retained = std::move(snapshot);
             ++layerCount;
@@ -36,22 +46,20 @@ namespace fungl::detail
             immediate.clear();
 
             // Undo the swaps in reverse so that each segment gets its own storage back.
-            while (layerCount > 0)
+            for (auto& layer : submitted() | std::views::reverse)
             {
-                --layerCount;
-                auto& layer = layers.at(layerCount);
                 layer.before.clear();
                 layer.retained.reset();
                 std::swap(immediate, layer.before);
             }
+
+            layerCount = 0;
         }
 
         [[nodiscard]] auto status() const -> std::expected<void, Error>
         {
-            for (std::size_t i = 0; i < layerCount; ++i)
+            for (const auto& layer : submitted())
             {
-                const auto& layer = layers.at(i);
-
                 if (auto result = layer.before.status(); !result)
                 {
                     return result;

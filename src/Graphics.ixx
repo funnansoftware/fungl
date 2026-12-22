@@ -11,7 +11,7 @@ namespace fungl::detail
     // The draw list and renderer share this primitive independently of the public shapes.
     using Triangle = std::array<Vertex, 3>;
 
-    [[nodiscard]] extern auto SegmentsPerQuadrant(float radius) noexcept -> int
+    [[nodiscard]] extern constexpr auto SegmentsPerQuadrant(float radius) noexcept -> int
     {
         constexpr float minimum = 3;
         constexpr float maximum = 256;

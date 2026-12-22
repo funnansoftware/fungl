@@ -216,11 +216,10 @@ GPU_TEST_F(EventGamepad, NormalizesSignedSticksAndUnipolarTriggers)
     static_assert(std::size(axes) == std::size(values));
     ASSERT_EQ(std::size(events), std::size(axes));
 
-    for (std::size_t i = 0; i < std::size(axes); ++i)
+    for (auto&& [event, axis, value] : std::views::zip(events, axes, values))
     {
-        const auto& event = events.at(i);
         EXPECT_EQ(event.type, Event::Type::AxisMoved);
-        EXPECT_EQ(event.axis, axes.at(i));
-        EXPECT_FLOAT_EQ(event.value, values.at(i));
+        EXPECT_EQ(event.axis, axis);
+        EXPECT_FLOAT_EQ(event.value, value);
     }
 }

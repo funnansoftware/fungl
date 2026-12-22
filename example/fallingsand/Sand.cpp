@@ -18,7 +18,7 @@ namespace
 
     [[nodiscard]] auto Cell(std::span<fungl::Pixel> row, std::size_t x) -> fungl::Pixel&
     {
-        return row.subspan(x, 1).front();
+        return row[x];
     }
 
     [[nodiscard]] auto Destination(std::span<fungl::Pixel> below, std::size_t x, std::mt19937& random) -> std::optional<std::size_t>
@@ -88,7 +88,7 @@ auto Sand::pour(int x, int y) -> void
 
         if (cell.a == 0)
         {
-            const auto color = Palette.at((grains_ / layerSize) % std::size(Palette));
+            const auto color = Palette[(grains_ / layerSize) % std::size(Palette)];
             const int dim = shade(random_);
             cell = {.r = static_cast<std::uint8_t>(color.r - dim),
                     .g = static_cast<std::uint8_t>(color.g - dim),
