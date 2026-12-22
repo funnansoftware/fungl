@@ -7,5 +7,7 @@ export namespace fungl
     {
         float x{};
         float y{};
+
+        constexpr auto operator==(const Point&) const noexcept -> bool = default;
     };
 }

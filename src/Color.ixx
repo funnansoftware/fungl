@@ -9,5 +9,7 @@ export namespace fungl
         float g{};
         float b{};
         float a{1.0F};
+
+        constexpr auto operator==(const Color&) const noexcept -> bool = default;
     };
 }

@@ -125,12 +125,12 @@ export namespace fungl
                     const Point outer = point(corner, normal, 0);
                     const detail::OutlinePoint current{.outer = outer, .inner = inset > 0 ? point(corner, normal, inset) : outer};
 
-                    if (current.inner.x != previous.inner.x || current.inner.y != previous.inner.y)
+                    if (current.inner != previous.inner)
                     {
                         list.draw(Triangle{center, previous.inner, current.inner, fill});
                     }
 
-                    if (inset > 0 && (outer.x != previous.outer.x || outer.y != previous.outer.y))
+                    if (inset > 0 && outer != previous.outer)
                     {
                         detail::DrawOutlineEdge(list, previous, current, outline.color);
                     }

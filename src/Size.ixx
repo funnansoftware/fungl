@@ -6,5 +6,7 @@ export namespace fungl
     {
         int width{};
         int height{};
+
+        constexpr auto operator==(const Size&) const noexcept -> bool = default;
     };
 }

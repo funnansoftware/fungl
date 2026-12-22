@@ -140,8 +140,7 @@ UNIT_TEST_F(Image, RejectsInvalidDataThenDecodesPngWithStraightAlpha)
 
     const auto image = fungl::Image::create(encoded);
     ASSERT_TRUE(image) << image.error().message;
-    EXPECT_EQ(image->size().width, 2);
-    EXPECT_EQ(image->size().height, 2);
+    EXPECT_EQ(image->size(), (fungl::Size{.width = 2, .height = 2}));
     EXPECT_TRUE(std::ranges::equal(image->pixels(), Pixels));
 }
 
@@ -172,8 +171,7 @@ UNIT_TEST_F(Image, PngRoundTripPreservesRgbEvenWithZeroAlpha)
     EXPECT_TRUE(std::ranges::equal(std::span{*encoded}.first(std::size(signature)), signature));
     const auto image = fungl::Image::create(*encoded);
     ASSERT_TRUE(image) << image.error().message;
-    EXPECT_EQ(image->size().width, 2);
-    EXPECT_EQ(image->size().height, 2);
+    EXPECT_EQ(image->size(), (fungl::Size{.width = 2, .height = 2}));
     EXPECT_TRUE(std::ranges::equal(image->pixels(), Pixels));
 }
 
