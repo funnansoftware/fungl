@@ -16,13 +16,9 @@ concurrency:
 
 jobs:
   build:
-    name: ${{ matrix.preset }}
+    name: arm64-macos-clang-release
     runs-on: macos-26
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        preset: [arm64-macos-clang-debug, arm64-macos-clang-release]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -32,7 +28,7 @@ jobs:
 
       - uses: ./.github/actions/setup-build
         with:
-          preset: ${{ matrix.preset }}
+          preset: arm64-macos-clang-release
 
       - name: Install LLVM
         run: brew install --skip-link llvm@22

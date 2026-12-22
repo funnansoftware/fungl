@@ -688,7 +688,7 @@ The platform workflows run on pull requests targeting `main` and pushes to
 | [Linux](.github/workflows/linux.yml) | `linux-gcc-debug`, `linux-clang-release` | Unit and GPU tests |
 | [Linux](.github/workflows/linux.yml) | `linux-clang-debug` | Formatting and clang-tidy |
 | [Linux](.github/workflows/linux.yml) | `linux-clang-coverage` | Unit and GPU tests with HTML and LCOV reports |
-| [macOS](.github/workflows/macos.yml) | `arm64-macos-clang-debug`, `arm64-macos-clang-release` | Unit tests and GPU tests when Metal is available |
+| [macOS](.github/workflows/macos.yml) | `arm64-macos-clang-release` | Unit tests and GPU tests when Metal is available |
 | [WebAssembly](.github/workflows/webassembly.yml) | `windows-emcc-debug`, `windows-emcc-release` | Unit tests in Node.js |
 | [Windows](.github/workflows/windows.yml) | `windows-debug` | MSVC unit tests |
 
