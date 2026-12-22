@@ -17,6 +17,7 @@
     const lastCell = [635, 383];
     let sawGrid = false;
     let sawClear = false;
+    let sawTextureRuns = false;
     const schedule = window.requestAnimationFrame.bind(window);
     window.requestAnimationFrame = callback => {
         snapshot.drawImage(canvas, 0, 0, 640, 400);
@@ -26,6 +27,8 @@
             sawGrid = !pixelError(...lastCell, 128, 0, 128);
         } else if (!sawClear) {
             sawClear = !pixelError(...lastCell, ...background) && !pixelError(320, 132, ...background);
+        } else if (!sawTextureRuns) {
+            sawTextureRuns = !pixelError(...lastCell, 0, 255, 0);
         }
 
         return schedule(callback);
@@ -42,6 +45,7 @@
     function checkFrame() {
         if (!sawGrid) return fail('The final grid cell never showed half-alpha blue over red');
         if (!sawClear) return fail('No clear-only frame followed the grid');
+        if (!sawTextureRuns) return fail('The frame with 5,001 texture runs never appeared');
 
         const samples = [
             // The smaller batch must leave the old grid cells clear.
@@ -82,7 +86,7 @@
             if (error) return fail(error);
         }
 
-        vscode.postMessage({ passed: true, log: 'Verified WebGPU batch order, clear, shapes, outlines, sprites and multiline UTF-8 text' });
+        vscode.postMessage({ passed: true, log: 'Verified WebGPU batch order, clear, texture runs, shapes, outlines, sprites and multiline UTF-8 text' });
     }
 
     window.Module = {

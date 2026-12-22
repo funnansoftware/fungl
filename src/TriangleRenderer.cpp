@@ -6,14 +6,17 @@ module;
 #include "triangleWgsl.h"
 #elifdef __APPLE__
 #include "fragmentMsl.h"
+#include "maskMsl.h"
 #include "texturedMsl.h"
 #include "vertexMsl.h"
 #else
 #include "fragmentSpirv.h"
+#include "maskSpirv.h"
 #include "texturedSpirv.h"
 #include "vertexSpirv.h"
 #ifdef FUNGL_HAS_DXIL
 #include "fragmentDxil.h"
+#include "maskDxil.h"
 #include "texturedDxil.h"
 #include "vertexDxil.h"
 #endif
@@ -55,44 +58,46 @@ namespace fungl::detail
         {
             Vertex,
             Fill,
-            Textured
+            Textured,
+            Mask
         };
 
         [[nodiscard]] auto CreateShader(SDL_GPUDevice* device, ShaderEntry entry) -> std::expected<Shader, Error>
         {
-            const bool vertex = entry == ShaderEntry::Vertex;
-            const bool textured = entry == ShaderEntry::Textured;
+            // Each table follows the order of ShaderEntry.
+            const auto index = std::to_underlying(entry);
+            constexpr std::array names{"vertexMain", "fragmentMain", "texturedMain", "maskMain"};
             using Bytecode = std::span<const Uint8>;
             SDL_GPUShaderCreateInfo info{};
 #ifdef __EMSCRIPTEN__
             const Bytecode code{triangleWgsl};
             info.format = ShaderFormats;
 #elifdef __APPLE__
-            const auto fragment = textured ? Bytecode{texturedMsl} : Bytecode{fragmentMsl};
-            const auto code = vertex ? Bytecode{vertexMsl} : fragment;
+            const std::array msl{Bytecode{vertexMsl}, Bytecode{fragmentMsl}, Bytecode{texturedMsl}, Bytecode{maskMsl}};
+            const auto code = msl.at(index);
             info.format = ShaderFormats;
 #else
-            const auto fragment = textured ? Bytecode{texturedSpirv} : Bytecode{fragmentSpirv};
-            auto code = vertex ? Bytecode{vertexSpirv} : fragment;
+            const std::array spirv{Bytecode{vertexSpirv}, Bytecode{fragmentSpirv}, Bytecode{texturedSpirv}, Bytecode{maskSpirv}};
+            auto code = spirv.at(index);
             info.format = SDL_GPU_SHADERFORMAT_SPIRV;
 #ifdef FUNGL_HAS_DXIL
 
             if ((SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) == 0)
             {
-                const auto dxilFragment = textured ? Bytecode{texturedDxil} : Bytecode{fragmentDxil};
-                code = vertex ? Bytecode{vertexDxil} : dxilFragment;
+                const std::array dxil{Bytecode{vertexDxil}, Bytecode{fragmentDxil}, Bytecode{texturedDxil}, Bytecode{maskDxil}};
+                code = dxil.at(index);
                 info.format = SDL_GPU_SHADERFORMAT_DXIL;
             }
 
 #endif
 #endif
+            const bool vertex = entry == ShaderEntry::Vertex;
             info.code = std::data(code);
             info.code_size = std::size(code);
-            const auto* fragmentName = textured ? "texturedMain" : "fragmentMain";
-            info.entrypoint = vertex ? "vertexMain" : fragmentName;
+            info.entrypoint = names.at(index);
             info.stage = vertex ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT;
-            info.num_uniform_buffers = vertex || textured ? 1 : 0;
-            info.num_samplers = textured ? 1 : 0;
+            info.num_uniform_buffers = vertex ? 1 : 0;
+            info.num_samplers = entry == ShaderEntry::Textured || entry == ShaderEntry::Mask ? 1 : 0;
 
             Shader shader{SDL_CreateGPUShader(device, &info), {device}};
 
@@ -168,6 +173,11 @@ namespace fungl::detail
             }
 
             return pipeline;
+        }
+
+        [[nodiscard]] auto IsMask(const TextureRun& run) noexcept -> bool
+        {
+            return std::holds_alternative<std::shared_ptr<const TextMask>>(run.source);
         }
     }
 
@@ -296,7 +306,8 @@ namespace fungl::detail
                 return SDLError(ErrorCode::PresentationFailed, "SDL_BeginGPURenderPass");
             }
 
-            // Uniform data persists across pipeline changes within a command buffer.
+            // Uniform data persists across pipeline changes within a command buffer. Never push it per run.
+            // SDL's WebGPU backend has room for fewer than 4,096 pushes in each command buffer.
             const std::array transform{2.0F / static_cast<float>(size.width), -2.0F / static_cast<float>(size.height), -1.0F, 1.0F};
             SDL_PushGPUVertexUniformData(commands, 0, std::data(transform), static_cast<Uint32>(std::span{transform}.size_bytes()));
 
@@ -304,15 +315,15 @@ namespace fungl::detail
             {
                 const auto& layer = frame_.layers.at(i);
                 const auto& buffers = layers_.at(i);
-                drawBatch(commands, pass.get(), buffers.before, std::size(layer.before.triangles()), TextureRuns(layer.before));
+                drawBatch(pass.get(), buffers.before, std::size(layer.before.triangles()), TextureRuns(layer.before));
 
                 if (buffers.layout)
                 {
-                    drawBatch(commands, pass.get(), buffers.retained, buffers.layout->count, buffers.layout->textures);
+                    drawBatch(pass.get(), buffers.retained, buffers.layout->count, buffers.layout->textures);
                 }
             }
 
-            drawBatch(commands, pass.get(), vertices_, std::size(frame_.immediate.triangles()), TextureRuns(frame_.immediate));
+            drawBatch(pass.get(), vertices_, std::size(frame_.immediate.triangles()), TextureRuns(frame_.immediate));
             return {};
         }
 
@@ -382,27 +393,30 @@ namespace fungl::detail
         [[nodiscard]] auto prepareTextures(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands,
                                            std::span<const TextureRun> runs) -> std::expected<void, Error>
         {
-            if (std::empty(runs))
+            for (const auto& run : runs)
             {
-                return {};
-            }
+                const bool mask = IsMask(run);
+                auto& pipeline = mask ? maskPipeline_ : texturedPipeline_;
 
-            if (!texturedPipeline_)
-            {
-                auto pipeline = CreatePipeline(device, window, ShaderEntry::Textured);
-
-                if (!pipeline)
+                if (pipeline)
                 {
-                    return std::unexpected{std::move(pipeline.error())};
+                    continue;
                 }
 
-                texturedPipeline_ = std::move(*pipeline);
+                auto created = CreatePipeline(device, window, mask ? ShaderEntry::Mask : ShaderEntry::Textured);
+
+                if (!created)
+                {
+                    return std::unexpected{std::move(created.error())};
+                }
+
+                pipeline = std::move(*created);
             }
 
             return textures_.prepare(device, commands, runs);
         }
 
-        auto drawBatch(SDL_GPUCommandBuffer* commands, SDL_GPURenderPass* pass, const VertexBuffer& buffer, std::size_t triangleCount,
+        auto drawBatch(SDL_GPURenderPass* pass, const VertexBuffer& buffer, std::size_t triangleCount,
                        std::span<const TextureRun> runs) const noexcept -> void
         {
             if (triangleCount == 0)
@@ -438,8 +452,8 @@ namespace fungl::detail
                 const auto offset = static_cast<Uint32>(run.firstTriangle * verticesPerTriangle);
                 drawShapes(offset);
                 const auto count = static_cast<Uint32>(run.triangleCount * verticesPerTriangle);
-                bind(texturedPipeline_);
-                textures_.bind(commands, pass, run);
+                bind(IsMask(run) ? maskPipeline_ : texturedPipeline_);
+                textures_.bind(pass, run);
                 SDL_DrawGPUPrimitives(pass, count, 1, offset, 0);
                 first = offset + count;
             }
@@ -449,6 +463,7 @@ namespace fungl::detail
 
         Pipeline pipeline_;
         Pipeline texturedPipeline_;
+        Pipeline maskPipeline_;
         TextureBindings textures_;
         VertexBuffer vertices_;
         Color clearColor_{};

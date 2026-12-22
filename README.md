@@ -744,9 +744,10 @@ The [test font](test/assets/README.md)
 is embedded only in test targets.
 `GPU_` tests open windows and require a display and a supported GPU driver.
 The triangle test cycles through a scene with shapes, text and sprites, a 1,026-triangle
-grid with overlapping colors, a clear-only frame and the first scene again. It presents
-12 frames and closes automatically. Native GPU tests also cover event routing,
-live redraws, deferred redraw errors, sprite geometry and texture lifetime across windows.
+grid with overlapping colors, a clear-only frame and 5,001 texture runs, then draws the first
+scene again. It presents 13 frames and closes automatically. Native GPU tests also cover
+event routing, live redraws, deferred redraw errors, sprite geometry and texture lifetime
+across windows.
 Input tests inject mouse, keyboard and touch events and attach a virtual
 gamepad to check connections and focus changes without physical controllers.
 
@@ -768,7 +769,8 @@ The triangle test checks blend order, clearing, triangle gradient, line thicknes
 rectangle corners and all four outlines, including the translucent join
 at the triangle's tip. It samples the foreground, gaps and accent in multiline
 UTF-8 text and checks sprite cropping, tint, alpha blending, flipping and
-rotation around an off-center origin.
+rotation around an off-center origin. It also checks that a frame with 5,001
+texture runs reaches the screen.
 CTest launches and closes the test host. Only the WebGPU suite requires VS Code with
 WebGPU support. If CMake cannot locate it, set `FUNGL_VSCODE_EXECUTABLE`
 to the path of the desktop executable.
