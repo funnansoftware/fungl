@@ -44,14 +44,21 @@ export namespace fungl
             return validX && validY ? 4 * detail::SegmentsPerQuadrant(std::max(radiusX, radiusY)) : 0;
         }
 
-        [[nodiscard]] static auto directionSampler(int segments) noexcept
+        // A named type keeps the sampler's return type consistent across module imports.
+        struct DirectionSampler
         {
-            const double step = 2 * std::numbers::pi / segments;
-            return [step](int index) noexcept -> Point
+            double step;
+
+            [[nodiscard]] auto operator()(int index) const noexcept -> Point
             {
                 const double angle = step * index;
                 return {.x = static_cast<float>(std::cos(angle)), .y = static_cast<float>(std::sin(angle))};
-            };
+            }
+        };
+
+        [[nodiscard]] static auto directionSampler(int segments) noexcept -> DirectionSampler
+        {
+            return {.step = 2 * std::numbers::pi / segments};
         }
 
         auto drawContour(int segments, DrawList* border, const auto& emit) const -> void
