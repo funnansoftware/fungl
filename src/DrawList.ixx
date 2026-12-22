@@ -2,6 +2,7 @@ export module fungl:draw_list;
 
 import std;
 import :drawable;
+import :error;
 import :graphics;
 import :point;
 import :texture_rect;
@@ -30,6 +31,18 @@ export namespace fungl
         {
             triangles_.clear();
             textures_.clear();
+            error_.reset();
+        }
+
+        // A composite drawable can record several failures. Keep the first until clear().
+        [[nodiscard]] auto status() const -> std::expected<void, Error>
+        {
+            if (error_)
+            {
+                return std::unexpected{*error_};
+            }
+
+            return {};
         }
 
         // The view is valid until the list is modified or destroyed.
@@ -43,6 +56,14 @@ export namespace fungl
         friend struct Sprite;
         friend class Text;
         friend auto detail::TextureRuns(const DrawList& list) noexcept -> std::span<const detail::TextureRun>;
+
+        auto recordError(Error error) -> void
+        {
+            if (!error_)
+            {
+                error_ = std::make_shared<const Error>(std::move(error));
+            }
+        }
 
         [[nodiscard]] static constexpr auto makeQuad(Point position, Size size, Color color, TextureRect rect) noexcept -> std::array<Vertex, 4>
         {
@@ -84,6 +105,7 @@ export namespace fungl
 
         std::vector<detail::Triangle> triangles_;
         std::vector<detail::TextureRun> textures_;
+        std::shared_ptr<const Error> error_;
     };
 }
 

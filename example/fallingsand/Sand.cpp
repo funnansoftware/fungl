@@ -45,7 +45,7 @@ namespace
     }
 }
 
-Sand::Sand(fungl::Image image) : image_{std::move(image)}
+Sand::Sand(fungl::Image image) : image_{std::move(image)}, random_{std::random_device{}()}
 {
 }
 

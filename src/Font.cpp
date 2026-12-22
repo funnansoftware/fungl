@@ -9,10 +9,11 @@ import std;
 import :face;
 import :file;
 import :sdl_error;
+import :text_lines;
 
 namespace fungl
 {
-    Font::Font(std::unique_ptr<Face> face) noexcept : face_{std::move(face)}
+    Font::Font(std::shared_ptr<Face> face) noexcept : face_{std::move(face)}
     {
     }
 
@@ -29,7 +30,7 @@ namespace fungl
             return std::unexpected{std::move(file.error())};
         }
 
-        auto face = std::make_unique<Face>();
+        auto face = std::make_shared<Face>();
         face->stream = std::move(*file);
         return fromStream(std::move(face), size);
     }
@@ -41,7 +42,7 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::FontLoadFailed, .message = "Font data is empty"}};
         }
 
-        auto face = std::make_unique<Face>();
+        auto face = std::make_shared<Face>();
         face->bytes.assign(std::begin(data), std::end(data));
         face->stream.reset(SDL_IOFromConstMem(std::data(face->bytes), std::size(face->bytes)));
 
@@ -53,7 +54,7 @@ namespace fungl
         return fromStream(std::move(face), size);
     }
 
-    auto Font::fromStream(std::unique_ptr<Face> face, float size) -> std::expected<Font, Error>
+    auto Font::fromStream(std::shared_ptr<Face> face, float size) -> std::expected<Font, Error>
     {
         // SDL_ttf stores the point size in fixed-point units.
         constexpr int unitsPerPoint = 64;
@@ -80,68 +81,19 @@ namespace fungl
         return Font{std::move(face)};
     }
 
-    auto Font::prepare(std::span<const std::byte> utf8) const -> std::expected<std::string, Error>
+    auto Font::measure(std::string_view utf8) const -> std::expected<Size, Error>
     {
         if (!face_)
         {
             return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Font has been moved from"}};
         }
 
-        if (std::ranges::contains(utf8, std::byte{}))
-        {
-            return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Text contains an embedded null character"}};
-        }
-
-        // Copy char and char8_t input directly into SDL_ttf's char buffer.
-        const auto copyBytes = [utf8](char* buffer, std::size_t size) noexcept
-        {
-            const auto destination = std::as_writable_bytes(std::span{buffer, size});
-            std::ranges::copy(utf8, std::begin(destination));
-            return size;
-        };
-
-        std::string text;
-        text.resize_and_overwrite(std::size(utf8), copyBytes);
-
-        // SDL_ttf recognizes LF and CRLF. Normalize standalone carriage returns.
-        for (auto current = std::begin(text); current != std::end(text); ++current)
-        {
-            if (*current == '\r' && (std::next(current) == std::end(text) || *std::next(current) != '\n'))
-            {
-                *current = '\n';
-            }
-        }
-
-        // SDL_ttf consumes a final newline. Preserve the last empty line.
-        if (text.ends_with('\n'))
-        {
-            text.push_back('\n');
-        }
-
-        return text;
-    }
-
-    auto Font::measure(std::string_view utf8) const -> std::expected<Size, Error>
-    {
-        return measureBytes(std::as_bytes(std::span{utf8}));
+        auto* const font = face_->handle.get();
+        return detail::LayoutLines(utf8, TTF_GetFontLineSkip(font), [font](std::string_view line, int) { return detail::MeasureLine(font, line); });
     }
 
     auto Font::measureBytes(std::span<const std::byte> utf8) const -> std::expected<Size, Error>
     {
-        auto text = prepare(utf8);
-
-        if (!text)
-        {
-            return std::unexpected{std::move(text.error())};
-        }
-
-        Size size{};
-
-        if (!std::empty(*text) && !TTF_GetStringSizeWrapped(face_->handle.get(), text->c_str(), std::size(*text), 0, &size.width, &size.height))
-        {
-            return detail::SDLError(ErrorCode::TextRenderingFailed, "TTF_GetStringSizeWrapped");
-        }
-
-        return size;
+        return measure(detail::CopyUtf8(utf8));
     }
 }

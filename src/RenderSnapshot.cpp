@@ -1,6 +1,7 @@
 module fungl:render_snapshot;
 
 import std;
+import :error;
 import :graphics;
 import :render_geometry;
 import :render_list;
@@ -15,9 +16,16 @@ namespace fungl::detail
         {
             std::size_t count{};
             std::vector<TextureRun> textures;
+            std::expected<void, Error> status;
 
             auto append(const RenderGeometry& geometry) -> void
             {
+                // Visible entries arrive in painter's order, including empty captures.
+                if (status)
+                {
+                    status = geometry.status();
+                }
+
                 for (auto run : geometry.textures())
                 {
                     run.firstTriangle += count;

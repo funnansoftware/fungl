@@ -3,8 +3,9 @@ project(fungl)
 add_library(${PROJECT_NAME})
 set_target_properties(${PROJECT_NAME} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 target_sources(${PROJECT_NAME}
-    PRIVATE EventPump.cpp Font.cpp Image.cpp Outline.cpp RenderGeometry.cpp RenderList.cpp Text.cpp Texture.cpp Window.cpp
+    PRIVATE EventPump.cpp Font.cpp Image.cpp Outline.cpp RenderGeometry.cpp RenderList.cpp Text.cpp TextRasterization.cpp Texture.cpp Window.cpp
     PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES
+        BitmapFont.cpp
         Context.cpp
         Face.cpp
         File.cpp
@@ -18,6 +19,8 @@ target_sources(${PROJECT_NAME}
         RenderSnapshot.cpp
         SDLError.cpp
         Surface.cpp
+        TextLayout.cpp
+        TextLines.cpp
         TextureBindings.cpp
         TextureResource.cpp
         TextureUpload.cpp

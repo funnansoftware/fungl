@@ -290,9 +290,15 @@ namespace fungl
             return invalidId();
         }
 
+        if (auto result = geometry.status(); !result)
+        {
+            return result;
+        }
+
         auto& entry = state_->entries.at(position);
 
-        if (state_->current && entry.visible && !entry.geometry.sameLayout(geometry))
+        // Replacing a failed capture can fix a layout even when both captures are empty.
+        if (state_->current && entry.visible && (!state_->current->layout->status || !entry.geometry.sameLayout(geometry)))
         {
             state_->invalidateLayout();
         }

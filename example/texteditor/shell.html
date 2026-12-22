@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Text Editor</title>
+    <style>
+        body { margin: 0; background: #101419; display: grid; place-items: center; height: 100dvh; }
+        canvas { width: min(100vw, 100dvh * 16 / 9); height: min(100dvh, 100vw * 9 / 16); outline: none; }
+    </style>
+</head>
+<body>
+    <canvas id="canvas" width="1280" height="720" tabindex="0" aria-label="Text Editor"></canvas>
+    <script>
+        var Module = { canvas: document.getElementById('canvas'), pastes: [] };
+        Module.canvas.focus();
+
+        // Let the browser send a paste event before SDL can cancel the shortcut.
+        window.addEventListener('keydown', event => {
+            if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'v') {
+                event.stopImmediatePropagation();
+            }
+        }, true);
+        window.addEventListener('paste', event => {
+            event.preventDefault();
+            const text = event.clipboardData.getData('text/plain');
+            if (text) Module.pastes.push(text);
+        });
+    </script>
+    {{{ SCRIPT }}}
+</body>
+</html>

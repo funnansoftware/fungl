@@ -1,6 +1,5 @@
-#include "draw.h"
+#include "View.h"
 
-#include "../common/PixelLabel.h"
 #include "Artwork.h"
 #include "Layout.h"
 #include "Painter.h"
@@ -109,7 +108,7 @@ namespace
     }
 }
 
-auto Draw(fungl::Window& window, const Layout& layout, const Painter& painter) -> void
+auto View::draw(fungl::Window& window, const Layout& layout, const Painter& painter) -> void
 {
     if (!painter.texture)
     {
@@ -120,14 +119,21 @@ auto Draw(fungl::Window& window, const Layout& layout, const Painter& painter) -
     const int unit = layout.unit;
     const int scale = std::max(1, (unit + 2) / 4);
     const bool compact = unit < 3;
-    const auto button = [&](fungl::Rectangle area, fungl::Color color, std::string_view text, fungl::Color ink)
+    const auto button = [&](fungl::Rectangle area, fungl::Color color, fungl::Text& label, fungl::Color ink)
     {
-        constexpr int glyphHeight = 7;
         area.radius = static_cast<float>(unit);
         Fill(window, area, color);
-        PixelLabel label{.text = text, .position = area.position, .scale = scale, .color = ink};
-        label.position.x += CenterOffset(area.size.width - label.width());
-        label.position.y += CenterOffset(area.size.height - (glyphHeight * scale));
+        label.position = area.position;
+        label.scale = scale;
+        label.color = ink;
+
+        if (const auto size = label.size())
+        {
+            label.position.x += CenterOffset(area.size.width - size->width);
+            label.position.y += CenterOffset(area.size.height - size->height);
+        }
+
+        // Always draw so display() can report a text preparation failure.
         window.draw(label);
     };
 
@@ -140,30 +146,54 @@ auto Draw(fungl::Window& window, const Layout& layout, const Painter& painter) -
     Fill(window, layout.box(2, 3, dot), gold);
     Fill(window, layout.box(3, 0, dot), violet);
     constexpr int titleLeft = 7;
-    window.draw(PixelLabel{
-        .text = compact ? "PAINT" : "PIXEL PAINTER", .position = layout.position(titleLeft, 1), .scale = std::max(1, unit / 2), .color = White});
-    button(layout.undo, Panel, compact ? "Z" : "UNDO", std::empty(painter.history) ? Muted : White);
-    button(layout.clear, Panel, compact ? "C" : "CLEAR", White);
+    title_.text = compact ? "PAINT" : "PIXEL PAINTER";
+    title_.position = layout.position(titleLeft, 1);
+    title_.scale = std::max(1, unit / 2);
+    title_.color = White;
+    window.draw(title_);
+    undo_.text = compact ? "Z" : "UNDO";
+    button(layout.undo, Panel, undo_, std::empty(painter.history) ? Muted : White);
+    clear_.text = compact ? "C" : "CLEAR";
+    button(layout.clear, Panel, clear_, White);
     const auto action = std::chrono::steady_clock::now() < painter.statusUntil ? painter.status : "EXPORT PNG";
-    button(layout.save, action == "SAVE ERROR" ? Coral : Mint, compact ? "PNG" : action, Background);
+    save_.text = compact ? "PNG" : action;
+    button(layout.save, action == "SAVE ERROR" ? Coral : Mint, save_, Background);
     DrawCanvas(window, layout, texture, painter.hover);
 
     const fungl::Point heading{.x = layout.preview.position.x, .y = layout.canvas.position.y};
-    window.draw(PixelLabel{.text = compact ? "VIEW" : "LIVE PREVIEW", .position = heading, .scale = scale, .color = White});
+    preview_.text = compact ? "VIEW" : "LIVE PREVIEW";
+    preview_.position = heading;
+    preview_.scale = scale;
+    preview_.color = White;
+    window.draw(preview_);
 
     if (!compact)
     {
-        PixelLabel dimensions{.text = "16 X 16", .position = heading, .scale = scale, .color = Muted};
-        dimensions.position.x += static_cast<float>(layout.preview.size.width - dimensions.width());
-        window.draw(dimensions);
+        dimensions_.text = "16 X 16";
+        dimensions_.position = heading;
+        dimensions_.scale = scale;
+        dimensions_.color = Muted;
+
+        if (const auto size = dimensions_.size())
+        {
+            dimensions_.position.x += static_cast<float>(layout.preview.size.width - size->width);
+        }
+
+        window.draw(dimensions_);
     }
 
     DrawPreview(window, layout, texture);
 
     constexpr int paletteTop = 41;
     constexpr int paletteLeft = 68;
-    window.draw(PixelLabel{.text = "PALETTE", .position = layout.position(paletteLeft, paletteTop), .scale = scale, .color = White});
+    palette_.text = "PALETTE";
+    palette_.position = layout.position(paletteLeft, paletteTop);
+    palette_.scale = scale;
+    palette_.color = White;
+    window.draw(palette_);
     DrawPalette(window, layout, painter, scale);
-    button(layout.pencil, painter.erasing ? Panel : Mint, compact ? "P" : "PENCIL", painter.erasing ? White : Background);
-    button(layout.eraser, painter.erasing ? Coral : Panel, compact ? "E" : "ERASER", painter.erasing ? Background : White);
+    pencil_.text = compact ? "P" : "PENCIL";
+    button(layout.pencil, painter.erasing ? Panel : Mint, pencil_, painter.erasing ? White : Background);
+    eraser_.text = compact ? "E" : "ERASER";
+    button(layout.eraser, painter.erasing ? Coral : Panel, eraser_, painter.erasing ? Background : White);
 }

@@ -72,6 +72,9 @@
             [486, 188, 128, 96, 64], [494, 188, 0, 64, 128], [566, 197, 0, 255, 255],
             // The second line contains the accent and open counter of a UTF-8 é.
             [516, 202, 128, 96, 64], [512, 214, 0, 64, 128],
+            // The first and last corners distinguish the original A from the edited B.
+            [482, 282, ...background], [502, 312, 255, 255, 255],
+            [522, 282, 255, 255, 255], [542, 312, ...background],
         ];
 
         for (const sample of samples) {

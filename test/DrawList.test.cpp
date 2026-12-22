@@ -74,6 +74,32 @@ UNIT_TEST_F(DrawList, IgnoresRectanglesWithNonPositiveDimensions)
     EXPECT_TRUE(std::empty(list_.triangles()));
 }
 
+UNIT_TEST_F(DrawList, PreservesTheFirstTextErrorUntilCleared)
+{
+    fungl::Text label;
+    label.text.assign("A\0B", 3);
+    list_.draw(label);
+    const auto first = list_.status();
+    ASSERT_FALSE(first);
+    EXPECT_EQ(first.error().code, fungl::ErrorCode::TextRenderingFailed);
+    EXPECT_FALSE(std::empty(first.error().message));
+
+    label.text = "A";
+    label.scale = 0;
+    list_.draw(label);
+    label.scale = 1;
+    list_.draw(label);
+    const auto status = list_.status();
+    ASSERT_FALSE(status);
+    EXPECT_EQ(status.error().message, first.error().message);
+
+    list_.clear();
+    EXPECT_TRUE(list_.status());
+    list_.draw(label);
+    EXPECT_TRUE(list_.status());
+    EXPECT_FALSE(std::empty(list_.triangles()));
+}
+
 UNIT_TEST_F(DrawList, RecordsCustomShapesInOrderAndClearsForReuse)
 {
     constexpr fungl::Color wallColor{.r = 1, .g = 1, .b = 1};

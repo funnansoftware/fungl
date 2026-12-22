@@ -512,6 +512,80 @@ GPU_TEST_F(Window, RetainsTextForPresentationAndResizeAfterLabelDestruction)
     ASSERT_TRUE(window().display());
 }
 
+GPU_TEST_F(Window, ReportsTheFirstTextFailureAcrossLayersAndDiscardsTheFailedFrame)
+{
+    fungl::Text label;
+    label.text.assign("A\0B", 3);
+    window().draw(label);
+    const auto expected = label.prepare();
+    ASSERT_FALSE(expected);
+    window().draw(fungl::RenderList{});
+    label.text = "A";
+    label.scale = 0;
+    window().draw(label);
+
+    const auto failed = window().display();
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, fungl::ErrorCode::TextRenderingFailed);
+    EXPECT_EQ(failed.error().message, expected.error().message);
+
+    label.scale = 1;
+    window().draw(label);
+    ASSERT_TRUE(window().display());
+
+    label.text.front() = '\0';
+    window().draw(label);
+    window().clear();
+    EXPECT_TRUE(window().display());
+}
+
+GPU_TEST_F(Window, CapturesRetainedTextErrorsByRevisionEvenWithoutGeometry)
+{
+    fungl::Text label;
+    label.text.assign("A\0B", 3);
+    fungl::RenderList items;
+    const auto id = items.add(label);
+    ASSERT_TRUE(items.contains(id));
+    window().draw(items);
+
+    // Both captures have zero triangles. Only the pending revision contains the failure.
+    ASSERT_TRUE(items.update(id, fungl::Text{}));
+    const auto failed = window().display();
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, fungl::ErrorCode::TextRenderingFailed);
+    window().draw(items);
+    ASSERT_TRUE(window().display());
+
+    label.text = "valid";
+    ASSERT_TRUE(items.update(id, label));
+    label.text.front() = '\0';
+    const auto rejected = items.update(id, label);
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code, fungl::ErrorCode::TextRenderingFailed);
+    window().draw(items);
+    EXPECT_TRUE(window().display());
+}
+
+GPU_TEST_F(Window, OnlyVisibleRetainedTextErrorsReachThePendingFrame)
+{
+    fungl::Text label;
+    label.text.assign("A\0B", 3);
+    fungl::RenderList items;
+    const auto id = items.add(label);
+    ASSERT_TRUE(items.setVisible(id, false));
+    window().draw(items);
+    ASSERT_TRUE(items.setVisible(id, true));
+    ASSERT_TRUE(window().display());
+
+    window().draw(items);
+    ASSERT_TRUE(items.remove(id));
+    const auto failed = window().display();
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, fungl::ErrorCode::TextRenderingFailed);
+    window().draw(items);
+    EXPECT_TRUE(window().display());
+}
+
 GPU_TEST_F(Window, MoveConstructionTransfersHandlerAndQueuedEvents)
 {
     int delivered{};

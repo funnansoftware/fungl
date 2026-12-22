@@ -183,13 +183,27 @@ namespace
 
             // Text must blend with the panel, then the underline must cover the descender.
             label.position = {.x = panelX, .y = y - panelHalfHeight};
-            const fungl::Rectangle panel{.position = label.position, .size = label.size(), .color = {.r = 0, .g = 0.25F, .b = 0.5F}};
+            const auto labelSize = label.size();
+            ASSERT_TRUE(labelSize) << labelSize.error().message;
+            const fungl::Rectangle panel{.position = label.position, .size = *labelSize, .color = {.r = 0, .g = 0.25F, .b = 0.5F}};
             window_->draw(panel);
             window_->draw(label);
-            const fungl::Rectangle underline{.position = {.x = label.position.x, .y = y - 3},
-                                             .size = {.width = label.size().width, .height = 2},
-                                             .color = {.r = 0, .g = 1, .b = 1}};
+            const fungl::Rectangle underline{
+                .position = {.x = label.position.x, .y = y - 3}, .size = {.width = labelSize->width, .height = 2}, .color = {.r = 0, .g = 1, .b = 1}};
             window_->draw(underline);
+
+            // Both snapshots must retain their own glyph after an in-place edit.
+            constexpr int scale = 5;
+            constexpr float rowOffset = 80;
+            constexpr float columnOffset = 40;
+            fungl::Text letter;
+            letter.text = "A";
+            letter.scale = scale;
+            letter.position = {.x = panelX, .y = y + rowOffset};
+            window_->draw(letter);
+            letter.text.front() = 'B';
+            letter.position.x += columnOffset;
+            window_->draw(letter);
         }
 
     protected:
@@ -199,9 +213,11 @@ namespace
             constexpr float fontSize = 32;
             const auto font = fungl::Font::create(test::FontData(), fontSize);
             ASSERT_TRUE(font) << font.error().message;
-            auto label = fungl::Text::create(*font, u8"fungl\nT\u00E9st");
+            auto label = fungl::Text::create(*font, u8" ungl\nT\u00E9st");
             ASSERT_TRUE(label) << label.error().message;
             label_.emplace(std::move(*label));
+            // The sampled f stem must replace the blank even though the string length is unchanged.
+            label_->text.front() = 'f';
             constexpr fungl::Color labelColor{.r = 1, .g = 0.5F, .b = 0, .a = 0.5F};
             label_->color = labelColor;
 

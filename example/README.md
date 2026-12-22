@@ -75,6 +75,48 @@ starting the desktop game. Press **L** on the launch screen to reload that path.
 ./build/linux-gcc-debug/example/meteorcourier "./pixel-painter-1.png"
 ```
 
+## [Text Editor](texteditor/main.cpp)
+
+Open a generated 100,000-line log and start typing. On desktop you can pass
+the path to a UTF-8 text file instead. Edits stay in memory and closing the
+window discards them. The built-in font displays non-ASCII characters as
+`?`. The editor moves and deletes one UTF-8 code point at a time.
+
+| Action | Controls |
+| --- | --- |
+| Place the caret | Click a line or use the arrow keys. Home and End jump within the line. |
+| Edit | Type, press Enter to split a line, or press Backspace or Delete to remove text and join lines. Tab inserts four spaces. |
+| Paste | Press Ctrl+V or Cmd+V for clipboard text. F2 inserts 1,000 generated lines at the caret. |
+| Scroll | Drag the scrollbar thumb, click the track, use the wheel, or press Page Up or Page Down. Ctrl+Home and Ctrl+End jump to the first and last lines. |
+
+The header shows FPS averaged over half a second. The footer shows timings
+for the last frame with input. **CPU** covers applying the edits, updating the
+visible text and recording draw commands. **Incl. display** also includes
+`window.display()`, which can wait for the display refresh. Both exclude
+file loading, polling events and reading the clipboard.
+
+### Repeatable benchmark
+
+Use a Release build for measurements. For example, in a Visual Studio
+Developer PowerShell, run any of the following after building the target.
+
+```powershell
+cmake --preset windows-release
+cmake --build --preset windows-release --target texteditor
+.\build\windows-release\example\texteditor.exe
+.\build\windows-release\example\texteditor.exe ".\large-file.txt"
+.\build\windows-release\example\texteditor.exe --benchmark
+.\build\windows-release\example\texteditor.exe --benchmark ".\large-file.txt"
+```
+
+`--benchmark` starts halfway through the document, warms up for ten frames,
+then runs 40 frames each of typing one character, Backspace, Delete, pasting
+1,000 lines and scrolling up three lines. The benchmark alternates two paste
+samples so the visible rows change. All operations run in sequence on the
+same in-memory document. The window closes automatically and the terminal
+reports the median and 95th percentile for each operation. Keep the window
+size the same when comparing runs.
+
 ## Build and run
 
 Set up the [build tools](../README.md#building) for your platform, then run
@@ -98,6 +140,7 @@ cmake --build --preset windows-debug
 .\build\windows-debug\example\fallingsand.exe
 .\build\windows-debug\example\pixelpainter.exe
 .\build\windows-debug\example\meteorcourier.exe
+.\build\windows-debug\example\texteditor.exe
 ```
 
 ### Linux and macOS
@@ -113,6 +156,7 @@ cmake --build --preset linux-gcc-debug
 ./build/linux-gcc-debug/example/fallingsand
 ./build/linux-gcc-debug/example/pixelpainter
 ./build/linux-gcc-debug/example/meteorcourier
+./build/linux-gcc-debug/example/texteditor
 ```
 
 ### WebAssembly
@@ -129,8 +173,9 @@ python -m http.server 8136 --bind 127.0.0.1 --directory build/windows-emcc-debug
 Open [Bouncing Ball](http://127.0.0.1:8136/bouncingball.html),
 [Fireworks](http://127.0.0.1:8136/fireworks.html),
 [Falling Sand](http://127.0.0.1:8136/fallingsand.html),
-[Pixel Painter](http://127.0.0.1:8136/pixelpainter.html) or
-[Meteor Courier](http://127.0.0.1:8136/meteorcourier.html) in a WebGPU-capable browser.
+[Pixel Painter](http://127.0.0.1:8136/pixelpainter.html),
+[Meteor Courier](http://127.0.0.1:8136/meteorcourier.html) or
+[Text Editor](http://127.0.0.1:8136/texteditor.html) in a WebGPU-capable browser.
 Press Ctrl+C in the terminal to stop the server.
 
 ## What to look for
@@ -145,12 +190,20 @@ Press Ctrl+C in the terminal to stop the server.
 - **Falling Sand** uses a [pixel grid](fallingsand/Sand.cpp) as both the
   simulation state and the image for a single sprite. The [main loop](fallingsand/main.cpp)
   advances gravity in fixed steps and reuses the texture once the grains settle.
+  The FPS counter uses the built-in font. Assigning the new reading to
+  `labels.counter.text` updates its measured width and the next draw.
 - **Pixel Painter** [edits the pixels](pixelpainter/Painter.cpp) of a `fungl::Image`.
   After an edit, [the main loop](pixelpainter/main.cpp) uploads one new texture
-  that [both sprites](pixelpainter/draw.cpp) share. [PNG export](pixelpainter/exportPng.cpp)
+  that [both sprites](pixelpainter/View.cpp) share. [PNG export](pixelpainter/exportPng.cpp)
   reads the original image using `savePng` on desktop or `encodePng` in the browser.
 - **Meteor Courier** converts [keyboard and controller events](meteorcourier/Controls.cpp)
   into one steering direction. The [game loop](meteorcourier/Game.cpp) handles
   collisions in fixed coordinates. The [renderer](meteorcourier/View.cpp) scales
   the playfield to the window, rotates the [ship](meteorcourier/Ship.cpp) around
   its center and animates the exhaust from a [sprite sheet](meteorcourier/Artwork.cpp).
+- **Text Editor** stores the [document](texteditor/Document.cpp) as a vector
+  of lines. Its [view](texteditor/View.cpp) reuses one `fungl::Text` per
+  visible row and assigns the visible columns directly to `line.text`.
+  Inserting or removing lines can shift the rest of the vector. The
+  [input adapter](texteditor/Input.cpp) uses SDL for committed text and
+  editing commands in arrival order, with a browser handler for paste.

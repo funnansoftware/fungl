@@ -6,9 +6,10 @@ module;
 module fungl;
 
 import std;
+import :bitmap_font;
 import :face;
-import :sdl_error;
-import :text_mask;
+import :text_layout;
+import :text_lines;
 
 namespace fungl
 {
@@ -19,54 +20,107 @@ namespace fungl
 
     auto Text::fromBytes(const Font& font, std::span<const std::byte> utf8) -> std::expected<Text, Error>
     {
-        auto text = font.prepare(utf8);
+        Text result{font};
+        result.text = detail::CopyUtf8(utf8);
 
-        if (!text)
+        if (auto ready = result.prepare(); !ready)
         {
-            return std::unexpected{std::move(text.error())};
+            return std::unexpected{std::move(ready.error())};
         }
 
-        if (std::empty(*text))
+        return result;
+    }
+
+    auto Text::prepare() const -> std::expected<void, Error>
+    {
+        if (scale <= 0)
         {
-            return Text{nullptr};
+            return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Text scale must be positive"}};
         }
 
-        constexpr SDL_Color white{.r = 255, .g = 255, .b = 255, .a = 255};
-        const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface{
-            TTF_RenderText_Blended_Wrapped(font.face_->handle.get(), text->c_str(), std::size(*text), white, 0), SDL_DestroySurface};
-
-        if (!surface)
+        if (face_ && !*face_)
         {
-            return detail::SDLError(ErrorCode::TextRenderingFailed, "TTF_RenderText_Blended_Wrapped");
+            return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Font has been moved from"}};
         }
 
-        // The blended surface contains ARGB8888 pixels with possibly padded rows.
-        auto mask = std::make_shared<detail::TextMask>();
-        mask->size = {.width = surface->w, .height = surface->h};
-        const auto width = static_cast<std::size_t>(surface->w);
-        const auto height = static_cast<std::size_t>(surface->h);
-        const auto pitch = static_cast<std::size_t>(surface->pitch) / sizeof(Uint32);
-        const std::span pixels{static_cast<const Uint32*>(surface->pixels), pitch * height};
-        mask->pixels.resize(width * height);
-        auto output = std::begin(mask->pixels);
-
-        constexpr auto extractAlpha = [](Uint32 pixel)
+        if (std::empty(text))
         {
-            constexpr int alphaShift = 24;
-            return static_cast<std::uint8_t>(pixel >> alphaShift);
+            layout_.reset();
+            return {};
+        }
+
+        // Compare the contents even when the string's address and length are unchanged.
+        if (!layout_ || layout_->source != text)
+        {
+            auto next = std::make_shared<detail::TextLayout>(text);
+            auto ready = face_ ? next->load((*face_)->handle.get(), layout_.get()) : next->loadBitmap();
+
+            if (!ready)
+            {
+                return ready;
+            }
+
+            layout_ = std::move(next);
+        }
+
+        const auto limit = std::numeric_limits<int>::max() / scale;
+
+        if (layout_->size.width > limit || layout_->size.height > limit)
+        {
+            return detail::TextTooLarge();
+        }
+
+        return {};
+    }
+
+    auto Text::size() const -> std::expected<Size, Error>
+    {
+        if (auto ready = prepare(); !ready)
+        {
+            return std::unexpected{std::move(ready.error())};
+        }
+
+        return layout_ ? Size{.width = layout_->size.width * scale, .height = layout_->size.height * scale} : Size{};
+    }
+
+    auto Text::draw(DrawList& list) const -> void
+    {
+        if (auto ready = prepare(); !ready)
+        {
+            list.recordError(std::move(ready.error()));
+            return;
+        }
+
+        if (!layout_)
+        {
+            return;
+        }
+
+        const auto quad = [&](int x, int y, TextureRect rect, const auto& mask)
+        {
+            const Point origin{.x = position.x + static_cast<float>(x * scale), .y = position.y + static_cast<float>(y * scale)};
+            const Size extent{.width = rect.width * scale, .height = rect.height * scale};
+            list.drawQuad(DrawList::makeQuad(origin, extent, color, rect), mask);
         };
 
-        for (std::size_t y = 0; y < height; ++y)
+        if (!face_)
         {
-            const auto row = pixels.subspan(y * pitch, width);
-            output = std::ranges::transform(row, output, extractAlpha).out;
+            const auto& atlas = detail::BitmapFont::atlas();
+
+            for (const auto& glyph : layout_->glyphs)
+            {
+                quad(glyph.x, glyph.y, detail::BitmapFont::glyph(glyph.character), atlas);
+            }
+
+            return;
         }
 
-        if (std::ranges::all_of(mask->pixels, [](auto alpha) { return alpha == 0; }))
+        for (const auto& line : layout_->lines)
         {
-            mask->pixels.clear();
+            if (line.visible)
+            {
+                quad(0, line.top, line.rect, line.mask);
+            }
         }
-
-        return Text{std::move(mask)};
     }
 }

@@ -44,7 +44,9 @@ UNIT_TEST_F(Font, OwnsTheFontBytesAcrossMoves)
 
     const auto label = fungl::Text::create(font, "fungl");
     ASSERT_TRUE(label) << label.error().message;
-    EXPECT_GT(label->size().width, 0);
+    const auto size = label->size();
+    ASSERT_TRUE(size) << size.error().message;
+    EXPECT_GT(size->width, 0);
     const auto movedFrom = created->measure("A");
     ASSERT_FALSE(movedFrom);
     EXPECT_EQ(movedFrom.error().code, fungl::ErrorCode::TextRenderingFailed);

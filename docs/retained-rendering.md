@@ -86,8 +86,13 @@ storage must never make an old ID valid again.
 - Failed edits leave the entry unchanged. The list checks the ID before and after invoking
   a custom drawable. If the drawable throws, the list discards that capture and propagates
   the exception. Independent edits made by user code stand.
-- Construction and `add` require no GPU and have no operational failure to report. Allocation
-  can throw as in the existing drawing API. Use the main thread for submission, edits and
+- If text preparation fails during `add`, the returned ID identifies an entry carrying
+  the error. A frame containing the visible entry reports it through `display()`.
+  Update, hide or remove the entry to recover. A failed `update` returns the error
+  immediately and keeps the previous capture. Editing a source string alone never
+  changes a retained entry or a previously submitted revision.
+- Construction and `add` require no GPU. Allocation can throw as in the existing
+  drawing API. Use the main thread for submission, edits and
   release of texture-bearing lists, following the [texture lifetime rules](../README.md#images-textures-and-sprites).
 
 ## Frame composition
@@ -107,7 +112,9 @@ storage must never make an old ID valid again.
    draw. A custom drawable sees only its segment through `DrawList::triangles()` and can clear
    only that segment with `DrawList::clear()`. Consecutive immediate draws share the same
    segment. The standalone contiguous view and the immediate-only path remain unchanged.
-4. **Presentation consumes the pending sequence.**
+4. **Presentation consumes the pending sequence.** A deferred error in any visible
+   capture or immediate segment rejects the frame before upload. `display()` returns
+   the first error in draw order and preserves the last successfully submitted frame.
    A [synchronous redraw](../README.md#rendering) reuses the last submitted frame unless the
    handler submits a new one. Pending work stays separate. A closed window ignores draws, including
    calls to a list source. GPU errors propagate through `display()` or, for synchronous redraws,
