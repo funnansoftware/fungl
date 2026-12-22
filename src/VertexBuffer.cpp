@@ -9,6 +9,7 @@ import :error;
 import :gpu_deleter;
 import :graphics;
 import :render_snapshot;
+import :sdl_deleter;
 import :sdl_error;
 
 namespace fungl::detail
@@ -146,7 +147,7 @@ namespace fungl::detail
             fill(std::span{static_cast<std::byte*>(mapped), count * sizeof(Triangle)});
             SDL_UnmapGPUTransferBuffer(device, transfer_.get());
 
-            const CopyPass pass{SDL_BeginGPUCopyPass(commands), SDL_EndGPUCopyPass};
+            const CopyPass pass{SDL_BeginGPUCopyPass(commands)};
 
             if (!pass)
             {
@@ -169,7 +170,6 @@ namespace fungl::detail
         }
 
         using Buffer = std::unique_ptr<SDL_GPUBuffer, GPUDeleter<SDL_GPUBuffer, SDL_ReleaseGPUBuffer>>;
-        using CopyPass = std::unique_ptr<SDL_GPUCopyPass, decltype(&SDL_EndGPUCopyPass)>;
         static constexpr auto MaxTriangles = std::numeric_limits<Uint32>::max() / sizeof(Triangle);
 
         [[nodiscard]] auto reserve(SDL_GPUDevice* device, std::size_t triangles) -> std::expected<void, Error>

@@ -6,6 +6,7 @@ module fungl;
 
 import std;
 import :context;
+import :sdl_deleter;
 import :sdl_error;
 import :texture_resource;
 import :texture_upload;
@@ -28,8 +29,7 @@ namespace fungl
 
         constexpr auto code = ErrorCode::TextureCreationFailed;
         std::shared_ptr<SDL_GPUDevice> device{*context, (*context)->device.get()};
-        std::unique_ptr<SDL_GPUCommandBuffer, decltype(&SDL_CancelGPUCommandBuffer)> commands{SDL_AcquireGPUCommandBuffer(device.get()),
-                                                                                              SDL_CancelGPUCommandBuffer};
+        std::unique_ptr<SDL_GPUCommandBuffer, detail::SDLDeleter<SDL_CancelGPUCommandBuffer>> commands{SDL_AcquireGPUCommandBuffer(device.get())};
 
         if (!commands)
         {

@@ -8,6 +8,7 @@ module fungl:face;
 import std;
 import :file;
 import :font;
+import :sdl_deleter;
 
 namespace fungl
 {
@@ -15,8 +16,8 @@ namespace fungl
     {
         // FreeType can read from the stream and its backing bytes until the font closes.
         std::vector<std::byte> bytes;
-        detail::File stream{nullptr, SDL_CloseIO};
-        std::unique_ptr<TTF_Font, decltype(&TTF_CloseFont)> handle{nullptr, TTF_CloseFont};
+        detail::File stream;
+        std::unique_ptr<TTF_Font, detail::SDLDeleter<TTF_CloseFont>> handle;
         bool initialized{};
 
         Face() = default;

@@ -17,6 +17,7 @@ target_sources(${PROJECT_NAME}
         ReleaseWindow.cpp
         RenderSlots.cpp
         RenderSnapshot.cpp
+        SDLDeleter.cpp
         SDLError.cpp
         Surface.cpp
         TextLayout.cpp

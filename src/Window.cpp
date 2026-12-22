@@ -11,6 +11,7 @@ import :context;
 import :frame;
 import :release_window;
 import :renderer;
+import :sdl_deleter;
 import :sdl_error;
 import :surface;
 
@@ -29,8 +30,8 @@ namespace fungl
             {
                 constexpr Size initialSize{.width = 1280, .height = 720};
                 constexpr auto flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-                std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window{
-                    SDL_CreateWindow("fungl", initialSize.width, initialSize.height, flags), SDL_DestroyWindow};
+                std::unique_ptr<SDL_Window, SDLDeleter<SDL_DestroyWindow>> window{
+                    SDL_CreateWindow("fungl", initialSize.width, initialSize.height, flags)};
 
                 if (!window)
                 {

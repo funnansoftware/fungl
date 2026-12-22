@@ -30,6 +30,7 @@ import :frame;
 import :render_snapshot;
 import :gpu_deleter;
 import :graphics;
+import :sdl_deleter;
 import :sdl_error;
 import :texture_bindings;
 import :texture_run;
@@ -40,7 +41,7 @@ namespace fungl::detail
     using Shader = std::unique_ptr<SDL_GPUShader, GPUDeleter<SDL_GPUShader, SDL_ReleaseGPUShader>>;
     using Pipeline = std::unique_ptr<SDL_GPUGraphicsPipeline, GPUDeleter<SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>>;
     using CommandBuffer = std::unique_ptr<SDL_GPUCommandBuffer, decltype(&SDL_CancelGPUCommandBuffer)>;
-    using RenderPass = std::unique_ptr<SDL_GPURenderPass, decltype(&SDL_EndGPURenderPass)>;
+    using RenderPass = std::unique_ptr<SDL_GPURenderPass, SDLDeleter<SDL_EndGPURenderPass>>;
 
 #ifdef __EMSCRIPTEN__
     constexpr auto ShaderFormats = SDL_GPU_SHADERFORMAT_WGSL;
@@ -304,7 +305,7 @@ namespace fungl::detail
             target.clear_color = {.r = clearColor_.r, .g = clearColor_.g, .b = clearColor_.b, .a = clearColor_.a};
             target.load_op = SDL_GPU_LOADOP_CLEAR;
             target.store_op = SDL_GPU_STOREOP_STORE;
-            const RenderPass pass{SDL_BeginGPURenderPass(commands, &target, 1, nullptr), SDL_EndGPURenderPass};
+            const RenderPass pass{SDL_BeginGPURenderPass(commands, &target, 1, nullptr)};
 
             if (!pass)
             {
