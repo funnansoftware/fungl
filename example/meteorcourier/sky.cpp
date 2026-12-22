@@ -30,7 +30,7 @@ namespace
         const double height = y + (slope * x) + (waveAmplitude * std::sin(x * waveFrequency)) + (2 * std::sin(x * rippleFrequency));
         const int band = static_cast<int>(std::abs(height - horizon) / bandHeight);
         constexpr int lastBand = static_cast<int>(std::size(Twilight)) - 1;
-        auto color = Twilight.at(static_cast<std::size_t>(std::max(0, lastBand - band)));
+        auto color = Twilight[static_cast<std::size_t>(std::max(0, lastBand - band))];
 
         // The back half of the tilted ring is hidden by the planet.
         constexpr int planetX = 42;
@@ -53,7 +53,7 @@ namespace
             constexpr int darkest = static_cast<int>(std::size(Sunset)) - 1;
             const int shade = static_cast<int>(std::hypot(dx - lightX, dy - lightY) / falloff);
             const int stripe = static_cast<int>(tilt + stripeOffset) % stripeSpacing;
-            color = Sunset.at(static_cast<std::size_t>(std::clamp(shade - (stripe < 3 ? 1 : 0), 0, darkest)));
+            color = Sunset[static_cast<std::size_t>(std::clamp(shade - (stripe < 3 ? 1 : 0), 0, darkest))];
         }
 
         constexpr int innerEdge = 33;
@@ -62,7 +62,7 @@ namespace
 
         if ((!planet || tilt > 0) && ((ring > innerEdge && ring < outerEdge) || std::abs(ring - outerRing) < 1))
         {
-            color = ring < outerEdge - 1 ? Sunset.at(1) : Sunset.at(3);
+            color = ring < outerEdge - 1 ? Sunset[1] : Sunset[3];
         }
 
         return color;

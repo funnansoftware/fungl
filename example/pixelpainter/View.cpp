@@ -77,7 +77,7 @@ namespace
 
     auto DrawPalette(fungl::Window& window, const Layout& layout, const Painter& painter, int scale) -> void
     {
-        for (std::size_t i = 0; i < std::size(Palette); ++i)
+        for (auto&& [i, pixel] : std::views::zip(std::views::iota(0UZ), Palette))
         {
             auto swatch = layout.swatch(i);
             swatch.radius = static_cast<float>(layout.unit);
@@ -99,7 +99,6 @@ namespace
             }
 
             constexpr float channelMax = 255.0F;
-            const auto pixel = Palette.at(i);
             Fill(window, swatch,
                  {.r = static_cast<float>(pixel.r) / channelMax,
                   .g = static_cast<float>(pixel.g) / channelMax,

@@ -29,7 +29,7 @@ namespace
             ++bytes;
             --columns;
 
-            while (bytes < std::size(text) && Continuation(text.at(bytes)))
+            while (bytes < std::size(text) && Continuation(text[bytes]))
             {
                 ++bytes;
             }
@@ -87,7 +87,7 @@ auto Document::line(Position start, std::size_t columns) const -> std::string_vi
         return {};
     }
 
-    std::string_view text = lines_.at(start.row);
+    std::string_view text = lines_[start.row];
     text.remove_prefix(std::size(Prefix(text, start.column)));
     return Prefix(text, columns);
 }
@@ -95,7 +95,7 @@ auto Document::line(Position start, std::size_t columns) const -> std::string_vi
 auto Document::moveTo(Position position) -> void
 {
     caret_.row = std::min(position.row, lineCount() - 1);
-    const auto prefix = Prefix(lines_.at(caret_.row), position.column);
+    const auto prefix = Prefix(lines_[caret_.row], position.column);
     byte_ = std::size(prefix);
     caret_.column = Width(prefix);
 }
@@ -107,7 +107,7 @@ auto Document::left() -> void
         --caret_.column;
         --byte_;
 
-        while (byte_ > 0 && Continuation(lines_.at(caret_.row).at(byte_)))
+        while (byte_ > 0 && Continuation(lines_[caret_.row][byte_]))
         {
             --byte_;
         }
@@ -120,7 +120,7 @@ auto Document::left() -> void
 
 auto Document::right() -> void
 {
-    const auto suffix = std::string_view{lines_.at(caret_.row)}.substr(byte_);
+    const auto suffix = std::string_view{lines_[caret_.row]}.substr(byte_);
 
     if (!std::empty(suffix))
     {
@@ -136,7 +136,7 @@ auto Document::right() -> void
 auto Document::insert(std::string_view input) -> void
 {
     auto added = SplitLines(input);
-    auto& current = lines_.at(caret_.row);
+    auto& current = lines_[caret_.row];
 
     if (std::size(added) == 1)
     {
@@ -154,7 +154,7 @@ auto Document::insert(std::string_view input) -> void
     lines_.insert(after, std::make_move_iterator(std::next(std::begin(added))), std::make_move_iterator(std::end(added)));
     caret_.row += std::size(added) - 1;
     byte_ = end;
-    caret_.column = Width(std::string_view{lines_.at(caret_.row)}.substr(0, end));
+    caret_.column = Width(std::string_view{lines_[caret_.row]}.substr(0, end));
 }
 
 auto Document::backspace() -> void
@@ -168,7 +168,7 @@ auto Document::backspace() -> void
 
 auto Document::erase() -> void
 {
-    auto& current = lines_.at(caret_.row);
+    auto& current = lines_[caret_.row];
 
     if (byte_ < std::size(current))
     {
@@ -177,7 +177,7 @@ auto Document::erase() -> void
     }
     else if (caret_.row + 1 < lineCount())
     {
-        current += lines_.at(caret_.row + 1);
+        current += lines_[caret_.row + 1];
         lines_.erase(std::next(std::begin(lines_), static_cast<std::ptrdiff_t>(caret_.row + 1)));
     }
 }

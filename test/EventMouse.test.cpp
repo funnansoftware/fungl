@@ -119,12 +119,12 @@ namespace
         {
             ASSERT_GE(std::size(events), 6U);
             expectMotion(events.front());
-            expectPress(events.at(1));
-            EXPECT_EQ(events.at(2).type, fungl::EventMouse::Type::ButtonReleased);
-            EXPECT_EQ(events.at(2).button, fungl::EventMouse::Button::Left);
-            expectFlippedWheel(events.at(3));
-            EXPECT_EQ(events.at(4).type, fungl::EventMouse::Type::Left);
-            EXPECT_EQ(events.at(5).type, fungl::EventMouse::Type::Entered);
+            expectPress(events[1]);
+            EXPECT_EQ(events[2].type, fungl::EventMouse::Type::ButtonReleased);
+            EXPECT_EQ(events[2].button, fungl::EventMouse::Button::Left);
+            expectFlippedWheel(events[3]);
+            EXPECT_EQ(events[4].type, fungl::EventMouse::Type::Left);
+            EXPECT_EQ(events[5].type, fungl::EventMouse::Type::Entered);
         }
     };
 }

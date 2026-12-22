@@ -27,7 +27,7 @@ namespace
         for (std::size_t i = first; i < first + count; ++i)
         {
             std::format_to(std::back_inserter(text), "Day {:04}   {:02}:00   {:12}   {}\n", (i / hours) + 1, i % hours,
-                           stations.at(i % std::size(stations)), notes.at(i % std::size(notes)));
+                           stations[i % std::size(stations)], notes[i % std::size(notes)]);
         }
 
         return text;
@@ -282,7 +282,7 @@ auto main(int argc, char* argv[]) -> int
 try
 {
     const std::span args{argv, static_cast<std::size_t>(argc)};
-    const bool benchmark = argc > 1 && std::filesystem::path{args.subspan(1).front()} == "--benchmark";
+    const bool benchmark = argc > 1 && std::filesystem::path{args[1]} == "--benchmark";
     const int first = benchmark ? 2 : 1;
 
     if (argc > first + 1)

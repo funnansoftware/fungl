@@ -145,7 +145,7 @@ namespace fungl::detail
                 {
                     for (int bit = 1 << (Width - 1); bit != 0; bit >>= 1)
                     {
-                        result->pixels.push_back((rows.at(row) & bit) != 0 ? opaque : std::uint8_t{});
+                        result->pixels.push_back((rows[row] & bit) != 0 ? opaque : std::uint8_t{});
                     }
                 }
             }

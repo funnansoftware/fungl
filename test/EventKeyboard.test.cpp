@@ -83,7 +83,7 @@ GPU_TEST_F(EventKeyboard, PreservesPhysicalKeysRepeatAndModifierSnapshots)
     EXPECT_TRUE(pressed.capsLock);
     EXPECT_FALSE(pressed.alt);
 
-    const auto& repeated = events().at(1);
+    const auto& repeated = events()[1];
     EXPECT_EQ(repeated.type, Type::Pressed);
     EXPECT_TRUE(repeated.repeat);
     EXPECT_FALSE(repeated.shift);
@@ -120,8 +120,8 @@ GPU_TEST_F(EventKeyboard, DistinguishesNavigationFunctionAndKeypadKeys)
     ASSERT_TRUE(result) << result.error().message;
     ASSERT_EQ(std::size(events()), std::size(keys));
 
-    for (std::size_t i = 0; i < std::size(keys); ++i)
+    for (auto&& [event, key] : std::views::zip(events(), keys))
     {
-        EXPECT_EQ(events().at(i).key, keys.at(i).second);
+        EXPECT_EQ(event.key, key.second);
     }
 }

@@ -110,10 +110,10 @@ export namespace fungl
                 .inner = point({.x = -1, .y = -1}, normals.front(), inset),
             };
 
-            for (std::size_t i = 0; i < std::size(normals); ++i)
+            for (const auto& from : normals)
             {
-                const Point from = normals.at(i);
-                const Point to = normals.at((i + 1) % std::size(normals));
+                // The next normal is a quarter turn clockwise.
+                const Point to{.x = 0 - from.y, .y = from.x};
                 const Point corner{.x = from.x + to.x, .y = from.y + to.y};
 
                 for (int j = 0; j <= segments; ++j)

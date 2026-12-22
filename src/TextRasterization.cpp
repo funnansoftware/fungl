@@ -132,7 +132,7 @@ namespace fungl::detail
             // A transparent texel between rows keeps linear filtering within a line.
             while (count < std::min(groupLimit, std::size(pending)))
             {
-                auto& next = pending.subspan(count).front();
+                auto& next = pending[count];
 
                 if (next.mask || next.rect.width == 0 || next.rect.height >= MaxTextureDimension - extent.height)
                 {
