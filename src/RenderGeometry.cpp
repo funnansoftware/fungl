@@ -29,7 +29,7 @@ namespace fungl::detail
         return {};
     }
 
-    auto RenderGeometry::sameLayout(const RenderGeometry& other) const noexcept -> bool
+    auto RenderGeometry::sameLayout(const RenderGeometry& other) const -> bool
     {
         const auto sameRun = [](const TextureRun& left, const TextureRun& right)
         { return left.firstTriangle == right.firstTriangle && left.triangleCount == right.triangleCount && left.source == right.source; };
@@ -102,17 +102,16 @@ namespace fungl::detail
                 return;
             }
 
+            const auto projectVertex = [&](const Vertex& vertex)
+            {
+                const auto point = project({.x = vertex.x, .y = vertex.y});
+                return Vertex{.x = point.x, .y = point.y, .color = vertex.color, .texCoord = vertex.texCoord};
+            };
             auto output = std::begin(destination);
 
             for (const auto& triangle : source)
             {
-                auto dest = std::begin(*output++);
-
-                for (const auto& vertex : triangle)
-                {
-                    const auto point = project({.x = vertex.x, .y = vertex.y});
-                    *dest++ = {.x = point.x, .y = point.y, .color = vertex.color, .texCoord = vertex.texCoord};
-                }
+                std::ranges::transform(triangle, std::begin(*output++), projectVertex);
             }
 
             return;
