@@ -69,16 +69,15 @@ namespace fungl::detail
 
             const auto last = (first + count - 1) / PageSize;
 
-            for (auto index = first / PageSize; index <= last; ++index)
+            for (const auto index : std::views::iota(first / PageSize, last + 1))
             {
+                auto& page = pages[index];
                 auto& stamp = modified[index];
 
                 if (stamp == revision)
                 {
                     continue;
                 }
-
-                auto& page = pages[index];
 
                 if (page.use_count() > 1)
                 {

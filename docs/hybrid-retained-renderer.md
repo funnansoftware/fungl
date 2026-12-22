@@ -59,9 +59,10 @@ can become stale. Hidden edits stay local until the entry is shown.
 
 1. **Prepare.** A clean submission returns the existing snapshot. A rebuild walks
    the painter links, assigns visible entries disjoint triangle intervals, merges
-   adjacent texture runs and allocates pages. An incremental edit copies the page
-   table only if it is shared, advances the revision, detaches shared pages before
-   writes and stamps each touched page. All allocation finishes before generation.
+   adjacent texture runs and prepares pages. It reuses the previous pages unless a
+   queued frame still shares them. An incremental edit copies the page table only if
+   it is shared, advances the revision, detaches shared pages before writes and stamps
+   each touched page. All allocation finishes before generation.
 2. **Generate.** `State::generate` reads a span of dense positions and the prepared
    page table. It splits each interval at 128-triangle page boundaries and passes
    bounded destination spans to [RenderGeometry::write](../src/RenderGeometry.cpp).
@@ -71,8 +72,8 @@ can become stale. Hidden edits stay local until the entry is shown.
 3. **Publish.** After the writes complete, the list clears dirty flags and returns
    the snapshot to the [frame](../src/Frame.cpp). Queued revisions retain their
    original pages and resources. The [renderer](../src/TriangleRenderer.cpp) and
-   [upload planner](../src/VertexBuffer.cpp) continue to track revisions by window
-   and submission position.
+   [upload planner](../src/VertexBuffer.cpp) track revisions by window and match
+   each GPU buffer to its layout.
 
 The current implementation makes one serial generation call. A future scheduler
 can divide the position span into independent subspans. Each entry has a unique

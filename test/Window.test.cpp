@@ -53,11 +53,11 @@ namespace
         constexpr float pitch = 10;
         constexpr fungl::Size boxSize{.width = 8, .height = 8};
 
-        for (std::size_t i = 0; i < std::size(boxes); ++i)
+        for (auto&& [i, id] : std::views::zip(std::views::iota(0UZ), boxes))
         {
             const auto row = i / columns;
             const fungl::Point position{.x = static_cast<float>(i % columns) * pitch, .y = static_cast<float>(row) * pitch};
-            boxes.at(i) = items.add(fungl::Rectangle{.position = position, .size = boxSize});
+            id = items.add(fungl::Rectangle{.position = position, .size = boxSize});
         }
 
         return boxes;
@@ -70,7 +70,7 @@ namespace
         constexpr fungl::Rectangle resized{.position = {.x = 10, .y = 60}, .size = {.width = 9, .height = 9}};
         ASSERT_TRUE(items.setTransform(boxes.front(), {.tx = 1}));
         ASSERT_TRUE(items.setTransform(boxes.front(), {.tx = 2}));
-        ASSERT_TRUE(items.update(boxes.at(middle), resized));
+        ASSERT_TRUE(items.update(boxes[middle], resized));
         ASSERT_TRUE(items.setTransform(boxes.back(), {.ty = 1}));
         window.draw(items);
         ASSERT_TRUE(window.display());
@@ -84,7 +84,7 @@ namespace
         ASSERT_TRUE(items.setTransform(boxes.front(), {}));
         ASSERT_TRUE(items.setTransform(boxes.back(), {.tx = 1}));
         ASSERT_TRUE(items.remove(boxes.front()));
-        ASSERT_TRUE(items.moveBefore(boxes.back(), boxes.at(1)));
+        ASSERT_TRUE(items.moveBefore(boxes.back(), boxes[1]));
     }
 
     auto PresentReorderedBoxes(fungl::Window& window, fungl::RenderList& items, const BoxIds& boxes) -> void
@@ -97,6 +97,20 @@ namespace
         ASSERT_TRUE(items.setTransform(replacement, {.tx = 20, .ty = 20}));
         window.draw(items);
         items.clear();
+        ASSERT_TRUE(window.display());
+    }
+
+    auto PresentLayers(fungl::Window& window, std::span<const fungl::RenderList* const> layers, fungl::RenderList& edited, fungl::RenderId id) -> void
+    {
+        float offset{};
+
+        for (const auto* items : layers)
+        {
+            window.draw(*items);
+            // A list drawn twice in one frame then has two revisions.
+            ASSERT_TRUE(edited.setTransform(id, {.tx = ++offset}));
+        }
+
         ASSERT_TRUE(window.display());
     }
 
@@ -431,6 +445,66 @@ GPU_TEST_F(Window, RedrawsTwoRevisionsOfOneListInTheSameFrame)
     items.clear();
     ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
     ASSERT_TRUE(window().processEvents());
+}
+
+GPU_TEST_F(Window, PresentsRetainedListsAsLayersAppearMoveAndDisappear)
+{
+    constexpr fungl::Rectangle box{.size = {.width = 20, .height = 10}};
+    const fungl::RenderList empty;
+    fungl::RenderList small;
+    fungl::RenderList large;
+    fungl::RenderList edited;
+    static_cast<void>(small.add(box));
+    static_cast<void>(AddBoxes(large));
+    const auto id = edited.add(box);
+
+    // Insert in front, remove from the middle, reorder, repeat one list and drop every layer.
+    const std::vector<std::vector<const fungl::RenderList*>> frames{
+        {&large},
+        {&small, &large},
+        {&large},
+        {&small, &empty, &large, &edited},
+        {&edited, &large, &small},
+        {&edited, &edited, &large},
+        {&small, &edited, &large},
+        {},
+        {&empty},
+        {&large, &small, &edited, &edited},
+    };
+
+    for (const auto& layers : frames)
+    {
+        ASSERT_NO_FATAL_FAILURE(PresentLayers(window(), layers, edited, id));
+        ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw) && window().processEvents());
+    }
+}
+
+GPU_TEST_F(Window, RebuildsALayoutWhileAnotherWindowStillWaitsForTheOldPages)
+{
+    auto other = fungl::Window::create();
+    ASSERT_TRUE(other) << other.error().message;
+    fungl::RenderList items;
+    const auto boxes = AddBoxes(items);
+    window().draw(items);
+
+    // The other window releases its snapshot. The first one still shares all but the edited page.
+    ASSERT_TRUE(items.setTransform(boxes.front(), {.tx = 1}));
+    other->draw(items);
+    ASSERT_TRUE(other->display());
+
+    // Shrink to a partial page, then grow again.
+    for (const bool visible : {false, true})
+    {
+        for (const auto id : boxes | std::views::drop(1))
+        {
+            ASSERT_TRUE(items.setVisible(id, visible));
+        }
+
+        other->draw(items);
+        ASSERT_TRUE(other->display());
+    }
+
+    ASSERT_TRUE(window().display());
 }
 
 GPU_TEST_F(Window, PresentsRetainedRevisionsAcrossWindowsAfterTheirResourcesLeaveScope)

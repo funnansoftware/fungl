@@ -50,6 +50,8 @@
         const samples = [
             // The smaller batch must leave the old grid cells clear.
             [4, 4, ...background], [...lastCell, ...background],
+            // The level stays above the popup that was inserted beneath it.
+            [12, 16, 0, 255, 255], [20, 16, 0, 255, 255], [28, 16, 255, 0, 255], [36, 16, ...background], [48, 16, 255, 0, 255],
             [320, 132, 191, 30, 32], [281, 268, 64, 61, 128], [359, 268, 64, 121, 64],
             // Half-alpha white blends once over the background at the inset apex and base.
             [320, 73, 132, 134, 141], [320, 331, 132, 134, 141], [320, 338, ...background],
@@ -86,7 +88,7 @@
             if (error) return fail(error);
         }
 
-        vscode.postMessage({ passed: true, log: 'Verified WebGPU batch order, clear, texture runs, shapes, outlines, sprites and multiline UTF-8 text' });
+        vscode.postMessage({ passed: true, log: 'Verified WebGPU batch order, clear, texture runs, retained layers, shapes, outlines, sprites and multiline UTF-8 text' });
     }
 
     window.Module = {

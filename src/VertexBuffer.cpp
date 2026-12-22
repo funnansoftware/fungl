@@ -41,11 +41,16 @@ namespace fungl::detail
                          {
                              for (const auto& range : ranges)
                              {
-                                 for (auto first = range.first; first < range.end; first += RenderSnapshot::PageSize)
+                                 // Ranges start on a page boundary. Only the last page of a list can be partial.
+                                 constexpr auto pageSize = RenderSnapshot::PageSize;
+                                 const auto pages = (range.end - range.first + pageSize - 1) / pageSize;
+                                 auto destination = mapped.subspan(range.first * sizeof(Triangle));
+
+                                 for (const auto& page : std::span{next.pages}.subspan(range.first / pageSize, pages))
                                  {
-                                     const auto& page = *next.pages.at(first / RenderSnapshot::PageSize);
-                                     const auto destination = mapped.subspan(first * sizeof(Triangle), std::size(page) * sizeof(Triangle));
-                                     std::memcpy(std::data(destination), std::data(page), destination.size_bytes());
+                                     const auto source = std::as_bytes(std::span{*page});
+                                     std::memcpy(std::data(destination), std::data(source), std::size(source));
+                                     destination = destination.subspan(std::size(source));
                                  }
                              }
                          });
@@ -79,9 +84,9 @@ namespace fungl::detail
             std::vector<Range> ranges;
             std::size_t covered{};
 
-            for (std::size_t i = 0; i < std::size(next.pages); ++i)
+            for (auto&& [i, revision] : std::views::zip(std::views::iota(0UZ), next.modified))
             {
-                if (next.modified.at(i) <= residentRevision)
+                if (revision <= residentRevision)
                 {
                     continue;
                 }
