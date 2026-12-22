@@ -6,11 +6,12 @@ module fungl:file;
 
 import std;
 import :error;
+import :sdl_deleter;
 import :sdl_error;
 
 namespace fungl::detail
 {
-    using File = std::unique_ptr<SDL_IOStream, decltype(&SDL_CloseIO)>;
+    using File = std::unique_ptr<SDL_IOStream, SDLDeleter<SDL_CloseIO>>;
 
     [[nodiscard]] extern auto OpenFile(const std::filesystem::path& path, ErrorCode code, const char* mode = "rb") -> std::expected<File, Error>
     {
@@ -37,7 +38,7 @@ namespace fungl::detail
             return std::unexpected{Error{.code = code, .message = "Invalid file path"}};
         }
 
-        File file{SDL_IOFromFile(bytes.c_str(), mode), SDL_CloseIO};
+        File file{SDL_IOFromFile(bytes.c_str(), mode)};
 
         if (!file)
         {

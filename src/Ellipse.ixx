@@ -94,7 +94,7 @@ export namespace fungl
                     next.inner = HasBorder ? inset(cosine, sine) : next.outer;
                 }
 
-                if (next.inner.x != previous.inner.x || next.inner.y != previous.inner.y)
+                if (next.inner != previous.inner)
                 {
                     emit(previous.inner, next.inner);
                 }

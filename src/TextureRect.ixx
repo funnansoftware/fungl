@@ -9,5 +9,7 @@ export namespace fungl
         int y{};
         int width{};
         int height{};
+
+        constexpr auto operator==(const TextureRect&) const noexcept -> bool = default;
     };
 }

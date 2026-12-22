@@ -7,6 +7,7 @@ module fungl;
 
 import std;
 import :file;
+import :sdl_deleter;
 import :sdl_error;
 
 namespace fungl
@@ -37,8 +38,8 @@ namespace fungl
 
         [[nodiscard]] auto DecodeImage(SDL_IOStream* stream) -> std::expected<Image, Error>
         {
-            using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
-            Surface surface{IMG_Load_IO(stream, false), SDL_DestroySurface};
+            using Surface = std::unique_ptr<SDL_Surface, detail::SDLDeleter<SDL_DestroySurface>>;
+            Surface surface{IMG_Load_IO(stream, false)};
 
             if (!surface)
             {
@@ -47,7 +48,7 @@ namespace fungl
 
             if (surface->format != SDL_PIXELFORMAT_RGBA32 || SDL_SurfaceHasColorKey(surface.get()))
             {
-                Surface converted{SDL_ConvertSurface(surface.get(), SDL_PIXELFORMAT_RGBA32), SDL_DestroySurface};
+                Surface converted{SDL_ConvertSurface(surface.get(), SDL_PIXELFORMAT_RGBA32)};
 
                 if (!converted)
                 {
@@ -69,7 +70,7 @@ namespace fungl
                 return detail::SDLError(ErrorCode::ImageLoadFailed, "SDL_LockSurface");
             }
 
-            const std::unique_ptr<SDL_Surface, decltype(&SDL_UnlockSurface)> lock{surface.get(), SDL_UnlockSurface};
+            const std::unique_ptr<SDL_Surface, detail::SDLDeleter<SDL_UnlockSurface>> lock{surface.get()};
             const auto width = static_cast<std::size_t>(surface->w);
             const auto height = static_cast<std::size_t>(surface->h);
             const auto pitch = static_cast<std::size_t>(surface->pitch);
@@ -98,15 +99,15 @@ namespace fungl
             // SDL borrows mutable storage. Keep the caller's pixels read-only.
             auto buffer = image;
             const auto pitch = width * static_cast<int>(sizeof(Pixel));
-            const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface{
-                SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, std::data(buffer.pixels()), pitch), SDL_DestroySurface};
+            const std::unique_ptr<SDL_Surface, detail::SDLDeleter<SDL_DestroySurface>> surface{
+                SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, std::data(buffer.pixels()), pitch)};
 
             if (!surface)
             {
                 return detail::SDLError(code, "SDL_CreateSurfaceFrom");
             }
 
-            detail::File stream{SDL_IOFromDynamicMem(), SDL_CloseIO};
+            detail::File stream{SDL_IOFromDynamicMem()};
 
             if (!stream)
             {
@@ -184,7 +185,7 @@ namespace fungl
         return Image{size, {std::begin(pixels), std::end(pixels)}};
     }
 
-    auto Image::create(const std::filesystem::path& path) -> std::expected<Image, Error>
+    auto Image::load(const std::filesystem::path& path) -> std::expected<Image, Error>
     {
         auto file = detail::OpenFile(path, ErrorCode::ImageLoadFailed);
 
@@ -203,7 +204,7 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::ImageLoadFailed, .message = "Image data is empty"}};
         }
 
-        const detail::File stream{SDL_IOFromConstMem(std::data(encoded), std::size(encoded)), SDL_CloseIO};
+        const detail::File stream{SDL_IOFromConstMem(std::data(encoded), std::size(encoded))};
 
         if (!stream)
         {

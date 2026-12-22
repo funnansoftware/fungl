@@ -127,7 +127,7 @@ UNIT_TEST(DefaultText, DrawCapturesIndependentGeometryAcrossEdits)
     EXPECT_FLOAT_EQ(second.back().y, 14);
     const auto a = first.front().texCoord;
     const auto b = second.front().texCoord;
-    EXPECT_TRUE(a.x != b.x || a.y != b.y);
+    EXPECT_NE(a, b);
 }
 
 UNIT_TEST(DefaultText, RejectsInvalidScalesAndRecoversWithTheSameString)

@@ -84,7 +84,7 @@ auto View::thumb(const Document& document) const -> Thumb
 
 auto View::resize(fungl::Size size, const Document& document) -> void
 {
-    if (size.width == size_.width && size.height == size_.height && page() != 0)
+    if (size == size_ && page() != 0)
     {
         return;
     }

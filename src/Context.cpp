@@ -8,6 +8,7 @@ import std;
 import :error;
 import :events;
 import :renderer;
+import :sdl_deleter;
 import :sdl_error;
 import :video;
 import :window;
@@ -16,8 +17,8 @@ namespace fungl
 {
     struct Window::Context
     {
-        using Device = std::unique_ptr<SDL_GPUDevice, decltype(&SDL_DestroyGPUDevice)>;
-        using Gamepad = std::unique_ptr<SDL_Gamepad, decltype(&SDL_CloseGamepad)>;
+        using Device = std::unique_ptr<SDL_GPUDevice, detail::SDLDeleter<SDL_DestroyGPUDevice>>;
+        using Gamepad = std::unique_ptr<SDL_Gamepad, detail::SDLDeleter<SDL_CloseGamepad>>;
 
         detail::Video video;
         Device device;
@@ -50,7 +51,13 @@ namespace fungl
                 return std::unexpected{std::move(video.error())};
             }
 
-            Device device{SDL_CreateGPUDevice(detail::ShaderFormats, false, nullptr), SDL_DestroyGPUDevice};
+            // Debug builds check graphics API use. SDL continues without the driver's validation layers if they are not installed.
+#ifdef NDEBUG
+            constexpr bool validate = false;
+#else
+            constexpr bool validate = true;
+#endif
+            Device device{SDL_CreateGPUDevice(detail::ShaderFormats, validate, nullptr)};
 
             if (!device)
             {

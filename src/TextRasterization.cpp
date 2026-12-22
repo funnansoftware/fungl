@@ -7,6 +7,7 @@ module fungl;
 
 import std;
 import :bitmap_font;
+import :sdl_deleter;
 import :sdl_error;
 import :text_layout;
 import :text_lines;
@@ -168,8 +169,8 @@ namespace fungl::detail
     auto TextLayout::renderLine(TTF_Font* font, Line& line, TextMask& mask) -> std::expected<void, Error>
     {
         constexpr SDL_Color white{.r = 255, .g = 255, .b = 255, .a = 255};
-        const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface{
-            TTF_RenderText_Blended(font, std::data(line.content), std::size(line.content), white), SDL_DestroySurface};
+        const std::unique_ptr<SDL_Surface, SDLDeleter<SDL_DestroySurface>> surface{
+            TTF_RenderText_Blended(font, std::data(line.content), std::size(line.content), white)};
 
         if (!surface)
         {

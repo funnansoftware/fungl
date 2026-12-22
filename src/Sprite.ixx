@@ -27,7 +27,7 @@ export namespace fungl
             const auto [width, height] = texture.size();
             auto rect = source;
 
-            if (rect.x == 0 && rect.y == 0 && rect.width == 0 && rect.height == 0)
+            if (rect == TextureRect{})
             {
                 rect = {.x = 0, .y = 0, .width = width, .height = height};
             }
@@ -37,7 +37,7 @@ export namespace fungl
                 return;
             }
 
-            const auto destination = size.width == 0 && size.height == 0 ? Size{.width = rect.width, .height = rect.height} : size;
+            const auto destination = size == Size{} ? Size{.width = rect.width, .height = rect.height} : size;
 
             if (destination.width <= 0 || destination.height <= 0 || !std::isfinite(rotation) || !std::isfinite(origin.x) || !std::isfinite(origin.y)
                 || !std::isfinite(position.x) || !std::isfinite(position.y))

@@ -53,8 +53,7 @@ GPU_TEST_F(Texture, SurvivesWindowReplacementAndRetainsItsUnpaddedSize)
 {
     auto texture = fungl::Texture::create(image());
     ASSERT_TRUE(texture) << texture.error().message;
-    EXPECT_EQ(texture->size().width, 65);
-    EXPECT_EQ(texture->size().height, 2);
+    EXPECT_EQ(texture->size(), (fungl::Size{.width = 65, .height = 2}));
 
     for (int i = 0; i < 2; ++i)
     {

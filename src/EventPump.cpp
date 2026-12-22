@@ -9,6 +9,7 @@ import :context;
 import :gamepad_event;
 import :keyboard_event;
 import :pointer_events;
+import :sdl_deleter;
 import :sdl_error;
 import :surface;
 
@@ -42,7 +43,7 @@ namespace fungl
             }
 
             // SDL only reports button and axis changes for open controllers.
-            Gamepad gamepad{SDL_OpenGamepad(event.device), SDL_CloseGamepad};
+            Gamepad gamepad{SDL_OpenGamepad(event.device)};
 
             if (!gamepad)
             {
@@ -78,7 +79,7 @@ namespace fungl
     auto Window::Context::connectExistingGamepads() -> std::expected<void, Error>
     {
         int count{};
-        const std::unique_ptr<SDL_JoystickID, decltype(&SDL_free)> devices{SDL_GetGamepads(&count), SDL_free};
+        const std::unique_ptr<SDL_JoystickID, detail::SDLDeleter<SDL_free>> devices{SDL_GetGamepads(&count)};
 
         if (!devices)
         {

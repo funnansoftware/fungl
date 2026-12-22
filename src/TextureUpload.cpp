@@ -8,6 +8,7 @@ import std;
 import :error;
 import :gpu_deleter;
 import :pixel;
+import :sdl_deleter;
 import :sdl_error;
 import :size;
 
@@ -39,8 +40,6 @@ namespace fungl::detail
     [[nodiscard]] extern auto UploadTexture(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, Size size, std::span<const T> pixels,
                                             ErrorCode code) -> std::expected<GPUTexture, Error>
     {
-        using CopyPass = std::unique_ptr<SDL_GPUCopyPass, decltype(&SDL_EndGPUCopyPass)>;
-
         if (size.width <= 0 || size.height <= 0 || size.width > MaxTextureDimension || size.height > MaxTextureDimension)
         {
             return std::unexpected{Error{.code = code, .message = std::format("Texture dimensions must be between 1 and {}", MaxTextureDimension)}};
@@ -102,7 +101,7 @@ namespace fungl::detail
         }
 
         SDL_UnmapGPUTransferBuffer(device, transfer.get());
-        const CopyPass pass{SDL_BeginGPUCopyPass(commands), SDL_EndGPUCopyPass};
+        const CopyPass pass{SDL_BeginGPUCopyPass(commands)};
 
         if (!pass)
         {

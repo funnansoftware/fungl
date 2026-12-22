@@ -113,6 +113,19 @@ UNIT_TEST_F(Image, RejectsOutOfBoundsReadsAndWritesWithoutChangingTheFill)
     EXPECT_TRUE(std::ranges::all_of(image->pixels(), [](fungl::Pixel pixel) { return pixel == Pixels.back(); }));
 }
 
+UNIT_TEST_F(Image, ReadsBracesAsASizeAndTextAsAPath)
+{
+    // Leave out the member names because only that form was ambiguous.
+    // NOLINTNEXTLINE(modernize-use-designated-initializers)
+    const auto image = fungl::Image::create({3, 2});
+    ASSERT_TRUE(image) << image.error().message;
+    EXPECT_EQ(image->size(), (fungl::Size{.width = 3, .height = 2}));
+
+    const auto missing = fungl::Image::create("missing-image.png");
+    ASSERT_FALSE(missing);
+    EXPECT_EQ(missing.error().code, fungl::ErrorCode::ImageLoadFailed);
+}
+
 UNIT_TEST_F(Image, RejectsInvalidSizesAndPixelCounts)
 {
     constexpr int maximum = std::numeric_limits<int>::max();
@@ -140,8 +153,7 @@ UNIT_TEST_F(Image, RejectsInvalidDataThenDecodesPngWithStraightAlpha)
 
     const auto image = fungl::Image::create(encoded);
     ASSERT_TRUE(image) << image.error().message;
-    EXPECT_EQ(image->size().width, 2);
-    EXPECT_EQ(image->size().height, 2);
+    EXPECT_EQ(image->size(), (fungl::Size{.width = 2, .height = 2}));
     EXPECT_TRUE(std::ranges::equal(image->pixels(), Pixels));
 }
 
@@ -172,8 +184,7 @@ UNIT_TEST_F(Image, PngRoundTripPreservesRgbEvenWithZeroAlpha)
     EXPECT_TRUE(std::ranges::equal(std::span{*encoded}.first(std::size(signature)), signature));
     const auto image = fungl::Image::create(*encoded);
     ASSERT_TRUE(image) << image.error().message;
-    EXPECT_EQ(image->size().width, 2);
-    EXPECT_EQ(image->size().height, 2);
+    EXPECT_EQ(image->size(), (fungl::Size{.width = 2, .height = 2}));
     EXPECT_TRUE(std::ranges::equal(image->pixels(), Pixels));
 }
 

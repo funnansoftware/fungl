@@ -494,6 +494,12 @@ Use CMake 4.5, Ninja and a C++23 compiler with `import std` support. The presets
 use vcpkg to install SDL3, SDL3_image, SDL3_ttf and FreeType for the target, and the
 Slang compiler (`shader-slang`) for the build host.
 
+Debug builds turn on SDL's GPU checks, along with the graphics API's validation
+layers if they are installed. SDL logs the errors they find, and some mistakes
+open an SDL assertion dialog. Set the environment variable `SDL_LOGGING=gpu=warn`
+to see warnings too, including one if the layers are missing. Measure performance
+in a Release build.
+
 The default build includes all [examples](example/README.md). To skip
 them, add `-DBUILD_ENABLE_EXAMPLES=OFF` when configuring a preset. You can
 build the examples with or without tests.

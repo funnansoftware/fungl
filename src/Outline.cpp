@@ -10,7 +10,7 @@ namespace fungl::detail
     {
         list.draw(fungl::Triangle{start.outer, end.outer, end.inner, color});
 
-        if (start.inner.x != end.inner.x || start.inner.y != end.inner.y)
+        if (start.inner != end.inner)
         {
             list.draw(fungl::Triangle{start.outer, end.inner, start.inner, color});
         }
