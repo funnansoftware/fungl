@@ -37,7 +37,7 @@ namespace fungl
                 tables.resize(index + 1);
             }
 
-            auto& directions = tables.at(index);
+            auto& directions = tables[index];
 
             if (std::empty(directions))
             {
@@ -62,7 +62,7 @@ namespace fungl
 
         auto markDirty(std::size_t position) -> void
         {
-            auto& entry = entries.at(position);
+            auto& entry = entries[position];
 
             if (current && entry.visible && !entry.dirty)
             {
@@ -94,7 +94,7 @@ namespace fungl
             slots.inOrder(
                 [&](std::size_t position)
                 {
-                    auto& entry = entries.at(position);
+                    auto& entry = entries[position];
                     entry.dirty = false;
 
                     if (entry.visible)
@@ -130,7 +130,7 @@ namespace fungl
 
             for (const auto position : dirty)
             {
-                const auto& entry = entries.at(position);
+                const auto& entry = entries[position];
                 current->prepare(entry.offset, entry.geometry.count());
             }
         }
@@ -143,7 +143,7 @@ namespace fungl
 
             for (const auto position : positions)
             {
-                const auto& entry = entries.at(position);
+                const auto& entry = entries[position];
                 const auto count = entry.geometry.count();
                 std::size_t first = 0;
 
@@ -152,7 +152,7 @@ namespace fungl
                     const auto offset = entry.offset + first;
                     const auto pageOffset = offset % pageSize;
                     const auto length = std::min(count - first, pageSize - pageOffset);
-                    const auto destination = std::span{*result.pages.at(offset / pageSize)}.subspan(pageOffset, length);
+                    const auto destination = std::span{*result.pages[offset / pageSize]}.subspan(pageOffset, length);
                     entry.geometry.write(destination, first, entry.transform);
                     first += length;
                 }
@@ -180,7 +180,7 @@ namespace fungl
 
             for (const auto position : dirty)
             {
-                entries.at(position).dirty = false;
+                entries[position].dirty = false;
             }
 
             dirty.clear();
@@ -235,7 +235,7 @@ namespace fungl
 
             fan.contour.reserve(static_cast<std::size_t>(segments) + 1);
             const auto& directions = State::circleDirections(segments);
-            const auto direction = [&directions](int index) { return directions.at(static_cast<std::size_t>(index - 1)); };
+            const auto direction = [&directions](int index) { return directions[static_cast<std::size_t>(index - 1)]; };
             ellipse.drawContour<false>(segments, nullptr, direction,
                                        [&](Point from, Point to)
                                        {
@@ -295,7 +295,7 @@ namespace fungl
             return result;
         }
 
-        auto& entry = state_->entries.at(position);
+        auto& entry = state_->entries[position];
 
         // Replacing a failed capture can fix a layout even when both captures are empty.
         if (state_->current && entry.visible && (!state_->current->layout->status || !entry.geometry.sameLayout(geometry)))
@@ -324,7 +324,7 @@ namespace fungl
 
         state_->invalidateLayout();
         auto& entries = state_->entries;
-        auto& entry = entries.at(position);
+        auto& entry = entries[position];
         state_->slots.remove(entry.slot);
 
         if (position != std::size(entries) - 1)
@@ -347,8 +347,8 @@ namespace fungl
             return invalidId();
         }
 
-        const auto slot = state_->entries.at(position).slot;
-        const auto next = before ? state_->entries.at(target).slot : detail::RenderSlots::End;
+        const auto slot = state_->entries[position].slot;
+        const auto next = before ? state_->entries[target].slot : detail::RenderSlots::End;
 
         if (state_->slots.moveBefore(slot, next))
         {
@@ -373,7 +373,7 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::InvalidTransform, .message = "Transform coefficients must be finite"}};
         }
 
-        auto& entry = state_->entries.at(position);
+        auto& entry = state_->entries[position];
 
         if (entry.transform != transform)
         {
@@ -393,7 +393,7 @@ namespace fungl
             return invalidId();
         }
 
-        auto& entry = state_->entries.at(position);
+        auto& entry = state_->entries[position];
 
         if (entry.visible != visible)
         {

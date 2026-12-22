@@ -25,7 +25,7 @@ namespace fungl::detail
             if ((id & Indirect) != 0)
             {
                 const auto found = indirect_.find(id);
-                return found == std::end(indirect_) ? End : slots_.at(found->second).position;
+                return found == std::end(indirect_) ? End : slots_[found->second].position;
             }
 
             if (id == 0 || index >= std::size(slots_))
@@ -33,7 +33,7 @@ namespace fungl::detail
                 return End;
             }
 
-            const auto& slot = slots_.at(index);
+            const auto& slot = slots_[index];
             return slot.id == id ? slot.position : End;
         }
 
@@ -47,7 +47,7 @@ namespace fungl::detail
 
             const auto index = free_;
             const auto id = issue(index);
-            auto& slot = slots_.at(index);
+            auto& slot = slots_[index];
             free_ = slot.position;
             slot = {.id = id, .position = position};
             link(index, End);
@@ -57,7 +57,7 @@ namespace fungl::detail
         auto remove(std::size_t index) noexcept -> void
         {
             unlink(index);
-            auto& slot = slots_.at(index);
+            auto& slot = slots_[index];
 
             if ((slot.id & Indirect) != 0)
             {
@@ -73,12 +73,12 @@ namespace fungl::detail
 
         auto relocate(std::size_t index, std::size_t position) noexcept -> void
         {
-            slots_.at(index).position = position;
+            slots_[index].position = position;
         }
 
         [[nodiscard]] auto moveBefore(std::size_t index, std::size_t before) noexcept -> bool
         {
-            if (index == before || slots_.at(index).next == before)
+            if (index == before || slots_[index].next == before)
             {
                 return false;
             }
@@ -90,9 +90,9 @@ namespace fungl::detail
 
         auto inOrder(const auto& visit) const -> void
         {
-            for (auto index = head_; index != End; index = slots_.at(index).next)
+            for (auto index = head_; index != End; index = slots_[index].next)
             {
-                visit(slots_.at(index).position);
+                visit(slots_[index].position);
             }
         }
 
@@ -148,19 +148,19 @@ namespace fungl::detail
 
         auto link(std::size_t index, std::size_t before) noexcept -> void
         {
-            auto& slot = slots_.at(index);
-            auto& previous = before == End ? tail_ : slots_.at(before).previous;
+            auto& slot = slots_[index];
+            auto& previous = before == End ? tail_ : slots_[before].previous;
             slot.previous = previous;
             slot.next = before;
-            (previous == End ? head_ : slots_.at(previous).next) = index;
+            (previous == End ? head_ : slots_[previous].next) = index;
             previous = index;
         }
 
         auto unlink(std::size_t index) noexcept -> void
         {
-            const auto& slot = slots_.at(index);
-            (slot.previous == End ? head_ : slots_.at(slot.previous).next) = slot.next;
-            (slot.next == End ? tail_ : slots_.at(slot.next).previous) = slot.previous;
+            const auto& slot = slots_[index];
+            (slot.previous == End ? head_ : slots_[slot.previous].next) = slot.next;
+            (slot.next == End ? tail_ : slots_[slot.next].previous) = slot.previous;
         }
 
         std::vector<Slot> slots_;
