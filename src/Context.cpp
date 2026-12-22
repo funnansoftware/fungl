@@ -51,7 +51,13 @@ namespace fungl
                 return std::unexpected{std::move(video.error())};
             }
 
-            Device device{SDL_CreateGPUDevice(detail::ShaderFormats, false, nullptr)};
+            // Debug builds check graphics API use. SDL continues without the driver's validation layers if they are not installed.
+#ifdef NDEBUG
+            constexpr bool validate = false;
+#else
+            constexpr bool validate = true;
+#endif
+            Device device{SDL_CreateGPUDevice(detail::ShaderFormats, validate, nullptr)};
 
             if (!device)
             {
