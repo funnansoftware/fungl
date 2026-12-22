@@ -81,7 +81,9 @@ export namespace fungl
             };
         }
 
-        auto drawQuad(const std::array<Vertex, 4>& vertices, detail::TextureRun::Source source) -> void
+        // Take the source by reference. Most quads extend the previous run and need no copy.
+        template <typename T>
+        auto drawQuad(const std::array<Vertex, 4>& vertices, const std::shared_ptr<const T>& source) -> void
         {
             const auto first = std::size(triangles_);
             const auto& [a, b, c, d] = vertices;
@@ -92,15 +94,16 @@ export namespace fungl
             if (!std::empty(textures_))
             {
                 auto& previous = textures_.back();
+                const auto* current = std::get_if<std::shared_ptr<const T>>(&previous.source);
 
-                if (previous.firstTriangle + previous.triangleCount == first && previous.source == source)
+                if (previous.firstTriangle + previous.triangleCount == first && current != nullptr && *current == source)
                 {
                     previous.triangleCount += 2;
                     return;
                 }
             }
 
-            textures_.push_back({.firstTriangle = first, .triangleCount = 2, .source = std::move(source)});
+            textures_.push_back({.firstTriangle = first, .triangleCount = 2, .source = source});
         }
 
         std::vector<detail::Triangle> triangles_;

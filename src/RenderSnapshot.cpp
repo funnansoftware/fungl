@@ -71,14 +71,14 @@ namespace fungl::detail
 
             for (auto index = first / PageSize; index <= last; ++index)
             {
-                auto& stamp = modified.at(index);
+                auto& stamp = modified[index];
 
                 if (stamp == revision)
                 {
                     continue;
                 }
 
-                auto& page = pages.at(index);
+                auto& page = pages[index];
 
                 if (page.use_count() > 1)
                 {
