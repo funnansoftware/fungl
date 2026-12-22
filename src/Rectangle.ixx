@@ -66,12 +66,12 @@ export namespace fungl
     private:
         friend class RenderList;
 
-        [[nodiscard]] auto rounded() const noexcept -> bool
+        [[nodiscard]] constexpr auto rounded() const noexcept -> bool
         {
             return radius > 0 && std::isfinite(radius);
         }
 
-        [[nodiscard]] auto corners(float inset) const noexcept -> std::array<Point, 4>
+        [[nodiscard]] constexpr auto corners(float inset) const noexcept -> std::array<Point, 4>
         {
             const Point first{.x = position.x + inset, .y = position.y + inset};
             const Point last{.x = position.x + static_cast<float>(size.width) - inset, .y = position.y + static_cast<float>(size.height) - inset};

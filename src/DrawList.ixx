@@ -27,7 +27,7 @@ export namespace fungl
             object.draw(*this);
         }
 
-        auto clear() noexcept -> void
+        constexpr auto clear() noexcept -> void
         {
             triangles_.clear();
             textures_.clear();
@@ -46,7 +46,7 @@ export namespace fungl
         }
 
         // The view is valid until the list is modified or destroyed.
-        [[nodiscard]] auto triangles() const noexcept -> std::span<const detail::Triangle>
+        [[nodiscard]] constexpr auto triangles() const noexcept -> std::span<const detail::Triangle>
         {
             return triangles_;
         }

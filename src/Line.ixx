@@ -15,7 +15,7 @@ export namespace fungl
         float thickness{1.0F};
         Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
 
-        auto draw(DrawList& list) const -> void
+        constexpr auto draw(DrawList& list) const -> void
         {
             const float dx = end.x - start.x;
             const float dy = end.y - start.y;

@@ -11,7 +11,7 @@ export namespace fungl
         Color color{};
         float thickness{};
 
-        [[nodiscard]] auto visible() const noexcept -> bool
+        [[nodiscard]] constexpr auto visible() const noexcept -> bool
         {
             return thickness > 0 && std::isfinite(thickness) && color.a > 0;
         }

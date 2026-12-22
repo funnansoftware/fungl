@@ -22,7 +22,7 @@ export namespace fungl
         bool flipX{};
         bool flipY{};
 
-        auto draw(DrawList& list) const -> void
+        constexpr auto draw(DrawList& list) const -> void
         {
             const auto [width, height] = texture.size();
             auto rect = source;
