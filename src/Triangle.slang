@@ -28,20 +28,39 @@ float4 fragmentMain(Interpolants input) : SV_Target0
     return input.color;
 }
 
+#ifdef SEPARATE_SAMPLER
+// Slang cannot query the size of a combined texture and sampler when it targets DXIL.
+Texture2D sourceTexture : register(t0, space2);
+SamplerState sourceSampler : register(s0, space2);
+#else
 // SDL_GPU binds the texture and sampler together on Vulkan and separately on WebGPU.
 [[vk::binding(0, 2)]]
-Sampler2D sourceTexture : register(t0, space2) : register(s0, space2);
+Sampler2D sourceTexture;
+#endif
 
-[[vk::binding(0, 3)]]
-cbuffer TextureInfo : register(b0, space3)
+// Read the size from the texture. SDL's WebGPU backend limits how many uniforms a frame can push.
+float4 sampleTexels(float2 texCoord)
 {
-    float4 inverseSizeAndMask;
-};
+    uint width;
+    uint height;
+    sourceTexture.GetDimensions(width, height);
+    const float2 uv = texCoord * (1.0 / float2(width, height));
+#ifdef SEPARATE_SAMPLER
+    return sourceTexture.Sample(sourceSampler, uv);
+#else
+    return sourceTexture.Sample(uv);
+#endif
+}
 
 [shader("fragment")]
 float4 texturedMain(Interpolants input) : SV_Target0
 {
-    float4 texel = sourceTexture.Sample(input.texCoord * inverseSizeAndMask.xy);
-    // Text uses the red channel of a single-channel coverage mask as alpha.
-    return input.color * (inverseSizeAndMask.z > 0.0 ? float4(1.0, 1.0, 1.0, texel.r) : texel);
+    return input.color * sampleTexels(input.texCoord);
+}
+
+// Text uses the red channel of a single-channel coverage mask as alpha.
+[shader("fragment")]
+float4 maskMain(Interpolants input) : SV_Target0
+{
+    return input.color * float4(1.0, 1.0, 1.0, sampleTexels(input.texCoord).r);
 }

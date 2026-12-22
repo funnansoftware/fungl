@@ -15,7 +15,8 @@ namespace
         {
             Gradient,
             Grid,
-            Clear
+            Clear,
+            TextureRuns
         };
 
         auto present(Scene scene) -> void
@@ -56,6 +57,10 @@ namespace
             {
                 drawGrid(size);
             }
+            else if (scene == Scene::TextureRuns)
+            {
+                drawTextureRuns(size);
+            }
 
             return window_->display();
         }
@@ -82,6 +87,31 @@ namespace
             constexpr fungl::Color translucentBlue{.b = 1, .a = 0.5F};
             cell.color = translucentBlue;
             window_->draw(cell);
+        }
+
+        auto drawTextureRuns(fungl::Size size) -> void
+        {
+            if (!texture_)
+            {
+                FAIL() << "The texture run scene requires a texture";
+            }
+
+            // SDL's WebGPU backend rejects a frame that pushes uniforms for this many draws.
+            constexpr int pairs = 2500;
+            constexpr fungl::Size small{.width = 8, .height = 8};
+            fungl::Sprite sprite{.texture = *texture_, .size = small, .source = {.x = 1, .y = 0, .width = 1, .height = 1}};
+            fungl::Text letter;
+            letter.text = "A";
+
+            for (int i = 0; i < pairs; ++i)
+            {
+                window_->draw(sprite);
+                window_->draw(letter);
+            }
+
+            // Only the last run reaches the bottom of the window.
+            sprite.size = size;
+            window_->draw(sprite);
         }
 
         auto drawSprites(fungl::Point position, const fungl::Texture& texture) -> void
@@ -254,15 +284,15 @@ namespace
 
 GPU_TEST_F(Triangle, PresentsColoredTriangle)
 {
-    // Grow the batch to 1,026 triangles, clear without drawing, then reuse the buffer.
-    constexpr std::array scenes{Scene::Gradient, Scene::Grid, Scene::Clear, Scene::Gradient};
+    // Grow the batch to 1,026 triangles, clear without drawing, switch textures 5,000 times, then reuse the buffer.
+    constexpr std::array scenes{Scene::Gradient, Scene::Grid, Scene::Clear, Scene::TextureRuns};
 
-    for (int repeat = 0; repeat < 3; ++repeat)
+    // Repeat the cycle three times. The WebGPU runner samples the last frame, so finish on the gradient.
+    constexpr auto frames = (3 * std::size(scenes)) + 1;
+
+    for (std::size_t frame = 0; frame < frames; ++frame)
     {
-        for (const auto scene : scenes)
-        {
-            ASSERT_NO_FATAL_FAILURE(present(scene));
-        }
+        ASSERT_NO_FATAL_FAILURE(present(scenes.at(frame % std::size(scenes))));
     }
 
     closeWindow();
