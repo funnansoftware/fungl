@@ -143,6 +143,12 @@ class or type under test and preserve its capitalization.
 - `fungl::Window` → `test/Window.test.cpp`
 - `fungl::Triangle` → `test/Triangle.test.cpp`
 
+Add a suffix for the subject, as in `test/<Class><Subject>.test.cpp`, only when some
+of a class's tests need a separate executable or build condition.
+
+- Injected allocation failures → `test/SceneAllocation.test.cpp`, `test/WindowAllocation.test.cpp`
+- Frame readback in static builds → `test/SceneRendering.test.cpp`
+
 Include `"Test.h"` and use `UNIT_TEST(Suite, Name)` for display-free tests or
 `GPU_TEST(Suite, Name)` for tests that need a window or GPU. For fixtures, use
 `UNIT_TEST_F(Fixture, Name)` or `GPU_TEST_F(Fixture, Name)`. Pass the suite or

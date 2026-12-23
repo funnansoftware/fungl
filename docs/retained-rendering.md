@@ -129,7 +129,9 @@ triangle inspection and allocation failures.
    immediate segment. This holds even for an empty or fully hidden list, which emits no GPU
    draw. A custom drawable sees only its segment through `DrawList::triangles()` and can clear
    only that segment with `DrawList::clear()`. Consecutive immediate draws share the same
-   segment. The standalone contiguous view and the immediate-only path remain unchanged.
+   segment, and `triangles()` still returns one contiguous view. Built-in shapes drawn without
+   a view append directly to the segment when it has room. A segment drawn with a view can keep
+   its transform pending, in which case `triangles()` first projects the stored vertices in place.
 4. **Presentation consumes the pending sequence.** A deferred error in any visible
    capture or immediate segment rejects the frame before upload. `display()` returns
    the first error in draw order and preserves the last successfully submitted frame.

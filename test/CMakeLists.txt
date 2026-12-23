@@ -64,7 +64,11 @@ else()
             support/AllocationFailure.cpp
         )
         target_link_libraries(fungl-allocation-tests PRIVATE fungl-test-dependencies)
-        gtest_discover_tests(fungl-allocation-tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
+        gtest_discover_tests(fungl-allocation-tests
+            DISCOVERY_MODE PRE_TEST
+            DISCOVERY_TIMEOUT ${discovery_timeout}
+            PROPERTIES TIMEOUT 30
+        )
     endif()
 endif()
 

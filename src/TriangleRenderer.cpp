@@ -372,6 +372,7 @@ namespace fungl::detail
                 apply(SubmittedTransform(frame_.immediate));
                 drawBatch(pass.get(), vertices_, std::size(SubmittedTriangles(frame_.immediate)), TextureRuns(frame_.immediate));
             }
+
             return {};
         }
 

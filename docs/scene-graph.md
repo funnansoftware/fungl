@@ -841,7 +841,8 @@ They run through the ordinary CTest presets in native static builds.
   shape variants at the capacity boundary.
 - [Scene allocation tests](../test/SceneAllocation.test.cpp) fail each observed
   allocation during a first insertion and a 100-leaf reparent, check the tree
-  and list, then retry.
+  and list, then retry. MSVC Debug builds skip the insertion case because checked
+  containers allocate in `noexcept` constructors.
 - [Scene rendering tests](../test/SceneRendering.test.cpp) compare offscreen
   pixels with a hand-placed flat list on the same backend. They check painter
   order, retained revisions, multiple views and redraw after a rejected frame.

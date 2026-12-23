@@ -84,4 +84,6 @@ finish before publication. This separation does not permit concurrent public edi
 
 Consumers should rebuild against the updated module and library because the exported
 `add` and `update` templates call different private helpers. The public signatures and
-the layouts of `RenderList`, `RenderId` and `DrawList` are unchanged.
+the layouts of `RenderList` and `RenderId` are unchanged. `DrawList` has since gained
+private members that track a pending [draw-time view](scene-graph.md#the-draw-time-view),
+so its layout differs from earlier versions.

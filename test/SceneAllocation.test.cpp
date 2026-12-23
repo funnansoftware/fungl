@@ -109,6 +109,13 @@ namespace
 
 UNIT_TEST(SceneAllocation, FailedInsertionLeavesNoOrphanEntryAndCanRetry)
 {
+    // MSVC's debug iterators allocate a proxy in the noexcept default constructor
+    // of a container. Failing that allocation terminates instead of throwing.
+    if (test::CountAllocations([] { std::ignore = std::vector<int>{}; }) != 0)
+    {
+        GTEST_SKIP() << "Containers allocate in noexcept constructors";
+    }
+
     // Count the entire first insertion, including node growth after the
     // render entry has been appended. Replay each failure on a fresh tree.
     Scene baseline;
