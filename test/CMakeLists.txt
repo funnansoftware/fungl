@@ -9,26 +9,26 @@ file(READ "${test_font}" font_bytes HEX)
 string(REGEX REPLACE "(..)" "0x\\1," font_bytes "${font_bytes}")
 configure_file(support/TestFont.cpp.in TestFont.cpp @ONLY)
 
-# Share the test dependencies and exercise transitive scene DLL staging
-# on every Windows shared test build.
-add_library(fungl-test-dependencies INTERFACE)
-target_link_libraries(fungl-test-dependencies INTERFACE fungl::scene GTest::gtest_main)
-target_include_directories(fungl-test-dependencies INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
-
+# Link the libraries directly to each test executable. GoogleTest adds -pthread on
+# Android, and CMake 4.5 does not rebuild the module interfaces with that flag when
+# they arrive through an INTERFACE library. Linking only the scene target also
+# exercises transitive DLL staging on every Windows shared test build.
 add_executable(fungl-tests
     Event.test.cpp
     Triangle.test.cpp
     support/TriangleWithBase.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp"
 )
-target_link_libraries(fungl-tests PRIVATE fungl-test-dependencies)
+target_link_libraries(fungl-tests PRIVATE fungl::scene GTest::gtest_main)
+target_include_directories(fungl-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 fungl_stage_runtime(fungl-tests)
 
 if(EMSCRIPTEN)
     # The WebGPU test runs in a webview. Discover the unit tests separately in Node.js.
     add_subdirectory(vscode)
     add_executable(fungl-unit-tests "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp")
-    target_link_libraries(fungl-unit-tests PRIVATE fungl-test-dependencies)
+    target_link_libraries(fungl-unit-tests PRIVATE fungl::scene GTest::gtest_main)
+    target_include_directories(fungl-unit-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_options(fungl-unit-tests PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1)
     set(discovery_target fungl-unit-tests)
     # A cold Node.js process can take over 30 seconds to load WebAssembly on CI.
@@ -63,7 +63,8 @@ else()
             WindowAllocation.test.cpp
             support/AllocationFailure.cpp
         )
-        target_link_libraries(fungl-allocation-tests PRIVATE fungl-test-dependencies)
+        target_link_libraries(fungl-allocation-tests PRIVATE fungl::scene GTest::gtest_main)
+        target_include_directories(fungl-allocation-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         gtest_discover_tests(fungl-allocation-tests
             DISCOVERY_MODE PRE_TEST
             DISCOVERY_TIMEOUT ${discovery_timeout}
