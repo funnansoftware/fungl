@@ -74,9 +74,9 @@ namespace
             });
     }
 
-    [[nodiscard]] auto ReloadShip(Ship& ship, const std::filesystem::path& path) -> std::string_view
+    [[nodiscard]] auto ReloadShip(Ship& ship, const std::filesystem::path& path, const fungl::Texture& sheet) -> std::string_view
     {
-        auto replacement = Ship::create(std::empty(path) ? std::filesystem::path{"pixel-painter.png"} : path);
+        auto replacement = Ship::create(std::empty(path) ? std::filesystem::path{"pixel-painter.png"} : path, sheet);
 
         if (!replacement)
         {
@@ -126,19 +126,19 @@ try
         return 1;
     }
 
-    auto ship = Ship::create(path);
-
-    if (!ship)
-    {
-        std::cerr << ship.error().message << '\n';
-        return 1;
-    }
-
     auto sheet = art::SpriteSheet();
 
     if (!sheet)
     {
         std::cerr << sheet.error().message << '\n';
+        return 1;
+    }
+
+    auto ship = Ship::create(path, *sheet);
+
+    if (!ship)
+    {
+        std::cerr << ship.error().message << '\n';
         return 1;
     }
 
@@ -162,7 +162,7 @@ try
 #ifdef __EMSCRIPTEN__
     std::string_view notice = "L TO CHOOSE A PIXEL PAINTER PNG";
 #else
-    std::string_view notice = ship->custom ? "CUSTOM SHIP   L TO RELOAD" : "L TO LOAD PIXEL-PAINTER.PNG";
+    std::string_view notice = ship->custom() ? "CUSTOM SHIP   L TO RELOAD" : "L TO LOAD PIXEL-PAINTER.PNG";
 #endif
 
     while (window->isOpen())
@@ -195,7 +195,7 @@ try
 
         if (std::exchange(load, false))
         {
-            notice = ReloadShip(*ship, path);
+            notice = ReloadShip(*ship, path, *sheet);
         }
 
         ApplyControls(game, controls);
@@ -211,6 +211,13 @@ try
         }
 
         game.update(seconds, controls.direction());
+
+        if (auto animated = ship->update(game.state(), time); !animated)
+        {
+            std::cerr << animated.error().message << '\n';
+            return 1;
+        }
+
         auto size = window->size();
 
         if (!size)

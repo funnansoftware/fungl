@@ -307,7 +307,7 @@ GPU_TEST_F(Window, ReusedImmediateSegmentsStartEmptyAsTheLayerCountChanges)
     std::vector<std::size_t> expected;
     const test::RecordCount record{counts};
     fungl::RenderList items;
-    static_cast<void>(items.add(box));
+    std::ignore = items.add(box);
 
     // Grow, shrink and regrow the frame. Alternate between presenting and discarding it.
     for (const std::size_t layers : {3U, 3U, 1U, 0U, 2U, 4U, 4U})
@@ -454,8 +454,8 @@ GPU_TEST_F(Window, PresentsRetainedListsAsLayersAppearMoveAndDisappear)
     fungl::RenderList small;
     fungl::RenderList large;
     fungl::RenderList edited;
-    static_cast<void>(small.add(box));
-    static_cast<void>(AddBoxes(large));
+    std::ignore = small.add(box);
+    std::ignore = AddBoxes(large);
     const auto id = edited.add(box);
 
     // Insert in front, remove from the middle, reorder, repeat one list and drop every layer.

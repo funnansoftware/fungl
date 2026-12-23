@@ -193,14 +193,17 @@ Press Ctrl+C in the terminal to stop the server.
   The FPS counter uses the built-in font. Assigning the new reading to
   `labels.counter.text` updates its measured width and the next draw.
 - **Pixel Painter** [edits the pixels](pixelpainter/Painter.cpp) of a `fungl::Image`.
-  After an edit, [the main loop](pixelpainter/main.cpp) uploads one new texture
-  that [both sprites](pixelpainter/View.cpp) share. [PNG export](pixelpainter/exportPng.cpp)
-  reads the original image using `savePng` on desktop or `encodePng` in the browser.
+  After an edit, [the main loop](pixelpainter/main.cpp) uploads one new texture.
+  The [view](pixelpainter/View.cpp) draws the same sprite at two scales using
+  `fungl::RenderState`. The canvas shares its transform with a retained checkerboard.
+  [PNG export](pixelpainter/exportPng.cpp) reads the original image using
+  `savePng` on desktop or `encodePng` in the browser.
 - **Meteor Courier** converts [keyboard and controller events](meteorcourier/Controls.cpp)
   into one steering direction. The [game loop](meteorcourier/Game.cpp) handles
-  collisions in fixed coordinates. The [renderer](meteorcourier/View.cpp) scales
-  the playfield to the window, rotates the [ship](meteorcourier/Ship.cpp) around
-  its center and animates the exhaust from a [sprite sheet](meteorcourier/Artwork.cpp).
+  collisions in fixed coordinates. The [ship](meteorcourier/Ship.cpp) groups
+  its hull and exhaust under one scene root so they bank together. Only the
+  flame changes frames. The [renderer](meteorcourier/View.cpp) scrolls three
+  retained layers of stars and fits the playfield to the window at draw time.
 - **Text Editor** stores the [document](texteditor/Document.cpp) as a vector
   of lines. Its [view](texteditor/View.cpp) reuses one `fungl::Text` per
   visible row and assigns the visible columns directly to `line.text`.

@@ -197,10 +197,13 @@ to last can take [quadratic time](#constructing-sibling-groups).
 
 ### Example: moving a ship
 
-In [Meteor Courier](../example/meteorcourier/View.cpp), the flame follows the ship as
-it banks. Construct the two sprites in ship coordinates, with the hull centered at the
-origin and the exhaust offset toward the tail. Add the flame first so the hull covers
-it. One group transform then moves and rotates both around the same pivot.
+In [Meteor Courier](../example/meteorcourier/Ship.cpp), the ship has its own scene.
+Its root moves and rotates the hull and flame together. The flame's local transform
+places it at the tail, and adding the flame first lets the hull cover its base.
+The [view](../example/meteorcourier/View.cpp) scales the scene to fit the window.
+
+In a larger scene, give the ship its own group under the world root. This example
+assumes the exhaust and hull sprites are already positioned in ship coordinates.
 
 ```cpp
 import std;

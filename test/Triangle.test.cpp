@@ -300,7 +300,7 @@ namespace
             // The level covers the left half of the popup's first box.
             constexpr fungl::Rectangle player{.position = {.x = 8, .y = 8}, .size = {.width = 16, .height = 16}, .color = {.r = 0, .g = 1, .b = 1}};
             constexpr fungl::Rectangle title{.size = {.width = 16, .height = 16}, .color = {.r = 1, .g = 0, .b = 1}};
-            static_cast<void>(level_.add(player));
+            std::ignore = level_.add(player);
             ASSERT_TRUE(popup_.add(popup_.root(), title));
             const auto button = popup_.add(popup_.root(), title);
             ASSERT_TRUE(button);

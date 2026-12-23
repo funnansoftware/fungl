@@ -7,7 +7,7 @@ add_executable(meteorcourier
     View.cpp
     sky.cpp
 )
-target_link_libraries(meteorcourier PRIVATE fungl)
+target_link_libraries(meteorcourier PRIVATE fungl::scene)
 
 if(EMSCRIPTEN)
     set(courier_shell "${CMAKE_CURRENT_SOURCE_DIR}/shell.html")

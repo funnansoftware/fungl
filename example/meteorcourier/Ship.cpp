@@ -1,11 +1,22 @@
 #include "Ship.h"
 #include "Artwork.h"
+#include "Game.h"
 
-Ship::Ship(fungl::Texture sprite, bool useCustom) : texture{std::move(sprite)}, custom{useCustom}
+namespace
+{
+    // Both sprites start as unit squares centered on their own origin.
+    constexpr fungl::Size Unit{.width = 1, .height = 1};
+    constexpr fungl::Point Center{.x = 0.5F, .y = 0.5F};
+    constexpr fungl::TextureRect Flame{.x = 0, .y = 48, .width = 8, .height = 8};
+    constexpr fungl::TextureRect LongFlame{.x = 8, .y = 48, .width = 8, .height = 8};
+}
+
+Ship::Ship(const fungl::Texture& sheet, bool useCustom)
+    : exhaust_{.texture = sheet, .size = Unit, .source = Flame, .origin = Center}, custom_{useCustom}
 {
 }
 
-auto Ship::create(const std::filesystem::path& path) -> std::expected<Ship, fungl::Error>
+auto Ship::create(const std::filesystem::path& path, const fungl::Texture& sheet) -> std::expected<Ship, fungl::Error>
 {
     const bool useCustom = !std::empty(path);
     auto image = useCustom ? fungl::Image::create(path) : art::Rocket();
@@ -35,5 +46,75 @@ auto Ship::create(const std::filesystem::path& path) -> std::expected<Ship, fung
         return std::unexpected{std::move(uploaded.error())};
     }
 
-    return Ship{std::move(*uploaded), useCustom};
+    // The root moves both sprites. Draw the hull over the base of the flame.
+    Ship ship{sheet, useCustom};
+    const auto root = ship.scene_.root();
+    auto flame = ship.scene_.add(root, ship.exhaust_);
+
+    if (!flame)
+    {
+        return std::unexpected{std::move(flame.error())};
+    }
+
+    ship.flame_ = *flame;
+    const fungl::Sprite hull{.texture = std::move(*uploaded), .size = Unit, .origin = Center};
+
+    if (auto body = ship.scene_.add(root, hull); !body)
+    {
+        return std::unexpected{std::move(body.error())};
+    }
+
+    return ship;
+}
+
+auto Ship::update(const Flight& state, float time) -> std::expected<void, fungl::Error>
+{
+    constexpr float frameTime = 0.08F;
+    const auto frame = std::fmod(time, 2 * frameTime) < frameTime ? Flame : LongFlame;
+
+    if (frame != exhaust_.source)
+    {
+        auto next = exhaust_;
+        next.source = frame;
+
+        if (auto changed = scene_.update(flame_, next); !changed)
+        {
+            return changed;
+        }
+
+        exhaust_ = std::move(next);
+    }
+
+    constexpr float titleY = 404;
+    constexpr float bob = 5;
+    constexpr float titleSize = 110;
+    constexpr float flightSize = 72;
+    const bool ready = state.phase == Flight::Phase::Ready;
+    const auto center = ready ? fungl::Point{.x = Game::Width / 2, .y = titleY + (bob * std::sin(time * 3))} : state.ship;
+    const float diameter = ready ? titleSize : flightSize;
+
+    // Keep the flame a whole number of playfield pixels wide at either ship size.
+    using fungl::Transform2D;
+    constexpr float tailOffset = 0.66F;
+    constexpr float flameScale = 0.45F;
+    const float length = std::round(diameter * flameScale) / diameter;
+    const auto tail = Transform2D::translation({.y = tailOffset}) * Transform2D::scaling(length, length);
+
+    if (auto placed = scene_.setTransform(flame_, tail); !placed)
+    {
+        return placed;
+    }
+
+    const auto pose = Transform2D::translation(center) * Transform2D::rotation(ready ? 0 : state.bank) * Transform2D::scaling(diameter, diameter);
+    return scene_.setTransform(scene_.root(), pose);
+}
+
+auto Ship::scene() const noexcept -> const fungl::scene::Scene&
+{
+    return scene_;
+}
+
+auto Ship::custom() const noexcept -> bool
+{
+    return custom_;
 }

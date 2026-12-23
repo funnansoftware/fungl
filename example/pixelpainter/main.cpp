@@ -163,7 +163,7 @@ auto main() -> int
             break;
         }
 
-        // Upload at most once per frame. Both sprites share this snapshot.
+        // Upload at most once per frame. The canvas and preview share one sprite.
         if (!painter.texture)
         {
             auto texture = fungl::Texture::create(painter.image);

@@ -1,6 +1,6 @@
 ---
 name: fungl-style-guide
-description: Apply fungl's conventions for C++ file organization, error handling, filesystem paths, STL free functions, element access and loops, test filenames, example names, and CMake function definitions when writing or reviewing C++ or CMake code.
+description: Apply fungl's conventions for C++ file organization, error handling, ignored return values, filesystem paths, STL free functions, element access and loops, test filenames, example names, and CMake function definitions when writing or reviewing C++ or CMake code.
 ---
 
 # fungl style guide
@@ -74,6 +74,18 @@ throw for operational failures (E.2).
   callback boundaries and report failures through the owning operation.
   A result type alone does not justify marking a function `noexcept`.
 - Test returned error codes, cleanup and recovery, including deferred errors.
+
+## Ignored return values
+
+Use `std::ignore` to explicitly discard an unneeded return value. Avoid
+`static_cast<void>(...)` for this purpose. For example, a fixed drawing can
+discard the ID returned by `RenderList::add`.
+
+```cpp
+std::ignore = stars.add(star);
+```
+
+Keep checking fallible operations such as `Scene::add` and propagate errors.
 
 ## Accessor names
 
@@ -177,6 +189,7 @@ Include the file before calling the function from `CMakeLists.txt`.
 - [ ] Move implementation details out of headers wherever possible.
 - [ ] Separate scopes from surrounding statements and declarations with one blank line.
 - [ ] Use a single-step factory for fallible construction and test ownership transfers.
+- [ ] Use `std::ignore` for intentionally discarded return values.
 - [ ] Use `std::filesystem::path` for C++ filesystem paths.
 - [ ] Prefer equivalent standard free functions for STL operations.
 - [ ] Use `operator[]` for indices already known to be in range.

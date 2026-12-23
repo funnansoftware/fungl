@@ -272,12 +272,12 @@ try
 }
 catch (const std::exception& error)
 {
-    static_cast<void>(std::fputs(error.what(), stderr));
-    static_cast<void>(std::fputc('\n', stderr));
+    std::ignore = std::fputs(error.what(), stderr);
+    std::ignore = std::fputc('\n', stderr);
     return 1;
 }
 catch (...)
 {
-    static_cast<void>(std::fputs("Unexpected error in Falling Sand\n", stderr));
+    std::ignore = std::fputs("Unexpected error in Falling Sand\n", stderr);
     return 1;
 }

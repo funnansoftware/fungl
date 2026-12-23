@@ -9,9 +9,11 @@ struct Painter;
 class View
 {
 public:
+    View();
     auto draw(fungl::Window& window, const Layout& layout, const Painter& painter) -> void;
 
 private:
+    fungl::RenderList checkerboard_;
     fungl::Text title_;
     fungl::Text undo_;
     fungl::Text clear_;

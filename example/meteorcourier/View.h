@@ -5,7 +5,7 @@ import std;
 import fungl;
 
 struct Flight;
-struct Ship;
+class Ship;
 
 class View
 {
@@ -25,8 +25,8 @@ private:
     const Ship& ship_;
     const fungl::Texture& sheet_;
     float time_{};
-    float scale_{1};
-    fungl::Point origin_{};
+    fungl::RenderState playfield_;
+    std::array<fungl::RenderList, 3> stars_;
     fungl::Text meteor_;
     fungl::Text courier_;
     fungl::Text instructions_;
@@ -40,13 +40,9 @@ private:
     fungl::Text heading_;
     fungl::Text score_;
 
-    [[nodiscard]] auto pixels(float length) const -> int;
-    [[nodiscard]] auto point(fungl::Point world) const -> fungl::Point;
-    auto panel(fungl::Point center, float width, float height, fungl::Color color) const -> void;
     auto label(fungl::Text& line, fungl::Point center, float height, fungl::Color color) const -> void;
     auto sprite(fungl::TextureRect frame, float diameter, fungl::Point center, float angle = 0) const -> void;
     auto stars() const -> void;
-    auto rocket(fungl::Point center, float diameter, float bank) const -> void;
     auto prompt(std::string_view action, float y) -> void;
     auto title(std::string_view notice) -> void;
     auto flight(const Flight& state) -> void;

@@ -26,23 +26,15 @@ namespace
         return static_cast<float>(offset);
     }
 
-    // The checkerboard, grid and pointer highlight belong to the editor only.
-    auto DrawCanvas(fungl::Window& window, const Layout& layout, const fungl::Texture& texture, std::optional<int> hover) -> void
+    [[nodiscard]] auto ArtworkView(fungl::Point position, int cellSize) -> fungl::RenderState
     {
-        constexpr fungl::Color light{.r = 0.91F, .g = 0.92F, .b = 0.97F};
-        constexpr fungl::Color dark{.r = 0.83F, .g = 0.85F, .b = 0.92F};
-        Fill(window, layout.canvas, light);
+        const auto scale = static_cast<float>(cellSize);
+        return {.transform = fungl::Transform2D::translation(position) * fungl::Transform2D::scaling(scale, scale)};
+    }
 
-        for (int y = 0; y < CanvasSide; ++y)
-        {
-            for (int x = y % 2; x < CanvasSide; x += 2)
-            {
-                Fill(window, layout.tile(x, y), dark);
-            }
-        }
-
-        window.draw(fungl::Sprite{.texture = texture, .position = layout.canvas.position, .size = layout.canvas.size});
-
+    // Keep the grid and cursor strokes the same width at every zoom level.
+    auto DrawGrid(fungl::Window& window, const Layout& layout, std::optional<int> hover) -> void
+    {
         for (int i = 1; i < CanvasSide; ++i)
         {
             constexpr fungl::Color grid{.r = 0.12F, .g = 0.12F, .b = 0.22F, .a = 0.17F};
@@ -63,16 +55,17 @@ namespace
         }
     }
 
-    auto DrawPreview(fungl::Window& window, const Layout& layout, const fungl::Texture& texture) -> void
+    auto DrawPreview(fungl::Window& window, const Layout& layout, const fungl::Sprite& artwork) -> void
     {
         constexpr fungl::Color backdrop{.r = 0.24F, .g = 0.25F, .b = 0.38F};
         auto preview = layout.preview;
         preview.radius = static_cast<float>(layout.unit);
         Fill(window, preview, backdrop);
-        const int length = ((preview.size.height - (4 * layout.unit)) / CanvasSide) * CanvasSide;
+        const int cellSize = (preview.size.height - (4 * layout.unit)) / CanvasSide;
+        const int length = cellSize * CanvasSide;
         preview.position.x += CenterOffset(preview.size.width - length);
         preview.position.y += CenterOffset(preview.size.height - length);
-        window.draw(fungl::Sprite{.texture = texture, .position = preview.position, .size = {.width = length, .height = length}});
+        window.draw(artwork, ArtworkView(preview.position, cellSize));
     }
 
     auto DrawPalette(fungl::Window& window, const Layout& layout, const Painter& painter, int scale) -> void
@@ -107,6 +100,24 @@ namespace
     }
 }
 
+View::View()
+{
+    // Build the checkerboard once, with one tile per image pixel.
+    constexpr fungl::Color light{.r = 0.91F, .g = 0.92F, .b = 0.97F};
+    constexpr fungl::Color dark{.r = 0.83F, .g = 0.85F, .b = 0.92F};
+    std::ignore = checkerboard_.add(fungl::Rectangle{.size = {.width = CanvasSide, .height = CanvasSide}, .color = light});
+    fungl::Rectangle tile{.size = {.width = 1, .height = 1}, .color = dark};
+
+    for (int y = 0; y < CanvasSide; ++y)
+    {
+        for (int x = y % 2; x < CanvasSide; x += 2)
+        {
+            tile.position = {.x = static_cast<float>(x), .y = static_cast<float>(y)};
+            std::ignore = checkerboard_.add(tile);
+        }
+    }
+}
+
 auto View::draw(fungl::Window& window, const Layout& layout, const Painter& painter) -> void
 {
     if (!painter.texture)
@@ -114,7 +125,6 @@ auto View::draw(fungl::Window& window, const Layout& layout, const Painter& pain
         return;
     }
 
-    const auto& texture = *painter.texture;
     const int unit = layout.unit;
     const int scale = std::max(1, (unit + 2) / 4);
     const bool compact = unit < 3;
@@ -157,7 +167,12 @@ auto View::draw(fungl::Window& window, const Layout& layout, const Painter& pain
     const auto action = std::chrono::steady_clock::now() < painter.statusUntil ? painter.status : "EXPORT PNG";
     save_.text = compact ? "PNG" : action;
     button(layout.save, action == "SAVE ERROR" ? Coral : Mint, save_, Background);
-    DrawCanvas(window, layout, texture, painter.hover);
+
+    const fungl::Sprite artwork{.texture = *painter.texture};
+    const auto canvas = ArtworkView(layout.canvas.position, layout.canvas.size.width / CanvasSide);
+    window.draw(checkerboard_, canvas);
+    window.draw(artwork, canvas);
+    DrawGrid(window, layout, painter.hover);
 
     const fungl::Point heading{.x = layout.preview.position.x, .y = layout.canvas.position.y};
     preview_.text = compact ? "VIEW" : "LIVE PREVIEW";
@@ -181,7 +196,7 @@ auto View::draw(fungl::Window& window, const Layout& layout, const Painter& pain
         window.draw(dimensions_);
     }
 
-    DrawPreview(window, layout, texture);
+    DrawPreview(window, layout, artwork);
 
     constexpr int paletteTop = 41;
     constexpr int paletteLeft = 68;
