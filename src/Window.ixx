@@ -5,15 +5,27 @@ module;
 export module fungl:window;
 
 import std;
+import :circle;
 import :draw_list;
 import :drawable;
+import :ellipse;
 import :error;
 export import :event_handler;
 import :events;
 import :graphics;
+import :line;
 import :overloaded;
+import :rectangle;
 import :render_list;
 import :render_list_source;
+import :render_state;
+import :transform_2d;
+import :triangle;
+
+namespace fungl::detail
+{
+    struct WindowTestAccess;
+}
 
 export namespace fungl
 {
@@ -35,10 +47,7 @@ export namespace fungl
         [[nodiscard]] auto processEvents() -> std::expected<void, Error>;
         auto sendEvent(const Event& e) -> void;
 
-        auto handleEvent(std::nullptr_t) noexcept -> void
-        {
-            setEventHandler(nullptr);
-        }
+        auto handleEvent(std::nullptr_t) noexcept -> void;
 
         template <detail::EventHandler F>
         auto handleEvent(F&& f) -> void
@@ -70,13 +79,45 @@ export namespace fungl
 
         auto draw(const Drawable auto& object) -> void
         {
+            // Only exact synchronous shapes can bypass the callback lifetime guard.
+            using T = std::remove_cvref_t<decltype(object)>;
+
+            if constexpr (std::same_as<T, Rectangle> || std::same_as<T, Triangle> || std::same_as<T, Circle> || std::same_as<T, Ellipse>
+                          || std::same_as<T, Line>)
+            {
+                if (auto* list = borrowForShape(); list != nullptr && hasRoom(*list, object))
+                {
+                    list->draw(object);
+                    return;
+                }
+            }
+
             if (auto list = pendingDrawList())
             {
+                // A nested window draw starts with its own state. Direct list draws inherit.
+                if (list->active_ != nullptr) [[unlikely]]
+                {
+                    list->submit(object, nullptr);
+                    return;
+                }
+
                 list->draw(object);
             }
         }
 
+        auto draw(const Drawable auto& object, RenderState state) -> void
+        {
+            if (state.transform == Transform2D{})
+            {
+                draw(object);
+                return;
+            }
+
+            drawWithState(object, state.transform);
+        }
+
         auto draw(const RenderList& list) -> void;
+        auto draw(const RenderList& list, RenderState state) -> void;
 
         auto draw(const RenderListSource auto& source) -> void
         {
@@ -86,10 +127,90 @@ export namespace fungl
             }
         }
 
+        auto draw(const RenderListSource auto& source, RenderState state) -> void
+        {
+            if (isOpen())
+            {
+                if (!detail::IsFinite(state.transform))
+                {
+                    rejectTransform(true);
+                    return;
+                }
+
+                draw(source.renderList(), state);
+            }
+        }
+
         [[nodiscard]] auto display() -> std::expected<void, Error>;
 
     private:
         friend class Texture;
+        friend struct detail::WindowTestAccess;
+
+        [[nodiscard]] auto borrowForShape() noexcept -> DrawList*;
+
+        // Use the owning path whenever an allocation could call a new-handler.
+        // A curved edge emits up to one fill triangle and two border triangles.
+        [[nodiscard]] static auto hasRoom(const DrawList& list, const auto& object) noexcept -> bool
+        {
+            const auto spare = list.triangles_.capacity() - std::size(list.triangles_);
+            constexpr auto maxTriangles = 4UZ * (detail::MaxSegmentsPerQuadrant + 1) * 3;
+
+            if (spare >= maxTriangles)
+            {
+                return true;
+            }
+
+            using T = std::remove_cvref_t<decltype(object)>;
+
+            if constexpr (std::same_as<T, Rectangle>)
+            {
+                constexpr auto outlined = 2UZ + (4UZ * 2);
+                return !object.rounded() && spare >= (object.outline.visible() ? outlined : 2UZ);
+            }
+            else if constexpr (std::same_as<T, Triangle>)
+            {
+                constexpr auto outlined = 1UZ + (3UZ * 2);
+                return spare >= (object.outline.visible() ? outlined : 1UZ);
+            }
+            else if constexpr (std::same_as<T, Line>)
+            {
+                return spare >= 2;
+            }
+            else if constexpr (std::same_as<T, Circle>)
+            {
+                return hasRoom(list, Ellipse{object.center, object.radius, object.radius, object.color, object.outline});
+            }
+            else
+            {
+                return spare >= static_cast<std::size_t>(object.segmentCount()) * (object.outline.visible() ? 3U : 1U);
+            }
+        }
+
+        // The template wins for derived types. User code can close or replace
+        // the window, so keep the original owner and callback scope alive.
+        auto drawWithState(const Drawable auto& object, const Transform2D& transform) -> void
+        {
+            if (auto list = pendingDrawList())
+            {
+                if (!detail::IsFinite(transform))
+                {
+                    rejectTransform(false);
+                    return;
+                }
+
+                list->submit(object, &transform);
+            }
+        }
+
+        auto drawWithState(const Circle& object, const Transform2D& transform) -> void;
+        auto drawWithState(const Ellipse& object, const Transform2D& transform) -> void;
+        auto drawWithState(const Line& object, const Transform2D& transform) -> void;
+        auto drawWithState(const Rectangle& object, const Transform2D& transform) -> void;
+        auto drawWithState(const Triangle& object, const Transform2D& transform) -> void;
+        auto drawShape(const auto& object, const Transform2D& transform) -> void;
+        static auto emitProjected(DrawList& list, const auto& object, const Transform2D& transform) -> void;
+        auto rejectTransform(bool retained) -> void;
 
         struct Context;
         struct Surface;

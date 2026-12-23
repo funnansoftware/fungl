@@ -22,6 +22,7 @@ set(CMAKE_CXX_MODULE_STD ON)
 find_package(SDL3 3.4 CONFIG REQUIRED)
 
 add_subdirectory(src)
+add_subdirectory(src/scene EXCLUDE_FROM_ALL)
 
 include(fungl_stage_runtime)
 

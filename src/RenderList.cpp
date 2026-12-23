@@ -3,6 +3,7 @@ module fungl;
 import std;
 import :render_slots;
 import :render_snapshot;
+import :transform_2d;
 
 namespace fungl
 {
@@ -390,8 +391,7 @@ namespace fungl
             return invalidId();
         }
 
-        if (!std::isfinite(transform.xx) || !std::isfinite(transform.xy) || !std::isfinite(transform.yx) || !std::isfinite(transform.yy)
-            || !std::isfinite(transform.tx) || !std::isfinite(transform.ty))
+        if (!detail::IsFinite(transform))
         {
             return std::unexpected{Error{.code = ErrorCode::InvalidTransform, .message = "Transform coefficients must be finite"}};
         }

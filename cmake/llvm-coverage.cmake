@@ -8,11 +8,17 @@ find_program(LLVM_COV_EXECUTABLE NAMES "llvm-cov-${compiler_major}" llvm-cov
     NAMES_PER_DIR HINTS "${compiler_dir}" REQUIRED)
 
 # The tests instantiate inline and template code from the module interfaces.
-foreach(target IN ITEMS fungl fungl-tests)
+foreach(target IN ITEMS fungl fungl_scene fungl-tests)
     target_compile_options(${target} PRIVATE -fprofile-instr-generate -fcoverage-mapping)
 endforeach()
 
 target_link_options(fungl-tests PRIVATE -fprofile-instr-generate)
+
+set(coverage_dependencies fungl-tests)
+if(TARGET fungl-allocation-tests)
+    target_link_options(fungl-allocation-tests PRIVATE -fprofile-instr-generate)
+    list(APPEND coverage_dependencies fungl-allocation-tests)
+endif()
 
 set(coverage_dir "${PROJECT_BINARY_DIR}/coverage")
 add_custom_target(llvm-coverage
@@ -28,7 +34,7 @@ add_custom_target(llvm-coverage
         "-DSOURCES=${PROJECT_SOURCE_DIR}/src"
         "-DCOVERAGE_DIR=${coverage_dir}"
         -P "${CMAKE_CURRENT_LIST_DIR}/report-coverage.cmake"
-    DEPENDS fungl-tests
+    DEPENDS ${coverage_dependencies}
     WORKING_DIRECTORY "${PROJECT_BINARY_DIR}"
     USES_TERMINAL
     VERBATIM

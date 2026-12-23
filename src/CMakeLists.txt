@@ -89,6 +89,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         RenderId.ixx
         RenderList.ixx
         RenderListSource.ixx
+        RenderState.ixx
         Size.ixx
         Sprite.ixx
         Text.ixx

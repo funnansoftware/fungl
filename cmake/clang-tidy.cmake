@@ -9,12 +9,16 @@ if(NOT CLANG_TIDY_EXECUTABLE OR NOT RUN_CLANG_TIDY_EXECUTABLE)
 endif()
 
 # Build the module maps, imported modules and generated shader headers first.
-set(tidy_dependencies fungl)
+set(tidy_dependencies fungl fungl_scene)
 set(tidy_directories src)
 
 if(TARGET fungl-tests)
     list(APPEND tidy_dependencies fungl-tests)
     list(APPEND tidy_directories test)
+endif()
+
+if(TARGET fungl-allocation-tests)
+    list(APPEND tidy_dependencies fungl-allocation-tests)
 endif()
 
 if(TARGET examples)

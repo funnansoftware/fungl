@@ -3,6 +3,8 @@
 cbuffer WindowTransform : register(b0, space1)
 {
     float4 scaleAndOffset;
+    float4 linear;
+    float4 translation;
 };
 
 struct Interpolants
@@ -16,7 +18,8 @@ struct Interpolants
 Interpolants vertexMain(float2 position : TEXCOORD0, float4 color : TEXCOORD1, float2 texCoord : TEXCOORD2)
 {
     Interpolants output;
-    output.position = float4(position * scaleAndOffset.xy + scaleAndOffset.zw, 0.0, 1.0);
+    float2 mapped = position * linear.xw + position.yx * linear.yz + translation.xy;
+    output.position = float4(mapped * scaleAndOffset.xy + scaleAndOffset.zw, 0.0, 1.0);
     output.color = color;
     output.texCoord = texCoord;
     return output;

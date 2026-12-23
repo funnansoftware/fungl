@@ -27,6 +27,7 @@ import std;
 import :draw_list;
 import :error;
 import :frame;
+import :render_state;
 import :render_snapshot;
 import :gpu_deleter;
 import :graphics;
@@ -192,7 +193,7 @@ namespace fungl::detail
     class TriangleRenderer
     {
     public:
-        explicit TriangleRenderer(Pipeline pipeline) noexcept : pipeline_{std::move(pipeline)}
+        explicit TriangleRenderer(Pipeline pipeline) : pipeline_{std::move(pipeline)}
         {
         }
 
@@ -211,10 +212,24 @@ namespace fungl::detail
                 }
             }
 
-            // Give up unused buffers first when the frame has fewer layers.
+            // Keep live buffers in order and move unused ones to the end.
+            // setFrame must not allocate temporary partition storage.
             if (std::size(retained_) > frame_.layerCount)
             {
-                std::ranges::stable_partition(retained_, [](const RetainedBuffer& buffer) { return buffer.layout != nullptr; });
+                auto next = 0UZ;
+
+                for (auto&& [index, buffer] : std::views::zip(std::views::iota(0UZ), retained_))
+                {
+                    if (buffer.layout)
+                    {
+                        if (index != next)
+                        {
+                            std::swap(retained_[next], buffer);
+                        }
+
+                        ++next;
+                    }
+                }
             }
 
             while (std::size(retained_) > frame_.layerCount)
@@ -291,6 +306,8 @@ namespace fungl::detail
         }
 
     private:
+        friend struct WindowTestAccess;
+
         [[nodiscard]] auto recordFrame(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands, SDL_GPUColorTargetInfo& target,
                                        Size size) -> std::expected<void, Error>
         {
@@ -312,22 +329,49 @@ namespace fungl::detail
                 return SDLError(ErrorCode::PresentationFailed, "SDL_BeginGPURenderPass");
             }
 
-            // Uniform data persists across pipeline changes within a command buffer. Never push it per run.
-            // SDL's WebGPU backend has room for fewer than 4,096 pushes in each command buffer.
-            const std::array transform{2.0F / static_cast<float>(size.width), -2.0F / static_cast<float>(size.height), -1.0F, 1.0F};
-            SDL_PushGPUVertexUniformData(commands, 0, std::data(transform), static_cast<Uint32>(std::span{transform}.size_bytes()));
+            // Batch transform changes independently of the texture pipeline. Skip empty
+            // immediate segments between retained lists with matching transforms.
+            Frame::ViewBinding binding;
+            const auto apply = [&](const Transform2D& t)
+            {
+                if (binding.change(t))
+                {
+                    const std::array transform{2.0F / static_cast<float>(size.width),
+                                               -2.0F / static_cast<float>(size.height),
+                                               -1.0F,
+                                               1.0F,
+                                               t.xx,
+                                               t.xy,
+                                               t.yx,
+                                               t.yy,
+                                               t.tx,
+                                               t.ty,
+                                               0.0F,
+                                               0.0F};
+                    SDL_PushGPUVertexUniformData(commands, 0, std::data(transform), static_cast<Uint32>(std::span{transform}.size_bytes()));
+                }
+            };
 
             for (auto&& [layer, segment, buffer] : std::views::zip(frame_.submitted(), segments_, retained_))
             {
-                drawBatch(pass.get(), segment, std::size(layer.before.triangles()), TextureRuns(layer.before));
-
-                if (buffer.layout)
+                if (!std::empty(SubmittedTriangles(layer.before)))
                 {
+                    apply(SubmittedTransform(layer.before));
+                    drawBatch(pass.get(), segment, std::size(SubmittedTriangles(layer.before)), TextureRuns(layer.before));
+                }
+
+                if (buffer.layout && buffer.layout->count != 0)
+                {
+                    apply(layer.state.transform);
                     drawBatch(pass.get(), buffer.vertices, buffer.layout->count, buffer.layout->textures);
                 }
             }
 
-            drawBatch(pass.get(), vertices_, std::size(frame_.immediate.triangles()), TextureRuns(frame_.immediate));
+            if (!std::empty(SubmittedTriangles(frame_.immediate)))
+            {
+                apply(SubmittedTransform(frame_.immediate));
+                drawBatch(pass.get(), vertices_, std::size(SubmittedTriangles(frame_.immediate)), TextureRuns(frame_.immediate));
+            }
             return {};
         }
 
@@ -430,12 +474,12 @@ namespace fungl::detail
         [[nodiscard]] auto uploadImmediate(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands, VertexBuffer& buffer,
                                            const DrawList& list) -> std::expected<void, Error>
         {
-            if (std::empty(list.triangles()))
+            if (std::empty(SubmittedTriangles(list)))
             {
                 return {};
             }
 
-            if (auto result = buffer.upload(device, commands, list.triangles()); !result)
+            if (auto result = buffer.upload(device, commands, SubmittedTriangles(list)); !result)
             {
                 return result;
             }

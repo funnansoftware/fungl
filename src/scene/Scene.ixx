@@ -1,0 +1,75 @@
+export module fungl.scene:scene;
+
+import std;
+import fungl;
+import :node_id;
+import :node_info;
+
+export namespace fungl::scene
+{
+    class Scene
+    {
+    public:
+        Scene();
+        ~Scene();
+        Scene(const Scene&) = delete;
+        Scene(Scene&&) noexcept;
+        auto operator=(const Scene&) -> Scene& = delete;
+        auto operator=(Scene&&) noexcept -> Scene&;
+
+        [[nodiscard]] auto root() const -> NodeId;
+        [[nodiscard]] auto addGroup(NodeId parent) -> std::expected<NodeId, Error>;
+
+        [[nodiscard]] auto add(NodeId parent, const Drawable auto& object) -> std::expected<NodeId, Error>
+        {
+            if (auto result = checkParent(parent, "add"); !result)
+            {
+                return std::unexpected{std::move(result.error())};
+            }
+
+            // Capture can move the tree. The moved-from scene remains usable and
+            // append must still check the original parent and clean up the entry.
+            // NOLINTNEXTLINE(clang-analyzer-cplusplus.Move)
+            return append(parent, items_.add(object));
+        }
+
+        [[nodiscard]] auto update(NodeId id, const Drawable auto& object) -> std::expected<void, Error>
+        {
+            auto entry = renderId(id);
+
+            if (!entry)
+            {
+                return std::unexpected{std::move(entry.error())};
+            }
+
+            // RenderList checks the render ID again before replacing the capture.
+            return finishUpdate(id, items_.update(*entry, object));
+        }
+
+        [[nodiscard]] auto setTransform(NodeId id, Transform2D local) -> std::expected<void, Error>;
+        [[nodiscard]] auto setVisible(NodeId id, bool visible) -> std::expected<void, Error>;
+        [[nodiscard]] auto moveBefore(NodeId id, std::optional<NodeId> before) -> std::expected<void, Error>;
+        [[nodiscard]] auto reparent(NodeId id, NodeId parent) -> std::expected<void, Error>;
+        [[nodiscard]] auto remove(NodeId id) -> std::expected<void, Error>;
+        auto clear() noexcept -> void;
+
+        [[nodiscard]] auto node(NodeId id) const -> std::expected<NodeInfo, Error>;
+        [[nodiscard]] auto children(NodeId parent) const -> std::expected<std::vector<NodeId>, Error>;
+        [[nodiscard]] auto contains(NodeId id) const noexcept -> bool;
+        [[nodiscard]] auto size() const noexcept -> std::size_t;
+        [[nodiscard]] auto empty() const noexcept -> bool;
+        [[nodiscard]] auto renderList() const noexcept -> const RenderList&;
+
+    private:
+        struct State;
+
+        [[nodiscard]] auto checkParent(NodeId parent, std::string_view operation) const -> std::expected<void, Error>;
+        [[nodiscard]] auto append(NodeId parent, RenderId entry) -> std::expected<NodeId, Error>;
+        [[nodiscard]] auto renderId(NodeId id) const -> std::expected<RenderId, Error>;
+        [[nodiscard]] auto finishUpdate(NodeId id, std::expected<void, Error> result) const -> std::expected<void, Error>;
+
+        // The list itself must survive clear and moves while a capture is running.
+        RenderList items_;
+        mutable std::unique_ptr<State> state_;
+    };
+}

@@ -22,7 +22,9 @@ export namespace fungl
         TextureCreationFailed,
         GamepadOpenFailed,
         InvalidRenderId,
-        InvalidTransform
+        InvalidTransform,
+        InvalidNodeId,
+        InvalidOperation
     };
 
     struct Error

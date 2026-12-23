@@ -14,6 +14,7 @@ import :renderer;
 import :sdl_deleter;
 import :sdl_error;
 import :surface;
+import :transform_2d;
 
 namespace fungl
 {
@@ -130,11 +131,19 @@ namespace fungl
         return surface_->size();
     }
 
+    auto Window::handleEvent(std::nullptr_t) noexcept -> void
+    {
+        if (isOpen())
+        {
+            surface_->handler.reset();
+        }
+    }
+
     auto Window::setEventHandler(EventHandler handler) -> void
     {
         if (isOpen())
         {
-            surface_->handler = handler ? std::make_shared<EventHandler>(std::move(handler)) : nullptr;
+            surface_->handler = std::make_shared<EventHandler>(std::move(handler));
         }
     }
 
@@ -218,6 +227,16 @@ namespace fungl
         }
     }
 
+    auto Window::borrowForShape() noexcept -> DrawList*
+    {
+        if (!isOpen() || surface_->pending.immediate.active_ != nullptr)
+        {
+            return nullptr;
+        }
+
+        return &surface_->pending.immediate;
+    }
+
     auto Window::pendingDrawList() noexcept -> std::shared_ptr<DrawList>
     {
         if (!isOpen())
@@ -229,11 +248,198 @@ namespace fungl
         return {surface_, &surface_->pending.immediate};
     }
 
+    // On a mixed segment, project simple shapes as they are written. Complex
+    // outlines still need the original local-space tessellator and range path.
+    auto Window::emitProjected(DrawList& list, const auto& object, const Transform2D& transform) -> void
+    {
+        const auto project = [&](Point p)
+        {
+            return Point{.x = (transform.xx * p.x) + (transform.xy * p.y) + transform.tx,
+                         .y = (transform.yx * p.x) + (transform.yy * p.y) + transform.ty};
+        };
+        using T = std::remove_cvref_t<decltype(object)>;
+
+        if constexpr (std::same_as<T, Rectangle>)
+        {
+            if (object.size.width <= 0 || object.size.height <= 0)
+            {
+                return;
+            }
+
+            if (!object.outline.visible() && !object.rounded())
+            {
+                const auto [a, b, c, d] = object.corners(0);
+                const auto topLeft = project(a);
+                const auto bottomRight = project(c);
+                list.draw(Triangle{topLeft, project(b), bottomRight, object.color});
+                list.draw(Triangle{topLeft, bottomRight, project(d), object.color});
+                return;
+            }
+        }
+        else if constexpr (std::same_as<T, Triangle>)
+        {
+            if (!object.outline.visible())
+            {
+                auto vertices = object.vertices;
+
+                for (auto& vertex : vertices)
+                {
+                    const auto p = project({vertex.x, vertex.y});
+                    vertex.x = p.x;
+                    vertex.y = p.y;
+                }
+
+                list.triangles_.push_back(vertices);
+                return;
+            }
+        }
+        else if constexpr (std::same_as<T, Circle>)
+        {
+            if (!object.outline.visible())
+            {
+                emitProjected(list, Ellipse{object.center, object.radius, object.radius, object.color, {}}, transform);
+                return;
+            }
+        }
+        else if constexpr (std::same_as<T, Ellipse>)
+        {
+            if (!object.outline.visible())
+            {
+                const int segments = object.segmentCount();
+
+                if (segments > 0)
+                {
+                    const auto center = project(object.center);
+                    object.template drawContour<false>(segments, nullptr, object.directionSampler(segments), [&](Point from, Point to)
+                                                       { list.draw(Triangle{center, project(from), project(to), object.color}); });
+                }
+
+                return;
+            }
+        }
+
+        list.submit(object, &transform);
+    }
+
+    // These exact geometry types emit synchronously and never invoke user draw callbacks.
+    auto Window::drawShape(const auto& object, const Transform2D& transform) -> void
+    {
+        if (!isOpen())
+        {
+            return;
+        }
+
+        auto& list = surface_->pending.immediate;
+
+        // Only a draw that can grow the vector needs a strong owner.
+        // Select the template explicitly to avoid redispatching to drawShape.
+        if (!hasRoom(list, object)) [[unlikely]]
+        {
+            drawWithState<>(object, transform);
+            return;
+        }
+
+        // A matching complete prefix already has a validated GPU matrix.
+        // The capacity check rules out growth here. The owning fallback above
+        // handles partial appends and restores the transform if growth throws.
+        if (list.shared_ && list.end_ == std::size(list.triangles_) && *list.shared_ == transform)
+        {
+            list.draw(object);
+            list.end_ = std::size(list.triangles_);
+            return;
+        }
+
+        if (!detail::IsFinite(transform))
+        {
+            rejectTransform(false);
+            return;
+        }
+
+        if (list.active_ != nullptr || std::empty(list.triangles_))
+        {
+            list.submit(object, &transform);
+            return;
+        }
+
+        if (list.shared_)
+        {
+            list.materialize();
+        }
+
+        emitProjected(list, object, transform);
+    }
+
+    auto Window::drawWithState(const Circle& object, const Transform2D& transform) -> void
+    {
+        drawShape(object, transform);
+    }
+
+    auto Window::drawWithState(const Ellipse& object, const Transform2D& transform) -> void
+    {
+        drawShape(object, transform);
+    }
+
+    auto Window::drawWithState(const Line& object, const Transform2D& transform) -> void
+    {
+        drawShape(object, transform);
+    }
+
+    auto Window::drawWithState(const Rectangle& object, const Transform2D& transform) -> void
+    {
+        drawShape(object, transform);
+    }
+
+    auto Window::drawWithState(const Triangle& object, const Transform2D& transform) -> void
+    {
+        drawShape(object, transform);
+    }
+
     auto Window::draw(const RenderList& list) -> void
     {
         if (isOpen())
         {
-            surface_->pending.append(list.snapshot());
+            // Both the snapshot and the next layer can allocate. A new-handler
+            // may close or replace the window before either operation returns.
+            const auto surface = surface_;
+            surface->pending.append(list.snapshot());
+        }
+    }
+
+    auto Window::rejectTransform(bool retained) -> void
+    {
+        // Both the message and its deferred error record can allocate.
+        const auto surface = surface_;
+        auto previous = surface->pending.immediate.error_;
+        surface->pending.immediate.recordError({.code = ErrorCode::InvalidTransform, .message = "Draw transform must be finite"});
+
+        if (retained)
+        {
+            // A failed layer allocation leaves the immediate segment in place.
+            // Preserve any earlier error, but do not publish this rejection.
+            try
+            {
+                surface->pending.append(nullptr);
+            }
+            catch (...)
+            {
+                surface->pending.immediate.error_ = std::move(previous);
+                throw;
+            }
+        }
+    }
+
+    auto Window::draw(const RenderList& list, RenderState state) -> void
+    {
+        if (isOpen())
+        {
+            if (!detail::IsFinite(state.transform))
+            {
+                rejectTransform(true);
+                return;
+            }
+
+            const auto surface = surface_;
+            surface->pending.append(list.snapshot(), state);
         }
     }
 
@@ -244,22 +450,25 @@ namespace fungl
             return {};
         }
 
-        // Consume a failed submission without replacing the last frame used for redraws.
-        if (auto result = surface_->pending.status(); !result)
+        // Copying a deferred error or presenting can allocate. A new-handler
+        // may close or replace the window while we consume the original frame.
+        const auto surface = surface_;
+
+        if (auto result = surface->pending.status(); !result)
         {
-            surface_->pending.clear();
+            surface->pending.clear();
             return result;
         }
 
         // During a synchronous redraw the event watch presents the frame once.
-        surface_->renderer.setFrame(surface_->clearColor, surface_->pending);
+        surface->renderer.setFrame(surface->clearColor, surface->pending);
 
-        if (surface_->redrawing)
+        if (surface->redrawing)
         {
             return {};
         }
 
-        auto result = surface_->present();
+        auto result = surface->present();
 
         if (!result)
         {

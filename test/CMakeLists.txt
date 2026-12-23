@@ -9,22 +9,26 @@ file(READ "${test_font}" font_bytes HEX)
 string(REGEX REPLACE "(..)" "0x\\1," font_bytes "${font_bytes}")
 configure_file(support/TestFont.cpp.in TestFont.cpp @ONLY)
 
+# Share the test dependencies and exercise transitive scene DLL staging
+# on every Windows shared test build.
+add_library(fungl-test-dependencies INTERFACE)
+target_link_libraries(fungl-test-dependencies INTERFACE fungl::scene GTest::gtest_main)
+target_include_directories(fungl-test-dependencies INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
+
 add_executable(fungl-tests
     Event.test.cpp
     Triangle.test.cpp
     support/TriangleWithBase.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp"
 )
-target_link_libraries(fungl-tests PRIVATE fungl GTest::gtest_main)
-target_include_directories(fungl-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(fungl-tests PRIVATE fungl-test-dependencies)
 fungl_stage_runtime(fungl-tests)
 
 if(EMSCRIPTEN)
     # The WebGPU test runs in a webview. Discover the unit tests separately in Node.js.
     add_subdirectory(vscode)
     add_executable(fungl-unit-tests "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp")
-    target_link_libraries(fungl-unit-tests PRIVATE fungl GTest::gtest_main)
-    target_include_directories(fungl-unit-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(fungl-unit-tests PRIVATE fungl-test-dependencies)
     target_link_options(fungl-unit-tests PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1)
     set(discovery_target fungl-unit-tests)
     # A cold Node.js process can take over 30 seconds to load WebAssembly on CI.
@@ -36,6 +40,7 @@ else()
         EventKeyboard.test.cpp
         EventMouse.test.cpp
         EventTouch.test.cpp
+        RenderState.test.cpp
         Sprite.test.cpp
         Window.test.cpp
         support/CopyOnlyHandler.cpp
@@ -45,6 +50,22 @@ else()
     target_link_libraries(fungl-tests PRIVATE SDL3::SDL3)
     set(discovery_target fungl-tests)
     set(discovery_timeout 30)
+
+    if(NOT BUILD_SHARED_LIBS)
+        # Frame readback uses a private test bridge, never exported from the DLL.
+        target_sources(fungl PRIVATE support/WindowTestAccess.cpp)
+        target_sources(fungl-tests PRIVATE SceneRendering.test.cpp)
+
+        # Replacing operator new in an executable does not intercept allocations
+        # in a DLL. Keep the one-shot allocator out of the ordinary test process.
+        add_executable(fungl-allocation-tests
+            SceneAllocation.test.cpp
+            WindowAllocation.test.cpp
+            support/AllocationFailure.cpp
+        )
+        target_link_libraries(fungl-allocation-tests PRIVATE fungl-test-dependencies)
+        gtest_discover_tests(fungl-allocation-tests DISCOVERY_MODE PRE_TEST PROPERTIES TIMEOUT 30)
+    endif()
 endif()
 
 target_sources(${discovery_target} PRIVATE
@@ -58,8 +79,10 @@ target_sources(${discovery_target} PRIVATE
     Overloaded.test.cpp
     Rectangle.test.cpp
     RenderList.test.cpp
+    Scene.test.cpp
     Text.test.cpp
     Texture.test.cpp
+    Transform2D.test.cpp
     support/ExpectVertex.cpp
     support/House.cpp
 )

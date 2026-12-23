@@ -19,6 +19,7 @@ export import :rectangle;
 export import :render_id;
 export import :render_list;
 export import :render_list_source;
+export import :render_state;
 export import :sprite;
 export import :text;
 export import :texture;

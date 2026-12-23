@@ -2,6 +2,7 @@
 
 import std;
 import fungl;
+import fungl.scene;
 
 #include "support/TestFont.h"
 #include "support/TriangleWithBase.h"
@@ -44,7 +45,7 @@ namespace
         std::optional<fungl::Text> label_;
         std::optional<fungl::Texture> texture_;
         fungl::RenderList level_;
-        fungl::RenderList popup_;
+        fungl::scene::Scene popup_;
 
         [[nodiscard]] auto draw(fungl::Size size, Scene scene = Scene::Gradient) -> std::expected<void, fungl::Error>
         {
@@ -158,7 +159,8 @@ namespace
             }
 
             // The popup takes the layer that held the level in the previous frame.
-            window_->draw(popup_);
+            constexpr fungl::RenderState popupView{.transform = {.tx = 16, .ty = 8}};
+            window_->draw(popup_, popupView);
             window_->draw(level_);
 
             auto& label = *label_;
@@ -245,9 +247,26 @@ namespace
         }
 
     protected:
-        auto SetUp() -> void override
+#ifdef __EMSCRIPTEN__
+        auto rejectTooManyViews() -> void
         {
-            ASSERT_TRUE(window_) << window_.error().message;
+            // Exceed the last valid dynamic offset by one push. Reject before
+            // uploading the repeated layers, then display the ordinary frames.
+            constexpr auto excessiveViews = 3970UZ;
+
+            for (auto i = 0UZ; i < excessiveViews; ++i)
+            {
+                window_->draw(level_, {.transform = {.tx = static_cast<float>(i % 2)}});
+            }
+
+            const auto result = window_->display();
+            ASSERT_FALSE(result);
+            EXPECT_EQ(result.error().code, fungl::ErrorCode::PresentationFailed);
+        }
+#endif
+
+        auto prepareLabel() -> void
+        {
             constexpr float fontSize = 32;
             const auto font = fungl::Font::create(test::FontData(), fontSize);
             ASSERT_TRUE(font) << font.error().message;
@@ -258,7 +277,10 @@ namespace
             label_->text.front() = 'f';
             constexpr fungl::Color labelColor{.r = 1, .g = 0.5F, .b = 0, .a = 0.5F};
             label_->color = labelColor;
+        }
 
+        auto prepareTexture() -> void
+        {
             constexpr std::array pixels{
                 fungl::Pixel{.r = 255, .g = 0, .b = 0},
                 fungl::Pixel{.r = 0, .g = 255, .b = 0},
@@ -271,14 +293,27 @@ namespace
             auto texture = fungl::Texture::create(*image);
             ASSERT_TRUE(texture) << texture.error().message;
             texture_.emplace(std::move(*texture));
+        }
 
+        auto prepareLayers() -> void
+        {
             // The level covers the left half of the popup's first box.
             constexpr fungl::Rectangle player{.position = {.x = 8, .y = 8}, .size = {.width = 16, .height = 16}, .color = {.r = 0, .g = 1, .b = 1}};
-            constexpr fungl::Rectangle title{.position = {.x = 16, .y = 8}, .size = {.width = 16, .height = 16}, .color = {.r = 1, .g = 0, .b = 1}};
-            constexpr fungl::Rectangle button{.position = {.x = 40, .y = 8}, .size = {.width = 16, .height = 16}, .color = {.r = 1, .g = 0, .b = 1}};
+            constexpr fungl::Rectangle title{.size = {.width = 16, .height = 16}, .color = {.r = 1, .g = 0, .b = 1}};
             static_cast<void>(level_.add(player));
-            static_cast<void>(popup_.add(title));
-            static_cast<void>(popup_.add(button));
+            ASSERT_TRUE(popup_.add(popup_.root(), title));
+            const auto button = popup_.add(popup_.root(), title);
+            ASSERT_TRUE(button);
+            constexpr fungl::Point buttonOffset{.x = 24};
+            ASSERT_TRUE(popup_.setTransform(*button, fungl::Transform2D::translation(buttonOffset)));
+        }
+
+        auto SetUp() -> void override
+        {
+            ASSERT_TRUE(window_) << window_.error().message;
+            prepareLabel();
+            prepareTexture();
+            prepareLayers();
 
             window_->handleEvent(
                 [this](const fungl::EventWindow& event) -> std::expected<void, fungl::Error>
@@ -300,6 +335,10 @@ namespace
 
 GPU_TEST_F(Triangle, PresentsColoredTriangle)
 {
+#ifdef __EMSCRIPTEN__
+    ASSERT_NO_FATAL_FAILURE(rejectTooManyViews());
+#endif
+
     // Grow the batch to 1,026 triangles, clear without drawing, switch textures 5,000 times, then reuse the buffer.
     constexpr std::array scenes{Scene::Gradient, Scene::Grid, Scene::Clear, Scene::TextureRuns};
 

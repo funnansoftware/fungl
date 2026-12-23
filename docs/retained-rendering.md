@@ -56,7 +56,7 @@ and [`Transform2D`](../src/Transform2D.ixx). Lists are move-only. Keep the ID re
 | `update(id, object)` | Replace all geometry and texture bindings for the entry. Preserve its ID, position in draw order, visibility and transform. The type and triangle count may change. |
 | `remove(id)` | Invalidate the ID. Preserve the relative order and IDs of the other entries. |
 | `moveBefore(id, before)` | Move an entry immediately before another entry. Use `std::nullopt` to move it to the end. Moving before itself succeeds without a change. |
-| `setTransform(id, matrix)` | Replace the entry's local-to-window transform. Passing `{}` restores identity. |
+| `setTransform(id, matrix)` | Replace the entry's placement before the draw-time view. Passing `{}` restores identity. |
 | `setVisible(id, visible)` | Hide or reveal the entry in place. Edits to a hidden entry take effect when revealed. |
 | `contains`, `size`, `empty` | Inspect membership, including hidden and zero-triangle entries. |
 | `clear()` | Remove all entries and invalidate their IDs. The list can be reused. |
@@ -68,8 +68,8 @@ geometry and retains the texture and text-mask resources. It never keeps a refer
 source object or calls it during presentation. A caller can pass a temporary or a noncopyable
 drawable. Subsequent source changes require an explicit `update`.
 
-**Placement.** For local coordinates `(x, y)`, the final position is
-`(xx*x + xy*y + tx, yx*x + yy*y + ty)` in window units. Apply the matrix to the originally
+**Placement.** For local coordinates `(x, y)`, the entry's position before the view is
+`(xx*x + xy*y + tx, yx*x + yy*y + ty)`. Apply the matrix to the originally
 captured positions each time. UVs and colors stay intact. Scaling affects the entire tessellated
 shape, including the stroke. To change tessellation quality or outline geometry, use `update`.
 A scene graph can supply one composed world transform per entry, even for custom drawables
@@ -98,7 +98,25 @@ storage must never make an old ID valid again.
 ## Frame composition
 
 [`Window::draw`](../src/Window.ixx) accepts a `Drawable`, a `RenderList` or a
-[`RenderListSource`](../src/RenderListSource.ixx).
+[`RenderListSource`](../src/RenderListSource.ixx). Each accepts an optional second
+argument, a [`RenderState`](../src/RenderState.ixx) passed by value. Its transform
+maps placed geometry to window coordinates. Omitting it gives identity.
+
+```cpp
+const fungl::RenderState view{.transform = fungl::Transform2D::translation({-64, 0})};
+window.clear();
+window.draw(sky, view);
+window.draw(level.items, view);
+window.draw(score);
+return window.display();
+```
+
+The view belongs to that submission. Drawing the same revision twice with
+different views preserves both. Panning leaves the list's revision unchanged.
+Nonfinite coefficients reject the draw before a callback or getter runs.
+`display()` reports `InvalidTransform` in submission order. See the
+[view and recovery rules](scene-graph.md#the-draw-time-view) for nested draws,
+triangle inspection and allocation failures.
 
 1. **Drawing takes a snapshot.** `window.draw(items)` records the current list revision at that
    point in painter's order. Editing, moving, clearing or destroying the list afterwards cannot
@@ -152,7 +170,14 @@ Pass `layer.renderList()` explicitly to choose its retained path.
 An external scene graph can map nodes to render IDs and compute hierarchy, inherited
 visibility and world transforms itself. Apply the resulting values with `setVisible` and
 `setTransform`, and change painter order with `moveBefore`. A group with no geometry needs
-no render ID. The core does not provide a `fungl.scene` module.
+no render ID.
+
+### Optional scene module
+
+The [optional scene graph](scene-graph.md#the-optional-scene-module) builds
+hierarchy on this interface. Link `fungl::scene` and import `fungl.scene` for
+`fungl::scene::Scene`. Use `window.draw(scene, view)` to pan the whole scene.
+Use `scene.setTransform(id, local)` to move an object relative to its parent.
 
 ## How reuse works
 

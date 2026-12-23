@@ -65,6 +65,7 @@ export namespace fungl
 
     private:
         friend class RenderList;
+        friend class Window;
 
         [[nodiscard]] constexpr auto rounded() const noexcept -> bool
         {

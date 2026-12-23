@@ -7,6 +7,7 @@ import :point;
 import :size;
 import :texture;
 import :texture_rect;
+import :transform_2d;
 
 export namespace fungl
 {
@@ -66,16 +67,14 @@ export namespace fungl
             }
 
             auto vertices = DrawList::makeQuad({.x = -origin.x, .y = -origin.y}, destination, color, rect);
-            const auto angle = std::remainder(static_cast<double>(rotation), 360.0) * std::numbers::pi / 180.0;
-            const auto cosine = static_cast<float>(std::cos(angle));
-            const auto sine = static_cast<float>(std::sin(angle));
+            const auto turn = Transform2D::rotation(rotation);
 
             for (auto& vertex : vertices)
             {
                 const float x = vertex.x;
                 const float y = vertex.y;
-                vertex.x = position.x + (x * cosine) - (y * sine);
-                vertex.y = position.y + (x * sine) + (y * cosine);
+                vertex.x = position.x + (x * turn.xx) + (y * turn.xy);
+                vertex.y = position.y + (x * turn.yx) + (y * turn.yy);
             }
 
             list.drawQuad(vertices, texture.resource_);

@@ -455,6 +455,23 @@ Each draw captures the current list revision. Later edits only affect subsequent
 draws. See the [retained rendering guide](docs/retained-rendering.md) for entry
 lifetime, updates, transforms and integration with other libraries.
 
+### Moving the view
+
+Pass a `fungl::RenderState` to a draw to pan or zoom a whole list. The view
+applies after each object's placement. Changing it leaves the list and its
+resident geometry intact. The same overload works for immediate drawables.
+
+```cpp
+const fungl::RenderState view{.transform = fungl::Transform2D::translation({-120, 0})};
+window->draw(world, view);
+window->draw(score);
+```
+
+The score stays in window coordinates. To move related objects together, link
+`fungl::scene` and use `import fungl.scene;` alongside `import fungl;`. The
+[optional scene graph](docs/scene-graph.md#the-optional-scene-module) provides
+ordered groups, local transforms and inherited visibility over one retained list.
+
 ## Rendering
 
 Each window batches its triangles in draw order, preserving alpha blending.
@@ -509,8 +526,10 @@ when configuring a native build to select a shared library. For example, use
 `cmake --preset windows-release -DBUILD_SHARED_LIBS=ON` for a Windows DLL
 or `-DBUILD_SHARED_LIBS=OFF` to switch back to static linking. Both variants
 use `target_link_libraries(myapp PRIVATE fungl)` and `import fungl;`.
-Windows builds copy `fungl.dll` beside the examples and tests. Deploy it
-beside your own executable or make it available on the DLL search path.
+Windows shared builds stage `fungl.dll` beside the examples and tests.
+Executables that use `fungl::scene`, including through another target, also
+need `fungl_scene.dll`. Deploy the required DLLs beside your executable or
+make them available on the DLL search path.
 The vcpkg triplet controls linkage of third-party dependencies separately.
 
 Edit [Triangle.slang](src/Triangle.slang) for all backends. CMake runs
@@ -743,6 +762,13 @@ Include [Test.h](test/Test.h) and use `UNIT_TEST(Suite, Name)` or
 `UNIT_TEST_F(Fixture, Name)` or `GPU_TEST_F(Fixture, Name)` with the original
 fixture class name. The macros add the suite prefixes used by the test presets.
 The native executable also accepts `--gtest_filter=UNIT_*` or `--gtest_filter=GPU_*`.
+
+Native static builds include a separate `fungl-allocation-tests` executable.
+CTest runs it with the same unit and GPU filters. It checks scene rollback,
+window lifetime and draw-list growth with a one-shot allocation failure.
+The static GPU suite also [compares scene pixels](test/SceneRendering.test.cpp)
+against equivalent flat geometry on the same backend. On a mismatch it writes
+the scene, reference and difference PNGs to the test working directory.
 
 `UNIT_` tests run without a display and cover shape geometry, image decoding,
 pixel edits, PNG round trips, font loading, text measurement and composition.
