@@ -5,6 +5,7 @@ import fungl;
 import fungl.scene;
 
 #include "support/AllocationFailure.h"
+#include "support/WindowTestAccess.h"
 
 namespace
 {
@@ -13,6 +14,7 @@ namespace
 
     constexpr fungl::Triangle Shape{{.x = 2, .y = 3}, {.x = 10, .y = 3}, {.x = 2, .y = 10}, fungl::Color{.r = 1}};
     constexpr fungl::Transform2D Placement{.tx = 5, .ty = 6};
+    constexpr fungl::Viewport Pane{.position = {10, 20}, .size = {80, 60}};
 
     auto ExpectChildren(const Scene& scene, NodeId parent, const std::vector<NodeId>& expected) -> void
     {
@@ -105,6 +107,26 @@ namespace
         ExpectChildren(branch.scene, branch.target, {branch.group});
         ExpectSubtree(branch, true);
     }
+
+    auto ExpectViewport(const Branch& branch, bool applied) -> void
+    {
+        const auto& [scene, root, target, group, leaves] = branch;
+        const auto node = scene.node(group);
+        ASSERT_TRUE(node);
+        EXPECT_EQ(node->viewport, applied ? std::optional{Pane} : std::nullopt);
+        const auto world = applied ? fungl::Transform2D{} : Placement;
+        EXPECT_EQ(node->worldTransform, world);
+        ExpectChildren(scene, root, {target, group});
+        ExpectChildren(scene, group, leaves);
+        EXPECT_EQ(std::size(scene.renderList()), std::size(leaves));
+
+        for (const auto leaf : leaves)
+        {
+            const auto child = scene.node(leaf);
+            ASSERT_TRUE(child);
+            EXPECT_EQ(child->worldTransform, world);
+        }
+    }
 }
 
 UNIT_TEST(SceneAllocation, FailedInsertionLeavesNoOrphanEntryAndCanRetry)
@@ -143,5 +165,109 @@ UNIT_TEST(SceneAllocation, FailedReparentPreservesLinksAndPlacementAndCanRetry)
     for (auto ordinal = 1UZ; ordinal <= allocations; ++ordinal)
     {
         CheckReparentFailure(ordinal);
+    }
+}
+
+UNIT_TEST(SceneAllocation, FailedViewportEditPreservesInheritedPlacementAndCanRetry)
+{
+    // Set the root transform before adding descendants so the staging buffer still needs to grow.
+    const auto prepare = [](Branch& branch)
+    {
+        ASSERT_TRUE(branch.scene.setTransform(branch.root, Placement));
+        Prepare(branch);
+    };
+    Branch baseline;
+    ASSERT_NO_FATAL_FAILURE(prepare(baseline));
+    const auto allocations = test::CountAllocations([&] { std::ignore = baseline.scene.setViewport(baseline.group, Pane); });
+    ASSERT_GT(allocations, 0U);
+    ExpectViewport(baseline, true);
+
+    for (auto ordinal = 1UZ; ordinal <= allocations; ++ordinal)
+    {
+        SCOPED_TRACE(ordinal);
+        Branch branch;
+        ASSERT_NO_FATAL_FAILURE(prepare(branch));
+        ASSERT_TRUE(test::ThrowsBadAlloc([&] { std::ignore = branch.scene.setViewport(branch.group, Pane); }, ordinal));
+        ExpectViewport(branch, false);
+        ASSERT_TRUE(branch.scene.setViewport(branch.group, Pane));
+        ExpectViewport(branch, true);
+    }
+}
+
+GPU_TEST(SceneAllocation, CameraSubmissionsRecoverFromFailureAndReuseStorage)
+{
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window) << window.error().message;
+    Scene scene;
+    const auto root = scene.root();
+    ASSERT_TRUE(scene.add(root, Shape));
+    const auto submit = [&] { window->draw(scene); };
+    submit();
+    window->clear();
+    ASSERT_TRUE(scene.setCamera(root, fungl::Camera{}));
+    ASSERT_TRUE(test::ThrowsBadAlloc(submit));
+
+    const auto move = [&](float zoom)
+    {
+        std::ignore = scene.setCamera(root, fungl::Camera{.zoom = zoom});
+        submit();
+        window->clear();
+    };
+    move(2);
+    move(3);
+    EXPECT_EQ(test::CountAllocations([&] { move(4); }), 0UZ);
+
+    // Three live revisions force a fresh allocation. Detaching the last
+    // override from inside its handler must leave the pending draws intact.
+    submit();
+    ASSERT_TRUE(scene.setCamera(root, fungl::Camera{.zoom = 5}));
+    submit();
+    ASSERT_TRUE(scene.setCamera(root, fungl::Camera{.zoom = 6}));
+    bool detached{};
+    EXPECT_FALSE(test::ThrowsBadAlloc(submit, 1, [&] { detached = scene.setCamera(root, std::nullopt).has_value(); }));
+    EXPECT_TRUE(detached);
+    submit();
+    ASSERT_TRUE(window->display());
+}
+
+GPU_TEST(SceneAllocation, CameraEditsDuringFirstSubmissionInvalidateTheCachedView)
+{
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window) << window.error().message;
+    Scene scene;
+    const auto root = scene.root();
+    ASSERT_TRUE(scene.add(root, Shape));
+    const auto group = scene.addGroup(root);
+    ASSERT_TRUE(group && scene.add(*group, Shape));
+    const auto submit = [&] { window->draw(scene); };
+    submit();
+    window->clear();
+
+    // Changing the root from identity to the child's camera should merge
+    // both ranges on the next draw, even when the description is growing.
+    constexpr fungl::Camera zoom{.zoom = 2};
+    const auto reset = [&]
+    {
+        window->clear();
+        ASSERT_TRUE(scene.setCamera(root, std::nullopt));
+        ASSERT_TRUE(scene.setCamera(*group, std::nullopt));
+        ASSERT_TRUE(scene.setCamera(root, fungl::Camera{}));
+        ASSERT_TRUE(scene.setCamera(*group, zoom));
+    };
+    ASSERT_NO_FATAL_FAILURE(reset());
+    const auto allocations = test::CountAllocations(submit);
+    ASSERT_GT(allocations, 0UZ);
+    ASSERT_EQ(test::LastSubmission(*window).ranges, 2UZ);
+
+    for (auto ordinal = 1UZ; ordinal <= allocations; ++ordinal)
+    {
+        SCOPED_TRACE(ordinal);
+        ASSERT_NO_FATAL_FAILURE(reset());
+        bool changed{};
+        ASSERT_FALSE(test::ThrowsBadAlloc(submit, ordinal, [&] { changed = scene.setCamera(root, zoom).has_value(); }));
+        ASSERT_TRUE(changed);
+        window->clear();
+        submit();
+        EXPECT_EQ(test::LastSubmission(*window).ranges, 1UZ);
     }
 }

@@ -1,0 +1,58 @@
+#include <cstddef>
+
+#ifdef __EMSCRIPTEN__
+#include "effectWgsl.h"
+#elifdef __APPLE__
+#include "fragmentEffectMsl.h"
+#include "maskEffectMsl.h"
+#include "texturedEffectMsl.h"
+#else
+#include "fragmentEffectSpirv.h"
+#include "maskEffectSpirv.h"
+#include "texturedEffectSpirv.h"
+#ifdef FUNGL_HAS_DXIL
+#include "fragmentEffectDxil.h"
+#include "maskEffectDxil.h"
+#include "texturedEffectDxil.h"
+#endif
+#endif
+
+#include "Effect.h"
+
+namespace test
+{
+    auto CreateEffect(const fungl::Window& window, bool fillOnly, std::size_t parameterSize, bool reorderable)
+        -> std::expected<fungl::Shader, fungl::Error>
+    {
+        fungl::Shader::Description effect;
+#ifdef __EMSCRIPTEN__
+        effect.fill.wgsl = effectWgsl;
+        effect.sprite.wgsl = effectWgsl;
+        effect.text.wgsl = effectWgsl;
+#elifdef __APPLE__
+        effect.fill.msl = fragmentEffectMsl;
+        effect.sprite.msl = texturedEffectMsl;
+        effect.text.msl = maskEffectMsl;
+#else
+        effect.fill.spirv = fragmentEffectSpirv;
+        effect.sprite.spirv = texturedEffectSpirv;
+        effect.text.spirv = maskEffectSpirv;
+#ifdef FUNGL_HAS_DXIL
+        effect.fill.dxil = fragmentEffectDxil;
+        effect.sprite.dxil = texturedEffectDxil;
+        effect.text.dxil = maskEffectDxil;
+#endif
+#endif
+        effect.fill.entryPoint = "fragmentMain";
+        effect.parameterSize = parameterSize;
+        effect.reorderable = reorderable;
+
+        if (fillOnly)
+        {
+            effect.sprite = {};
+            effect.text = {};
+        }
+
+        return fungl::Shader::create(window, effect);
+    }
+}

@@ -6,12 +6,18 @@ module fungl;
 
 import std;
 import :context;
+import :frame;
 import :gpu_deleter;
 import :image;
+import :render_snapshot;
+import :render_state;
 import :renderer;
+import :resolved_state;
 import :sdl_error;
 import :surface;
 import :texture_upload;
+import :view_mapping;
+import :view_schedule;
 import :window;
 
 #include "WindowTestAccess.h"
@@ -20,6 +26,34 @@ namespace fungl::detail
 {
     struct WindowTestAccess
     {
+        [[nodiscard]] static auto lastRenderStats(const Window& window) noexcept -> test::RenderStats
+        {
+            const auto& stats = window.surface_->renderer.stats_;
+            return {stats.draws, stats.pipelineBinds, stats.vertexPushes, stats.fragmentPushes, stats.passes, stats.uploads, stats.textureBinds};
+        }
+
+        [[nodiscard]] static auto selectFragmentOrder(Window& window, std::size_t lastOffset) noexcept -> bool
+        {
+            return window.surface_->pending.selectFragmentOrder(lastOffset);
+        }
+
+        [[nodiscard]] static auto lastSubmission(const Window& window) noexcept -> test::Submission
+        {
+            const auto layers = window.surface_->pending.submitted();
+
+            if (std::empty(layers) || !layers.back().retained)
+            {
+                return {};
+            }
+
+            const auto& layer = layers.back();
+            return {.geometry = layer.retained.get(),
+                    .revision = layer.retained->revision,
+                    .views = layer.views.get(),
+                    .ranges = layer.views ? std::size(layer.views->ranges) : 0,
+                    .textures = std::size(layer.retained->layout->textures)};
+        }
+
         [[nodiscard]] static auto observePending(Window& window) noexcept -> std::weak_ptr<const DrawList>
         {
             return window.pendingDrawList();
@@ -27,13 +61,19 @@ namespace fungl::detail
 
         // Replay the displayed frame with the same pipelines, buffers and views.
         // A separate color target keeps readback independent of desktop scaling and occlusion.
-        [[nodiscard]] static auto captureFrame(const Window& window) -> std::expected<Image, Error>
+        [[nodiscard]] static auto captureFrame(const Window& window, Size windowSize, Size size) -> std::expected<Image, Error>
         {
-            constexpr Size size{.width = 256, .height = 128};
-            constexpr Uint32 bytes = sizeof(Pixel) * size.width * size.height;
-            constexpr auto rowAlignment = 256;
-            static_assert(sizeof(Pixel) == 4 && (size.width * sizeof(Pixel)) % rowAlignment == 0);
             constexpr auto code = ErrorCode::PresentationFailed;
+            constexpr auto rowAlignment = 256;
+            static_assert(sizeof(Pixel) == 4);
+
+            if (windowSize.width <= 0 || windowSize.height <= 0 || size.width <= 0 || size.height <= 0 || size.width > 8192 || size.height > 8192
+                || (size.width * sizeof(Pixel)) % rowAlignment != 0)
+            {
+                return std::unexpected{Error{.code = code, .message = "Invalid test capture dimensions"}};
+            }
+
+            const auto bytes = static_cast<Uint32>(sizeof(Pixel) * size.width * size.height);
             const auto surface = window.surface_;
 
             if (!surface)
@@ -53,8 +93,8 @@ namespace fungl::detail
             }
 
             info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
-            info.width = size.width;
-            info.height = size.height;
+            info.width = static_cast<Uint32>(size.width);
+            info.height = static_cast<Uint32>(size.height);
             info.layer_count_or_depth = 1;
             info.num_levels = 1;
             const GPUTexture texture{SDL_CreateGPUTexture(device, &info), {device}};
@@ -84,7 +124,7 @@ namespace fungl::detail
             SDL_GPUColorTargetInfo target{};
             target.texture = texture.get();
 
-            if (auto result = surface->renderer.recordFrame(device, native, commands.get(), target, size); !result)
+            if (auto result = surface->renderer.recordFrame(device, native, commands.get(), target, windowSize, size, surface->logicalSize); !result)
             {
                 return std::unexpected{std::move(result.error())};
             }
@@ -97,9 +137,9 @@ namespace fungl::detail
             }
 
             const SDL_GPUTextureRegion source{
-                .texture = texture.get(), .mip_level = 0, .layer = 0, .x = 0, .y = 0, .z = 0, .w = size.width, .h = size.height, .d = 1};
+                .texture = texture.get(), .mip_level = 0, .layer = 0, .x = 0, .y = 0, .z = 0, .w = info.width, .h = info.height, .d = 1};
             const SDL_GPUTextureTransferInfo destination{
-                .transfer_buffer = transfer.get(), .offset = 0, .pixels_per_row = size.width, .rows_per_layer = size.height};
+                .transfer_buffer = transfer.get(), .offset = 0, .pixels_per_row = info.width, .rows_per_layer = info.height};
             SDL_DownloadFromGPUTexture(pass, &source, &destination);
             SDL_EndGPUCopyPass(pass);
 
@@ -140,13 +180,50 @@ namespace fungl::detail
 
 namespace test
 {
+    extern "C++" auto LastRenderStats(const fungl::Window& window) noexcept -> RenderStats
+    {
+        return fungl::detail::WindowTestAccess::lastRenderStats(window);
+    }
+
+    extern "C++" auto SelectFragmentOrder(fungl::Window& window, std::size_t lastOffset) noexcept -> bool
+    {
+        return fungl::detail::WindowTestAccess::selectFragmentOrder(window, lastOffset);
+    }
+
+    extern "C++" auto LastSubmission(const fungl::Window& window) noexcept -> Submission
+    {
+        return fungl::detail::WindowTestAccess::lastSubmission(window);
+    }
+
     extern "C++" auto ObservePending(fungl::Window& window) noexcept -> std::weak_ptr<const fungl::DrawList>
     {
         return fungl::detail::WindowTestAccess::observePending(window);
     }
 
-    extern "C++" auto CaptureFrame(const fungl::Window& window) -> std::expected<fungl::Image, fungl::Error>
+    extern "C++" auto CaptureFrame(const fungl::Window& window, fungl::Size windowSize, fungl::Size pixels)
+        -> std::expected<fungl::Image, fungl::Error>
     {
-        return fungl::detail::WindowTestAccess::captureFrame(window);
+        return fungl::detail::WindowTestAccess::captureFrame(window, windowSize, pixels);
+    }
+
+    extern "C++" auto ResolveMapping(fungl::Size windowSize, std::optional<fungl::Size> logicalSize,
+                                     std::initializer_list<fungl::RenderState> states) noexcept -> fungl::ViewMapping
+    {
+        fungl::detail::ResolvedState state{.extent = logicalSize.value_or(windowSize)};
+
+        for (const auto& local : states)
+        {
+            state = fungl::detail::ResolveState(state, local);
+        }
+
+        return fungl::detail::MakeViewMapping(state, logicalSize);
+    }
+
+    extern "C++" auto MapRoot(fungl::Size windowSize, std::optional<fungl::Size> logicalSize, fungl::Size pixels,
+                              std::optional<fungl::Viewport> viewport) noexcept -> std::pair<fungl::Transform2D, std::array<int, 4>>
+    {
+        const fungl::detail::RootMapping mapping{windowSize, logicalSize};
+        const auto state = fungl::detail::ResolveState({.extent = logicalSize.value_or(windowSize)}, {.viewport = viewport});
+        return {mapping.transform(), mapping.scissor(state.clip, pixels)};
     }
 }

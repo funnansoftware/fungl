@@ -24,7 +24,10 @@ export namespace fungl
         InvalidRenderId,
         InvalidTransform,
         InvalidNodeId,
-        InvalidOperation
+        InvalidOperation,
+        InvalidClip,
+        InvalidShaderParameters,
+        IncompatibleShader
     };
 
     struct Error

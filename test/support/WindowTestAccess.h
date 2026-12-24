@@ -5,8 +5,40 @@
 // module linkage even when it is defined in a fungl implementation unit.
 namespace test
 {
+    extern "C++" struct RenderStats
+    {
+        std::size_t draws{};
+        std::size_t pipelineBinds{};
+        std::size_t vertexPushes{};
+        std::size_t fragmentPushes{};
+        std::size_t passes{};
+        std::size_t uploads{};
+        std::size_t textureBinds{};
+    };
+
+    extern "C++" [[nodiscard]] auto LastRenderStats(const fungl::Window& window) noexcept -> RenderStats;
+
+    extern "C++" [[nodiscard]] auto SelectFragmentOrder(fungl::Window& window, std::size_t lastOffset) noexcept -> bool;
+
+    // Compare queued submissions only while both snapshots are pending.
+    extern "C++" struct Submission
+    {
+        const void* geometry{};
+        std::uint64_t revision{};
+        const void* views{};
+        std::size_t ranges{};
+        std::size_t textures{};
+    };
+
+    extern "C++" [[nodiscard]] auto LastSubmission(const fungl::Window& window) noexcept -> Submission;
     extern "C++" [[nodiscard]] auto ObservePending(fungl::Window& window) noexcept -> std::weak_ptr<const fungl::DrawList>;
-    extern "C++" [[nodiscard]] auto CaptureFrame(const fungl::Window& window) -> std::expected<fungl::Image, fungl::Error>;
+    extern "C++" [[nodiscard]] auto CaptureFrame(const fungl::Window& window, fungl::Size windowSize = {256, 128}, fungl::Size pixels = {256, 128})
+        -> std::expected<fungl::Image, fungl::Error>;
+    extern "C++" [[nodiscard]] auto ResolveMapping(fungl::Size windowSize, std::optional<fungl::Size> logicalSize,
+                                                   std::initializer_list<fungl::RenderState> states = {}) noexcept -> fungl::ViewMapping;
+    extern "C++" [[nodiscard]] auto MapRoot(fungl::Size windowSize, std::optional<fungl::Size> logicalSize, fungl::Size pixels,
+                                            std::optional<fungl::Viewport> viewport = {}) noexcept
+        -> std::pair<fungl::Transform2D, std::array<int, 4>>;
 }
 
 #endif

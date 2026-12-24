@@ -22,7 +22,7 @@ export namespace fungl::scene
 
         [[nodiscard]] auto add(NodeId parent, const Drawable auto& object) -> std::expected<NodeId, Error>
         {
-            if (auto result = checkParent(parent, "add"); !result)
+            if (auto result = checkGroup(parent, "add"); !result)
             {
                 return std::unexpected{std::move(result.error())};
             }
@@ -47,6 +47,11 @@ export namespace fungl::scene
         }
 
         [[nodiscard]] auto setTransform(NodeId id, Transform2D local) -> std::expected<void, Error>;
+        [[nodiscard]] auto setViewport(NodeId group, std::optional<Viewport> viewport) -> std::expected<void, Error>;
+        [[nodiscard]] auto setCamera(NodeId group, std::optional<Camera> camera) -> std::expected<void, Error>;
+        [[nodiscard]] auto setShader(NodeId id, std::optional<ShaderBinding> shader) -> std::expected<void, Error>;
+        // Optimized permits reordering direct leaf children whose drawing order does not matter.
+        [[nodiscard]] auto setRenderOrder(NodeId group, RenderOrder order) -> std::expected<void, Error>;
         [[nodiscard]] auto setVisible(NodeId id, bool visible) -> std::expected<void, Error>;
         [[nodiscard]] auto moveBefore(NodeId id, std::optional<NodeId> before) -> std::expected<void, Error>;
         [[nodiscard]] auto reparent(NodeId id, NodeId parent) -> std::expected<void, Error>;
@@ -63,13 +68,13 @@ export namespace fungl::scene
     private:
         struct State;
 
-        [[nodiscard]] auto checkParent(NodeId parent, std::string_view operation) const -> std::expected<void, Error>;
+        [[nodiscard]] auto checkGroup(NodeId group, std::string_view operation) const -> std::expected<void, Error>;
         [[nodiscard]] auto append(NodeId parent, RenderId entry) -> std::expected<NodeId, Error>;
         [[nodiscard]] auto renderId(NodeId id) const -> std::expected<RenderId, Error>;
         [[nodiscard]] auto finishUpdate(NodeId id, std::expected<void, Error> result) const -> std::expected<void, Error>;
 
         // The list itself must survive clear and moves while a capture is running.
         RenderList items_;
-        mutable std::unique_ptr<State> state_;
+        mutable std::shared_ptr<State> state_;
     };
 }

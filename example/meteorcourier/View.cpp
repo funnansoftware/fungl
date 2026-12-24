@@ -14,7 +14,6 @@ namespace
     constexpr fungl::TextureRect Meteor{.x = 0, .y = 0, .width = 16, .height = 16};
     constexpr fungl::TextureRect Crystal{.x = 0, .y = 16, .width = 16, .height = 16};
     constexpr fungl::TextureRect Heart{.x = 0, .y = 32, .width = 16, .height = 16};
-    constexpr fungl::Size Playfield{.width = static_cast<int>(Game::Width), .height = static_cast<int>(Game::Height)};
 
     [[nodiscard]] auto Panel(fungl::Point center, fungl::Size size, fungl::Color color) -> fungl::Rectangle
     {
@@ -46,7 +45,8 @@ View::View(fungl::Window& window, const fungl::Texture& sky, const Ship& ship, c
     {
         const auto layer = i % std::size(stars_);
         const auto depth = static_cast<int>(layer + 1);
-        const fungl::Point center{.x = static_cast<float>(random() % Playfield.width), .y = static_cast<float>(random() % Playfield.height)};
+        const fungl::Point center{.x = static_cast<float>(random() % Game::Playfield.width),
+                                  .y = static_cast<float>(random() % Game::Playfield.height)};
         const fungl::Color tint{.r = 0.72F, .g = 0.76F, .b = 1, .a = static_cast<float>(depth) * opacity};
         auto& stars = stars_[layer];
         std::ignore = stars.add(Panel(center, {.width = depth, .height = depth}, tint));
@@ -59,16 +59,13 @@ View::View(fungl::Window& window, const fungl::Texture& sky, const Ship& ship, c
     }
 }
 
-auto View::draw(const Flight& state, fungl::Size size, float time, std::string_view notice) -> void
+auto View::draw(const Flight& state, float time, std::string_view notice) -> void
 {
     time_ = time;
-    const auto width = static_cast<float>(size.width);
-    const auto height = static_cast<float>(size.height);
-    const float scale = std::min(width / Game::Width, height / Game::Height);
-    const fungl::Point origin{.x = (width - (Game::Width * scale)) / 2, .y = (height - (Game::Height * scale)) / 2};
-    playfield_.transform = fungl::Transform2D::translation(origin) * fungl::Transform2D::scaling(scale, scale);
+
+    // The window fits and clips the entire playfield, leaving the margins clear.
     window_.clear(Ink);
-    window_.draw(fungl::Sprite{.texture = sky_, .size = Playfield}, playfield_);
+    window_.draw(fungl::Sprite{.texture = sky_, .size = Game::Playfield});
     stars();
 
     if (state.phase == Flight::Phase::Ready)
@@ -84,23 +81,13 @@ auto View::draw(const Flight& state, fungl::Size size, float time, std::string_v
             result(state);
         }
     }
-
-    // Cover anything that moved beyond the playfield in a non-16:9 window.
-    const fungl::Size side{.width = static_cast<int>(std::ceil(origin.x)), .height = size.height};
-    const fungl::Size bar{.width = size.width, .height = static_cast<int>(std::ceil(origin.y))};
-    window_.draw(fungl::Rectangle{.size = side, .color = Ink});
-    window_.draw(fungl::Rectangle{.size = bar, .color = Ink});
-    window_.draw(fungl::Rectangle{.position = {.x = width - origin.x}, .size = side, .color = Ink});
-    window_.draw(fungl::Rectangle{.position = {.y = height - origin.y}, .size = bar, .color = Ink});
 }
 
-auto View::label(fungl::Text& line, fungl::Point center, float height, fungl::Color color) const -> void
+auto View::label(fungl::Text& line, fungl::Point center, int scale, fungl::Color color) const -> void
 {
-    // Round down so whole-pixel glyphs still fit their controls after resizing.
-    const auto& view = playfield_.transform;
-    line.scale = std::max(1, static_cast<int>(height * view.xx));
+    line.scale = scale;
     line.color = color;
-    line.position = {.x = view.tx + (center.x * view.xx), .y = view.ty + (center.y * view.yy)};
+    line.position = center;
 
     if (const auto size = line.size())
     {
@@ -121,8 +108,7 @@ auto View::sprite(fungl::TextureRect frame, float diameter, fungl::Point center,
                                .size = {.width = length, .height = length},
                                .source = frame,
                                .origin = {.x = half, .y = half},
-                               .rotation = angle},
-                 playfield_);
+                               .rotation = angle});
 }
 
 auto View::stars() const -> void
@@ -131,10 +117,12 @@ auto View::stars() const -> void
 
     for (auto&& [depth, layer] : std::views::zip(std::views::iota(1), stars_))
     {
-        // The second copy wraps stars leaving the bottom back to the top.
+        // Scroll both copies with one camera. The upper copy fills the gap as the lower one leaves the screen.
         const float scroll = std::fmod(time_ * speed * static_cast<float>(depth), Game::Height);
-        window_.draw(layer, {.transform = playfield_.transform * fungl::Transform2D::translation({.y = scroll})});
-        window_.draw(layer, {.transform = playfield_.transform * fungl::Transform2D::translation({.y = scroll - Game::Height})});
+        const fungl::Point eye{.x = CenterX, .y = (Game::Height / 2) - scroll};
+        const fungl::RenderScope camera{window_, {.camera = fungl::Camera{.position = eye}}};
+        window_.draw(layer);
+        window_.draw(layer, {.transform = fungl::Transform2D::translation({.y = -Game::Height})});
     }
 }
 
@@ -143,8 +131,8 @@ auto View::prompt(std::string_view action, float y) -> void
     constexpr fungl::Size size{.width = 540, .height = 58};
     constexpr float shadow = 6;
     constexpr fungl::Color shade{.r = 0.06F, .g = 0.42F, .b = 0.5F};
-    window_.draw(Panel({.x = CenterX, .y = y + shadow}, size, shade), playfield_);
-    window_.draw(Panel({.x = CenterX, .y = y}, size, Mint), playfield_);
+    window_.draw(Panel({.x = CenterX, .y = y + shadow}, size, shade));
+    window_.draw(Panel({.x = CenterX, .y = y}, size, Mint));
     prompt_.text = "SPACE OR SOUTH - ";
     prompt_.text += action;
     label(prompt_, {.x = CenterX, .y = y}, 3, Ink);
@@ -172,7 +160,7 @@ auto View::title(std::string_view notice) -> void
     sprite(Crystal, crystalSize, {.x = CenterX - crystalOffset, .y = crystalY + offset});
     sprite(Crystal, crystalSize, {.x = CenterX + crystalOffset, .y = crystalY - offset});
 
-    constexpr float titleScale = 13;
+    constexpr int titleScale = 13;
     constexpr float shadow = 10;
     constexpr float meteorY = 102;
     constexpr float courierY = 218;
@@ -188,7 +176,7 @@ auto View::title(std::string_view notice) -> void
     constexpr fungl::Point controls{.x = CenterX, .y = 628};
     constexpr fungl::Point status{.x = CenterX, .y = 675};
     label(instructions_, instructions, 3, Mint);
-    window_.draw(ship_.scene(), playfield_);
+    window_.draw(ship_.scene());
     prompt("LAUNCH", launchY);
     label(controls_, controls, 2, White);
     notice_.text = notice;
@@ -205,8 +193,7 @@ auto View::flight(const Flight& state) -> void
         window_.draw(fungl::Circle{.center = Game::Gate,
                                    .radius = ringRadius + (4 * std::sin(time_ * pulseSpeed)),
                                    .color = glow,
-                                   .outline = {.color = Mint, .thickness = 4}},
-                     playfield_);
+                                   .outline = {.color = Mint, .thickness = 4}});
         label(dock_, Game::Gate, 3, Mint);
     }
 
@@ -216,7 +203,7 @@ auto View::flight(const Flight& state) -> void
         {
             constexpr float radius = 34;
             constexpr fungl::Color glow{.r = 0.14F, .g = 0.96F, .b = 0.85F, .a = 0.12F};
-            window_.draw(fungl::Circle{.center = body.position, .radius = radius, .color = glow}, playfield_);
+            window_.draw(fungl::Circle{.center = body.position, .radius = radius, .color = glow});
         }
 
         constexpr float spriteSize = 2.3F;
@@ -231,8 +218,7 @@ auto View::flight(const Flight& state) -> void
         window_.draw(fungl::Circle{.center = state.ship,
                                    .radius = radius,
                                    .color = {.r = color.r, .g = color.g, .b = color.b, .a = opacity},
-                                   .outline = {.color = color, .thickness = 3}},
-                     playfield_);
+                                   .outline = {.color = color, .thickness = 3}});
     }
 
     constexpr int statusHeight = 72;
@@ -243,8 +229,8 @@ auto View::flight(const Flight& state) -> void
     constexpr float crystalX = 980;
     constexpr float crystalSize = 40;
     constexpr float cargoX = 1125;
-    window_.draw(ship_.scene(), playfield_);
-    window_.draw(fungl::Rectangle{.size = {.width = Playfield.width, .height = statusHeight}, .color = Ink}, playfield_);
+    window_.draw(ship_.scene());
+    window_.draw(fungl::Rectangle{.size = {.width = Game::Playfield.width, .height = statusHeight}, .color = Ink});
     label(hull_, {.x = hullX, .y = y}, 3, White);
 
     for (int i = 0; i < state.hull; ++i)
@@ -263,12 +249,12 @@ auto View::result(const Flight& state) -> void
 {
     constexpr fungl::Color shade{.r = 0.025F, .g = 0.025F, .b = 0.1F, .a = 0.76F};
     constexpr fungl::Point heading{.x = CenterX, .y = 270};
-    constexpr float headingScale = 9;
+    constexpr int headingScale = 9;
     constexpr fungl::Point score{.x = CenterX, .y = 358};
     constexpr float promptY = 450;
     const bool paused = state.phase == Flight::Phase::Paused;
     const bool won = state.phase == Flight::Phase::Delivered;
-    window_.draw(fungl::Rectangle{.size = Playfield, .color = shade}, playfield_);
+    window_.draw(fungl::Rectangle{.size = Game::Playfield, .color = shade});
     const std::string_view outcome = won ? "CARGO DELIVERED" : "SHIP LOST";
     heading_.text = paused ? "PAUSED" : outcome;
     label(heading_, heading, headingScale, won ? Mint : White);

@@ -17,7 +17,7 @@ public:
     auto operator=(View&&) -> View& = delete;
     ~View() = default;
 
-    auto draw(const Flight& state, fungl::Size size, float time, std::string_view notice) -> void;
+    auto draw(const Flight& state, float time, std::string_view notice) -> void;
 
 private:
     fungl::Window& window_;
@@ -25,7 +25,6 @@ private:
     const Ship& ship_;
     const fungl::Texture& sheet_;
     float time_{};
-    fungl::RenderState playfield_;
     std::array<fungl::RenderList, 3> stars_;
     fungl::Text meteor_;
     fungl::Text courier_;
@@ -40,7 +39,7 @@ private:
     fungl::Text heading_;
     fungl::Text score_;
 
-    auto label(fungl::Text& line, fungl::Point center, float height, fungl::Color color) const -> void;
+    auto label(fungl::Text& line, fungl::Point center, int scale, fungl::Color color) const -> void;
     auto sprite(fungl::TextureRect frame, float diameter, fungl::Point center, float angle = 0) const -> void;
     auto stars() const -> void;
     auto prompt(std::string_view action, float y) -> void;

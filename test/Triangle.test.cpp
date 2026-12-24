@@ -4,6 +4,7 @@ import std;
 import fungl;
 import fungl.scene;
 
+#include "support/Effect.h"
 #include "support/TestFont.h"
 #include "support/TriangleWithBase.h"
 
@@ -248,6 +249,29 @@ namespace
 
     protected:
 #ifdef __EMSCRIPTEN__
+        auto rejectTooManyFragmentPushes() -> void
+        {
+            const auto shader = test::CreateEffect(*window_, true);
+            ASSERT_TRUE(shader) << shader.error().message;
+            constexpr std::array red{1.0F, 0.0F, 0.0F, 1.0F};
+            constexpr std::array green{0.0F, 1.0F, 0.0F, 1.0F};
+            const auto a = shader->bind(std::as_bytes(std::span{red}));
+            const auto b = shader->bind(std::as_bytes(std::span{green}));
+            ASSERT_TRUE(a && b);
+
+            // The vertex view never changes. The fragment slot has its own budget.
+            constexpr fungl::Rectangle box{.size = {4, 4}};
+
+            for (auto i = 0UZ; i < 3970UZ; ++i)
+            {
+                window_->draw(box, {.shader = i % 2 == 0 ? *a : *b});
+            }
+
+            const auto result = window_->display();
+            ASSERT_FALSE(result);
+            EXPECT_EQ(result.error().code, fungl::ErrorCode::PresentationFailed);
+        }
+
         auto rejectTooManyViews() -> void
         {
             // Exceed the last valid dynamic offset by one push. Reject before
@@ -297,9 +321,18 @@ namespace
 
         auto prepareLayers() -> void
         {
+            // The browser samples both white boxes as magenta only if the
+            // popup keeps this binding after the local shader goes away.
+            const auto shader = test::CreateEffect(*window_, true);
+            ASSERT_TRUE(shader) << shader.error().message;
+            constexpr std::array magenta{1.0F, 0.0F, 1.0F, 1.0F};
+            const auto binding = shader->bind(std::as_bytes(std::span{magenta}));
+            ASSERT_TRUE(binding) << binding.error().message;
+            ASSERT_TRUE(popup_.setShader(popup_.root(), *binding));
+
             // The level covers the left half of the popup's first box.
             constexpr fungl::Rectangle player{.position = {.x = 8, .y = 8}, .size = {.width = 16, .height = 16}, .color = {.r = 0, .g = 1, .b = 1}};
-            constexpr fungl::Rectangle title{.size = {.width = 16, .height = 16}, .color = {.r = 1, .g = 0, .b = 1}};
+            constexpr fungl::Rectangle title{.size = {.width = 16, .height = 16}};
             std::ignore = level_.add(player);
             ASSERT_TRUE(popup_.add(popup_.root(), title));
             const auto button = popup_.add(popup_.root(), title);
@@ -337,6 +370,7 @@ GPU_TEST_F(Triangle, PresentsColoredTriangle)
 {
 #ifdef __EMSCRIPTEN__
     ASSERT_NO_FATAL_FAILURE(rejectTooManyViews());
+    ASSERT_NO_FATAL_FAILURE(rejectTooManyFragmentPushes());
 #endif
 
     // Grow the batch to 1,026 triangles, clear without drawing, switch textures 5,000 times, then reuse the buffer.

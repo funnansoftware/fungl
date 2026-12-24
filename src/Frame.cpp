@@ -1,10 +1,18 @@
+module;
+
+#include <SDL3/SDL.h>
+
 module fungl:frame;
 
 import std;
 import :draw_list;
 import :error;
 import :render_snapshot;
-import :render_state;
+import :clip_rect;
+import :shader_program;
+import :shader_binding;
+import :transform_2d;
+import :view_schedule;
 
 namespace fungl::detail
 {
@@ -17,7 +25,9 @@ namespace fungl::detail
         {
             DrawList before;
             std::shared_ptr<const RenderSnapshot> retained;
-            RenderState state;
+            Transform2D transform;
+            std::optional<ClipRect> clip;
+            std::shared_ptr<const ViewSchedule> views;
         };
 
         // The WebGPU budget and the renderer must agree on exactly which
@@ -38,10 +48,31 @@ namespace fungl::detail
             }
         };
 
+        // The fragment slot keeps its bytes until the next push, even when a
+        // built-in pipeline that ignores it was used between two custom draws.
+        struct FragmentBinding
+        {
+            std::span<const std::byte> current;
+
+            [[nodiscard]] auto change(const BoundShader& binding) noexcept -> bool
+            {
+                const std::span<const std::byte> next{binding.parameters};
+
+                if (std::empty(next) || std::data(next) == std::data(current) || std::ranges::equal(current, next))
+                {
+                    return false;
+                }
+
+                current = next;
+                return true;
+            }
+        };
+
         // Only the first layerCount entries belong to this frame. The rest keep their storage for later frames.
         std::vector<Layer> layers;
         std::size_t layerCount{};
         DrawList immediate;
+        bool usePainter{};
 
         [[nodiscard]] auto submitted() noexcept -> std::span<Layer>
         {
@@ -53,12 +84,15 @@ namespace fungl::detail
             return std::span{layers}.first(layerCount);
         }
 
-        auto append(std::shared_ptr<const RenderSnapshot> snapshot, RenderState state = {}) -> void
+        auto append(std::shared_ptr<const RenderSnapshot> snapshot, Transform2D transform = {}, std::optional<ClipRect> clip = {},
+                    std::shared_ptr<const ViewSchedule> views = {}) -> void
         {
             auto& layer = layerCount == std::size(layers) ? layers.emplace_back() : layers[layerCount];
             std::swap(immediate, layer.before);
             layer.retained = std::move(snapshot);
-            layer.state = state;
+            layer.transform = transform;
+            layer.clip = clip;
+            layer.views = std::move(views);
             ++layerCount;
         }
 
@@ -71,19 +105,72 @@ namespace fungl::detail
             {
                 layer.before.clear();
                 layer.retained.reset();
+                layer.views.reset();
                 std::swap(immediate, layer.before);
             }
 
             layerCount = 0;
+            usePainter = false;
         }
 
-        [[nodiscard]] auto status() const -> std::expected<void, Error>
+        [[nodiscard]] auto ordered(const Layer& layer) const noexcept -> bool
         {
-            for (const auto& layer : submitted())
+            if (usePainter || !layer.views || std::empty(layer.views->draws))
             {
-                if (auto result = layer.before.status(); !result)
+                return false;
+            }
+
+            return !layer.views->finalOnly || (&layer == &submitted().back() && std::empty(SubmittedTriangles(immediate)));
+        }
+
+        [[nodiscard]] auto status(ShaderTarget target) -> std::expected<void, Error>
+        {
+            const auto checkShaders = [&](const auto& runs) -> std::expected<void, Error>
+            {
+                for (const auto& run : runs)
+                {
+                    const auto* binding = ShaderAccess::get(run.shader);
+
+                    if (binding != nullptr && binding->program->target != target)
+                    {
+                        return std::unexpected{
+                            Error{.code = ErrorCode::IncompatibleShader, .message = "Shader target format does not match this window"}};
+                    }
+                }
+
+                return {};
+            };
+            const auto checkImmediate = [&](const DrawList& list) -> std::expected<void, Error>
+            {
+                const auto prefix =
+                    ClipRuns(list) | std::views::take_while([limit = ErrorTriangle(list)](const auto& run) { return run.firstTriangle < limit; });
+
+                if (auto result = checkShaders(prefix); !result)
                 {
                     return result;
+                }
+
+                return list.status();
+            };
+
+            for (const auto& layer : submitted())
+            {
+                if (auto result = checkImmediate(layer.before); !result)
+                {
+                    return result;
+                }
+
+                if (layer.views)
+                {
+                    if (auto result = checkShaders(layer.views->ranges); !result)
+                    {
+                        return result;
+                    }
+
+                    if (layer.views->error)
+                    {
+                        return std::unexpected{*layer.views->error};
+                    }
                 }
 
                 if (layer.retained && !layer.retained->layout->status)
@@ -92,17 +179,22 @@ namespace fungl::detail
                 }
             }
 
-            if (auto result = immediate.status(); !result)
+            if (auto result = checkImmediate(immediate); !result)
             {
                 return result;
             }
 
 #ifdef __EMSCRIPTEN__
+            if (!selectFragmentOrder(1024UZ * 1024 - 32 * 1024))
+            {
+                return std::unexpected{Error{.code = ErrorCode::PresentationFailed, .message = "Too many fragment uniforms for a WebGPU frame"}};
+            }
+
             // SDL WebGPU uses 256-byte offsets into a 1 MiB vertex uniform
             // buffer. Its entire 32 KiB binding must fit at the last offset.
             constexpr auto maxViews = ((1024UZ * 1024 - 32 * 1024) / 256) + 1;
 
-            if (layerCount > (maxViews - 1) / 2 && countViews() > maxViews)
+            if (countViews() > maxViews)
             {
                 return std::unexpected{Error{.code = ErrorCode::PresentationFailed, .message = "Too many view changes for a WebGPU frame"}};
             }
@@ -110,6 +202,71 @@ namespace fungl::detail
 
             return {};
         }
+
+#if defined(__EMSCRIPTEN__) || defined(FUNGL_RENDER_STATS)
+        // Grouping programs can increase fragment pushes. Fall back to the
+        // original schedule if it lets this entire frame fit the device budget.
+        [[nodiscard]] auto selectFragmentOrder(std::size_t lastOffset) noexcept -> bool
+        {
+            usePainter = false;
+
+            if (fitsFragmentBudget(lastOffset))
+            {
+                return true;
+            }
+
+            usePainter = true;
+            return fitsFragmentBudget(lastOffset);
+        }
+
+        [[nodiscard]] auto fitsFragmentBudget(std::size_t lastOffset) const noexcept -> bool
+        {
+            FragmentBinding fragment;
+            std::size_t offset{};
+            const auto fits = [&](const ShaderBinding& shader)
+            {
+                if (const auto* binding = ShaderAccess::get(shader); binding && fragment.change(*binding))
+                {
+                    // SDL reserves a 32 KiB binding at every 256-byte aligned offset.
+                    if (offset > lastOffset)
+                    {
+                        return false;
+                    }
+
+                    offset += ((std::size(fragment.current) + 255) / 256) * 256;
+                }
+
+                return true;
+            };
+            const auto check = [&](const auto& run) { return fits(run.shader); };
+
+            for (const auto& layer : submitted())
+            {
+                if (!std::ranges::all_of(ClipRuns(layer.before), check))
+                {
+                    return false;
+                }
+
+                if (ordered(layer))
+                {
+                    for (const auto& draw : layer.views->draws)
+                    {
+                        if (!fits(layer.views->ranges[draw.view].shader))
+                        {
+                            return false;
+                        }
+                    }
+                }
+                else if (layer.views && !std::ranges::all_of(layer.views->ranges, check))
+                {
+                    return false;
+                }
+            }
+
+            return std::ranges::all_of(ClipRuns(immediate), check);
+        }
+
+#endif
 
 #ifdef __EMSCRIPTEN__
         // Match recordFrame's uniform changes without disturbing pending
@@ -135,7 +292,17 @@ namespace fungl::detail
 
                 if (layer.retained && layer.retained->layout->count != 0)
                 {
-                    visit(layer.state.transform);
+                    if (layer.views)
+                    {
+                        for (const auto& range : layer.views->ranges)
+                        {
+                            visit(range.transform);
+                        }
+                    }
+                    else
+                    {
+                        visit(layer.transform);
+                    }
                 }
             }
 
