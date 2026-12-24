@@ -786,11 +786,11 @@ GPU_TEST(Scene, NestedViewsRestoreSiblingStateAndPreservePainterOrder)
     const fungl::RenderState outer{.transform = {.tx = 4, .ty = 2},
                                    .viewport = fungl::Viewport{.position = {.x = 16, .y = 12}, .size = {.width = 112, .height = 80}},
                                    .camera = fungl::Camera{.position = fungl::Point{.x = 48, .y = 36}}};
+    constexpr fungl::RenderState scenePlacement{.transform = {.tx = 6, .ty = 4}};
     const auto submit = [&](const auto& source)
     {
         const fungl::RenderScope scope{*window, outer};
-        constexpr fungl::RenderState placement{.transform = {.tx = 6, .ty = 4}};
-        window->draw(source, placement);
+        window->draw(source, scenePlacement);
         window->draw(marker);
     };
     submit(scene);
