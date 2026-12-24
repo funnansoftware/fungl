@@ -202,8 +202,12 @@ Press Ctrl+C in the terminal to stop the server.
   into one steering direction. The [game loop](meteorcourier/Game.cpp) handles
   collisions in fixed coordinates. The [ship](meteorcourier/Ship.cpp) groups
   its hull and exhaust under one scene root so they bank together. Only the
-  flame changes frames. The [renderer](meteorcourier/View.cpp) scrolls three
-  retained layers of stars and fits the playfield to the window at draw time.
+  flame changes frames. The [window](meteorcourier/main.cpp) uses
+  `Game::Playfield` as its logical size so the 1280 × 720 game and HUD
+  scale together on resize. The [renderer](meteorcourier/View.cpp) gives each
+  of three retained star layers its own camera with `fungl::RenderScope`.
+  Both copies of each layer scroll together. The scope ends before the
+  renderer draws the ship.
 - **Text Editor** stores the [document](texteditor/Document.cpp) as a vector
   of lines. Its [view](texteditor/View.cpp) reuses one `fungl::Text` per
   visible row and assigns the visible columns directly to `line.text`.
