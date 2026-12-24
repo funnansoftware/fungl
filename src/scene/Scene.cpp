@@ -139,6 +139,29 @@ namespace fungl::scene
             publish(list, state);
         }
 
+    private:
+        auto describeLeaf(Description& result, const Node& node, std::size_t group) const -> void
+        {
+            if (!node.entry)
+            {
+                return;
+            }
+
+            if (std::empty(result.ranges) || result.ranges.back().group != group)
+            {
+                result.ranges.push_back({.first = *node.entry, .group = group});
+            }
+
+            if (optimizedCount != 0 && nodes[node.parent].renderOrder == RenderOrder::Optimized)
+            {
+                // Check the actual sibling link. Even an empty or hidden subgroup
+                // separates runs, as does a hidden leaf between visible siblings.
+                const auto previous = node.previous;
+                const bool begins = previous == End || !nodes[previous].entry || !nodes[previous].effective;
+                result.candidates.push_back({.leaf = *node.entry, .beginsRun = begins});
+            }
+        }
+
         // Build the visible painter-order ranges only when the list requests them.
         // Parent links in the description double as the stack of entered views.
         auto describe(Description& result) const -> void override
@@ -160,19 +183,7 @@ namespace fungl::scene
                         group = std::size(result.groups);
                     }
 
-                    if (node.entry && (std::empty(result.ranges) || result.ranges.back().group != group))
-                    {
-                        result.ranges.push_back({.first = *node.entry, .group = group});
-                    }
-
-                    if (node.entry && optimizedCount != 0 && nodes[node.parent].renderOrder == RenderOrder::Optimized)
-                    {
-                        // Check the actual sibling link. Even an empty or hidden subgroup
-                        // separates runs, as does a hidden leaf between visible siblings.
-                        const auto previous = node.previous;
-                        const bool begins = previous == End || !nodes[previous].entry || !nodes[previous].effective;
-                        result.candidates.push_back({.leaf = *node.entry, .beginsRun = begins});
-                    }
+                    describeLeaf(result, node, group);
 
                     if (node.first != End)
                     {
@@ -207,6 +218,7 @@ namespace fungl::scene
             }
         }
 
+    public:
         [[nodiscard]] auto id(std::size_t index) const noexcept -> NodeId
         {
             NodeId result;

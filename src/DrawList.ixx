@@ -288,7 +288,7 @@ export namespace fungl
         {
             if (!error_)
             {
-                error_ = std::make_shared<const RecordedError>(RecordedError{std::move(error), std::size(triangles_)});
+                error_ = std::make_shared<const RecordedError>(RecordedError{.diagnostic = std::move(error), .triangle = std::size(triangles_)});
             }
         }
 

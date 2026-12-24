@@ -12,6 +12,7 @@ namespace fungl::detail
 {
     // Resolved ranges use the same triangle offsets as a retained layout.
     // Only changes in transform, clip or shader introduce a new boundary.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
     struct ViewSchedule
     {
         struct Range
@@ -19,7 +20,7 @@ namespace fungl::detail
             std::size_t firstTriangle{};
             Transform2D transform;
             std::optional<ClipRect> clip;
-            ShaderBinding shader{};
+            ShaderBinding shader;
         };
 
         // A reordered draw references the original vertex interval and retained

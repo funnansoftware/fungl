@@ -32,7 +32,8 @@ namespace test
 
     extern "C++" [[nodiscard]] auto LastSubmission(const fungl::Window& window) noexcept -> Submission;
     extern "C++" [[nodiscard]] auto ObservePending(fungl::Window& window) noexcept -> std::weak_ptr<const fungl::DrawList>;
-    extern "C++" [[nodiscard]] auto CaptureFrame(const fungl::Window& window, fungl::Size windowSize = {256, 128}, fungl::Size pixels = {256, 128})
+    extern "C++" inline constexpr fungl::Size CaptureSize{.width = 256, .height = 128};
+    extern "C++" [[nodiscard]] auto CaptureFrame(const fungl::Window& window, fungl::Size windowSize = CaptureSize, fungl::Size pixels = CaptureSize)
         -> std::expected<fungl::Image, fungl::Error>;
     extern "C++" [[nodiscard]] auto ResolveMapping(fungl::Size windowSize, std::optional<fungl::Size> logicalSize,
                                                    std::initializer_list<fungl::RenderState> states = {}) noexcept -> fungl::ViewMapping;

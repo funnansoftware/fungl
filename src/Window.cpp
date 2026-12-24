@@ -276,11 +276,6 @@ namespace fungl
         return surface_ ? surface_->root : empty;
     }
 
-    auto Window::resolve(const RenderState& state) const noexcept -> detail::ResolvedState
-    {
-        return detail::ResolveState(currentState(), state);
-    }
-
     auto Window::statePush(const RenderState& state) -> void
     {
         if (!isOpen())
@@ -289,7 +284,7 @@ namespace fungl
         }
 
         auto& states = surface_->states;
-        detail::StateEntry entry{state, resolve(state)};
+        detail::StateEntry entry{.local = state, .resolved = detail::ResolveState(currentState(), state)};
 
         if (std::size(states) < states.capacity()) [[likely]]
         {
@@ -532,7 +527,8 @@ namespace fungl
             if (validate(state, true))
             {
                 const auto surface = surface_;
-                appendRetained(surface, list, state);
+                // Snapshotting the list can grow the stack through a new-handler.
+                appendRetained(surface, list, detail::ResolvedState{state});
             }
         }
     }
@@ -545,11 +541,9 @@ namespace fungl
             return;
         }
 
-        // Snapshotting may grow the stack through a new-handler.
-        const auto base = state;
         auto snapshot = list.snapshot();
-        auto views = list.schedule(base);
-        surface->pending.append(std::move(snapshot), base.transform, base.clip, std::move(views));
+        auto views = list.schedule(state);
+        surface->pending.append(std::move(snapshot), state.transform, state.clip, std::move(views));
     }
 
     auto Window::validate(const detail::ResolvedState& state, bool retained) -> bool
@@ -597,7 +591,7 @@ namespace fungl
     {
         if (isOpen())
         {
-            const auto resolved = resolve(state);
+            const auto resolved = detail::ResolveState(currentState(), std::move(state));
 
             if (validate(resolved, true))
             {

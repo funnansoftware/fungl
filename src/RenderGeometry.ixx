@@ -42,7 +42,7 @@ namespace fungl::detail
         [[nodiscard]] auto errorTriangle() const noexcept -> std::size_t
         {
             const auto* list = std::get_if<DrawList>(&data);
-            return list ? ErrorTriangle(*list) : 0;
+            return list != nullptr ? ErrorTriangle(*list) : 0;
         }
 
         [[nodiscard]] auto count() const noexcept -> std::size_t;

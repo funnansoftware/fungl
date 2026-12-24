@@ -13,7 +13,16 @@ export namespace fungl::detail
 {
     class SceneViews
     {
+    public:
+        SceneViews(const SceneViews&) = delete;
+        SceneViews(SceneViews&&) = delete;
+        auto operator=(const SceneViews&) -> SceneViews& = delete;
+        auto operator=(SceneViews&&) -> SceneViews& = delete;
+
     protected:
+        SceneViews() = default;
+        ~SceneViews() = default;
+
         struct Group
         {
             std::size_t parent{};
@@ -48,7 +57,6 @@ export namespace fungl::detail
         static auto attach(RenderList& list, std::shared_ptr<const SceneViews> views) noexcept -> void;
         static auto update(RenderList& list, std::size_t slot, std::optional<Viewport> viewport, std::optional<Camera> camera,
                            const std::optional<ShaderBinding>& shader) noexcept -> void;
-        ~SceneViews() = default;
 
     private:
         friend class fungl::RenderList;

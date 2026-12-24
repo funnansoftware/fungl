@@ -11,8 +11,11 @@ namespace
     using RenderScope = test::InputWindow;
     constexpr fungl::Triangle Marker{{.x = 2, .y = 3}, {.x = 10, .y = 3}, {.x = 2, .y = 10}, fungl::Color{.r = 1}};
     constexpr fungl::RenderState Shift{.transform = {.tx = 5}};
-    constexpr fungl::Viewport Pane{.position = {10, 20}, .size = {100, 80}};
-    constexpr fungl::Camera Zoom{.position = fungl::Point{2, 3}, .zoom = 2};
+    constexpr fungl::Viewport Pane{.position = {.x = 10, .y = 20}, .size = {.width = 100, .height = 80}};
+    constexpr fungl::Point Eye{.x = 2, .y = 3};
+    constexpr fungl::Point Shifted{.x = 7, .y = 3};
+    constexpr fungl::Point Inset{.x = 12, .y = 23};
+    constexpr fungl::Camera Zoom{.position = Eye, .zoom = 2};
 
     static_assert(!std::is_copy_constructible_v<fungl::RenderScope>);
     static_assert(!std::is_move_constructible_v<fungl::RenderScope>);
@@ -47,7 +50,7 @@ namespace
                                  for (const auto& triangle : list.triangles())
                                  {
                                      const auto& vertex = triangle.front();
-                                     positions.push_back({vertex.x, vertex.y});
+                                     positions.push_back({.x = vertex.x, .y = vertex.y});
                                  }
                              }});
         EXPECT_EQ(positions, std::vector<fungl::Point>(expected));
@@ -64,7 +67,8 @@ namespace
 
 GPU_TEST_F(RenderScope, ExplicitManualAndScopedDrawsCaptureTheSameOverrides)
 {
-    fungl::RenderState view{.transform = {.tx = 4, .ty = 5}};
+    constexpr fungl::Transform2D placement{.tx = 4, .ty = 5};
+    fungl::RenderState view{.transform = placement};
     view.camera = Zoom;
     view.viewport = Pane;
     window().draw(Marker, view);
@@ -86,18 +90,20 @@ GPU_TEST_F(RenderScope, ExplicitManualAndScopedDrawsCaptureTheSameOverrides)
     window().draw(Marker);
 
     {
-        const fungl::RenderScope scoped{window(), {.transform = {.tx = 4, .ty = 5}, .viewport = Pane, .camera = Zoom}};
+        const fungl::RenderScope scoped{window(), {.transform = placement, .viewport = Pane, .camera = Zoom}};
         window().draw(Marker);
     }
 
-    ExpectMarkers(window(), {{68, 70}, {68, 70}, {16, 28}, {68, 70}, {2, 3}, {68, 70}});
+    constexpr fungl::Point zoomed{.x = 68, .y = 70};
+    constexpr fungl::Point unzoomed{.x = 16, .y = 28};
+    ExpectMarkers(window(), {zoomed, zoomed, unzoomed, zoomed, Eye, zoomed});
     EXPECT_TRUE(window().display());
 }
 
 GPU_TEST_F(RenderScope, ChildViewportResetsCameraAndObjectPlacementBeforeApplyingItsOwnFields)
 {
     const fungl::RenderScope parent{window(), {.transform = {.tx = 300, .ty = 200}, .viewport = Pane, .camera = Zoom}};
-    constexpr fungl::Viewport cropped{.position = {-10, -12}, .size = {81, 61}};
+    constexpr fungl::Viewport cropped{.position = {.x = -10, .y = -12}, .size = {.width = 81, .height = 61}};
     constexpr fungl::RenderState child{.transform = {.tx = 10, .ty = 12}, .viewport = cropped};
     window().draw(Marker, child);
 
@@ -119,8 +125,30 @@ GPU_TEST_F(RenderScope, ChildViewportResetsCameraAndObjectPlacementBeforeApplyin
     }
 
     // Triangle inspection includes geometry beyond the clip.
-    ExpectMarkers(window(), {{12, 23}, {12, 23}, {-16.5F, 7.5F}});
+    constexpr fungl::Point zoomed{.x = -16.5F, .y = 7.5F};
+    ExpectMarkers(window(), {Inset, Inset, zoomed});
     EXPECT_TRUE(window().display());
+}
+
+namespace
+{
+    auto DrawWithNestedStates(fungl::Window& window, fungl::DrawList& list) -> void
+    {
+        constexpr int depth = 32;
+
+        for (int i = 0; i < depth; ++i)
+        {
+            window.statePush({.transform = {.tx = 1}});
+        }
+
+        list.draw(Marker);
+        window.draw(Marker);
+
+        for (int i = 0; i < depth; ++i)
+        {
+            window.statePop();
+        }
+    }
 }
 
 GPU_TEST_F(RenderScope, StackGrowthInsideADrawPreservesTheCaptureAndAnExceptionRestoresTheParent)
@@ -128,20 +156,7 @@ GPU_TEST_F(RenderScope, StackGrowthInsideADrawPreservesTheCaptureAndAnExceptionR
     window().statePush(Shift);
     const Callback composite{[&](fungl::DrawList& list)
                              {
-                                 constexpr int depth = 32;
-
-                                 for (int i = 0; i < depth; ++i)
-                                 {
-                                     window().statePush({.transform = {.tx = 1}});
-                                 }
-
-                                 list.draw(Marker);
-                                 window().draw(Marker);
-
-                                 for (int i = 0; i < depth; ++i)
-                                 {
-                                     window().statePop();
-                                 }
+                                 DrawWithNestedStates(window(), list);
 
                                  const fungl::RenderScope inset{window(), {.viewport = Pane}};
                                  window().draw(Marker);
@@ -151,8 +166,13 @@ GPU_TEST_F(RenderScope, StackGrowthInsideADrawPreservesTheCaptureAndAnExceptionR
     EXPECT_THROW(window().draw(composite), std::runtime_error);
     window().draw(Marker);
     window().statePop();
-    ExpectMarkers(window(), {{7, 3}, {39, 3}, {12, 23}, {7, 3}, {7, 3}});
-    EXPECT_TRUE(window().display());
+    constexpr fungl::Point nested{.x = 39, .y = 3};
+    ExpectMarkers(window(), {Shifted, nested, Inset, Shifted, Shifted});
+
+    if (const auto displayed = window().display(); !displayed)
+    {
+        FAIL() << displayed.error().message;
+    }
 }
 
 GPU_TEST_F(RenderScope, InvalidOverridesAreRejectedOnlyWhenUsedAndBeforeUserCode)
@@ -163,7 +183,7 @@ GPU_TEST_F(RenderScope, InvalidOverridesAreRejectedOnlyWhenUsedAndBeforeUserCode
     constexpr auto infinity = std::numeric_limits<float>::infinity();
 
     for (const auto& camera : {fungl::Camera{.zoom = 0}, fungl::Camera{.zoom = -1}, fungl::Camera{.rotation = infinity},
-                               fungl::Camera{.position = fungl::Point{infinity, 0}}})
+                               fungl::Camera{.position = fungl::Point{.x = infinity, .y = 0}}})
     {
         const fungl::RenderScope invalid{window(), {.camera = camera}};
         window().draw(Marker, {.camera = fungl::Camera{}});
@@ -174,7 +194,7 @@ GPU_TEST_F(RenderScope, InvalidOverridesAreRejectedOnlyWhenUsedAndBeforeUserCode
         ExpectFailure(window(), fungl::ErrorCode::InvalidTransform);
     }
 
-    constexpr fungl::RenderState invalidClip{.viewport = fungl::Viewport{.position = {0, infinity}, .size = {10, 10}}};
+    constexpr fungl::RenderState invalidClip{.viewport = fungl::Viewport{.position = {.x = 0, .y = infinity}, .size = {.width = 10, .height = 10}}};
     window().draw(source, invalidClip);
     window().draw(record, invalidClip);
     ExpectFailure(window(), fungl::ErrorCode::InvalidClip);
@@ -210,17 +230,18 @@ GPU_TEST_F(RenderScope, ClearingAndDisplayingFramesPreserveTheStackAndErrorOrder
     window().draw(Marker, invalid);
     window().clear();
     window().draw(Marker);
-    ExpectMarkers(window(), {{7, 3}});
+    ExpectMarkers(window(), {Shifted});
     ASSERT_TRUE(window().display());
     window().draw(Marker);
-    ExpectMarkers(window(), {{7, 3}});
+    ExpectMarkers(window(), {Shifted});
 }
 
 GPU_TEST_F(RenderScope, WrapperFollowsItsOriginalSurfaceAcrossTwoWindowMoves)
 {
     auto other = fungl::Window::create();
     ASSERT_TRUE(other) << other.error().message;
-    other->statePush({.transform = {.ty = 9}});
+    constexpr fungl::RenderState vertical{.transform = {.ty = 9}};
+    other->statePush(vertical);
 
     {
         const fungl::RenderScope first{window(), Shift};
@@ -232,8 +253,9 @@ GPU_TEST_F(RenderScope, WrapperFollowsItsOriginalSurfaceAcrossTwoWindowMoves)
     other->draw(Marker);
     window().draw(Marker);
     window().statePop();
-    ExpectMarkers(*other, {{7, 3}, {2, 3}});
-    ExpectMarkers(window(), {{2, 12}, {2, 12}});
+    constexpr fungl::Point down{.x = 2, .y = 12};
+    ExpectMarkers(*other, {Shifted, Eye});
+    ExpectMarkers(window(), {down, down});
 }
 
 GPU_TEST_F(RenderScope, ClosingWithAnActiveWrapperReleasesTheSurfaceAndLeavesAReplacementAlone)
@@ -260,42 +282,60 @@ GPU_TEST_F(RenderScope, ClosingWithAnActiveWrapperReleasesTheSurfaceAndLeavesARe
 
     window().draw(Marker);
     window().statePop();
-    ExpectMarkers(window(), {{7, 3}});
+    ExpectMarkers(window(), {Shifted});
+}
+
+namespace
+{
+    constexpr fungl::Size Logical{.width = 1280, .height = 720};
+    constexpr fungl::Size Target{.width = 1024, .height = 768};
+    constexpr fungl::Point Margin{.x = 10, .y = 10};
+
+    auto CheckInvalidSizes() -> void
+    {
+        for (const auto invalid : {fungl::Size{.width = 0, .height = 720}, fungl::Size{.width = 1280, .height = -1}})
+        {
+            const auto failed = fungl::Window::create({.logicalSize = invalid});
+            ASSERT_FALSE(failed);
+            EXPECT_EQ(failed.error().code, fungl::ErrorCode::WindowCreationFailed);
+        }
+    }
+
+    auto CheckResponsiveRoot(const fungl::Window& window) -> void
+    {
+        const auto responsive = window.viewMapping();
+        ASSERT_TRUE(responsive) << responsive.error().message;
+        const auto size = window.size();
+        ASSERT_TRUE(size) << size.error().message;
+        EXPECT_EQ(responsive->size(), *size);
+        EXPECT_EQ(responsive->toLocal(Margin, Target), Margin);
+    }
+
+    auto CheckFixedRoot(const fungl::Window& game) -> void
+    {
+        const auto root = game.viewMapping();
+        ASSERT_TRUE(root) << root.error().message;
+        EXPECT_EQ(root->size(), Logical);
+        EXPECT_FALSE(root->toLocal(Margin, Target));
+        EXPECT_EQ(root->toLocal({380, 60}, {1920, 720}), (fungl::Point{60, 60}));
+    }
 }
 
 GPU_TEST_F(RenderScope, FixedAndResponsiveRootsUseDifferentMappingsAndSnapshotsSurvivePops)
 {
-    for (const auto invalid : {fungl::Size{0, 720}, fungl::Size{1280, -1}})
-    {
-        const auto failed = fungl::Window::create({.logicalSize = invalid});
-        ASSERT_FALSE(failed);
-        EXPECT_EQ(failed.error().code, fungl::ErrorCode::WindowCreationFailed);
-    }
+    CheckInvalidSizes();
+    CheckResponsiveRoot(window());
 
-    const auto responsive = window().viewMapping();
-    ASSERT_TRUE(responsive) << responsive.error().message;
-    const auto size = window().size();
-    ASSERT_TRUE(size) << size.error().message;
-    EXPECT_EQ(responsive->size(), *size);
-    constexpr fungl::Size target{1024, 768};
-    constexpr fungl::Point margin{10, 10};
-    EXPECT_EQ(responsive->toLocal(margin, target), margin);
-
-    constexpr fungl::Size logical{1280, 720};
-    auto game = fungl::Window::create({.logicalSize = logical});
+    auto game = fungl::Window::create({.logicalSize = Logical});
     ASSERT_TRUE(game) << game.error().message;
-    const auto root = game->viewMapping();
-    ASSERT_TRUE(root) << root.error().message;
-    EXPECT_EQ(root->size(), logical);
-    EXPECT_FALSE(root->toLocal(margin, target));
+    CheckFixedRoot(*game);
     game->statePush({.viewport = Pane, .camera = Zoom});
     const auto saved = game->viewMapping();
     game->statePop();
     ASSERT_TRUE(saved) << saved.error().message;
     EXPECT_EQ(saved->size(), Pane.size);
-    EXPECT_EQ(saved->toLocal({48, 144}, target), (fungl::Point{2, 3}));
+    EXPECT_EQ(saved->toLocal({48, 144}, Target), (fungl::Point{2, 3}));
     EXPECT_EQ(saved->toLocal({380, 60}, {1920, 720}), (fungl::Point{2, 3}));
-    EXPECT_EQ(root->toLocal({380, 60}, {1920, 720}), (fungl::Point{60, 60}));
 }
 
 GPU_TEST_F(RenderScope, ResponsiveResizeRefreshesTheCameraBeforeSynchronousRedrawAndPreservesCapturedDraws)
@@ -343,14 +383,14 @@ GPU_TEST_F(RenderScope, ResponsiveResizeRefreshesTheCameraBeforeSynchronousRedra
     window().handleEvent(nullptr);
 
     const auto midpoint = [](fungl::Size size)
-    { return fungl::Point{static_cast<float>(size.width) * 0.5F, static_cast<float>(size.height) * 0.5F}; };
+    { return fungl::Point{.x = static_cast<float>(size.width) / 2, .y = static_cast<float>(size.height) / 2}; };
     const auto before = midpoint(original);
     const auto after = midpoint(resized);
     ExpectMarkers(window(), {before, after});
     const auto active = window().viewMapping();
     ASSERT_TRUE(active) << active.error().message;
     EXPECT_EQ(active->toLocal(after, resized), Zoom.position);
-    const fungl::Point replayPoint{Zoom.position->x + (after.x - before.x) / Zoom.zoom, Zoom.position->y + (after.y - before.y) / Zoom.zoom};
+    const fungl::Point replayPoint{.x = Eye.x + ((after.x - before.x) / Zoom.zoom), .y = Eye.y + ((after.y - before.y) / Zoom.zoom)};
     EXPECT_EQ(recorded->toLocal(after, resized), replayPoint);
     ASSERT_TRUE(window().processEvents());
     EXPECT_TRUE(window().display());

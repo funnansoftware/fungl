@@ -103,7 +103,7 @@ export namespace fungl
 
         auto draw(const Drawable auto& object, RenderState state) -> void
         {
-            drawResolved(object, resolve(state));
+            drawResolved(object, detail::ResolveState(currentState(), std::move(state)));
         }
 
         auto draw(const RenderList& list) -> void;
@@ -111,12 +111,13 @@ export namespace fungl
 
         auto draw(const RenderListSource auto& source) -> void
         {
-            drawSource(source, currentState());
+            // Keep the stack snapshot alive across a reentrant getter.
+            drawSource(source, detail::ResolvedState{currentState()});
         }
 
         auto draw(const RenderListSource auto& source, RenderState state) -> void
         {
-            drawSource(source, resolve(state));
+            drawSource(source, detail::ResolveState(currentState(), std::move(state)));
         }
 
         [[nodiscard]] auto display() -> std::expected<void, Error>;
@@ -132,11 +133,10 @@ export namespace fungl
 
         [[nodiscard]] auto activeState() const noexcept -> const detail::ResolvedState*;
         [[nodiscard]] auto currentState() const noexcept -> const detail::ResolvedState&;
-        [[nodiscard]] auto resolve(const RenderState& state) const noexcept -> detail::ResolvedState;
         [[nodiscard]] auto validate(const detail::ResolvedState& state, bool retained) -> bool;
         static auto appendRetained(const std::shared_ptr<Surface>& surface, const RenderList& list, const detail::ResolvedState& state) -> void;
 
-        auto drawSource(const RenderListSource auto& source, detail::ResolvedState state) -> void
+        auto drawSource(const RenderListSource auto& source, const detail::ResolvedState& state) -> void
         {
             if (!isOpen() || !validate(state, true))
             {

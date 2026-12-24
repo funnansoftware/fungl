@@ -14,16 +14,16 @@ namespace fungl::detail
     struct ResolvedState
     {
         Transform2D transform{};
-        std::optional<ClipRect> clip{};
+        std::optional<ClipRect> clip = std::nullopt;
         Size extent{};
         double x{};
         double y{};
         Transform2D view{};
         Transform2D model{};
-        ShaderBinding shader{};
+        ShaderBinding shader;
 
         [[nodiscard]] auto operator==(const ResolvedState&) const noexcept -> bool = default;
     };
 
-    [[nodiscard]] extern auto ResolveState(const ResolvedState& parent, const RenderState& local) noexcept -> ResolvedState;
+    [[nodiscard]] extern auto ResolveState(const ResolvedState& parent, RenderState local) noexcept -> ResolvedState;
 }

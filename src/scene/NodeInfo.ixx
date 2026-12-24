@@ -22,9 +22,9 @@ export extern "C++" namespace fungl::scene
         Transform2D worldTransform;
         bool visible{true};
         bool effectivelyVisible{true};
-        std::optional<Viewport> viewport{};
-        std::optional<Camera> camera{};
-        std::optional<ShaderBinding> shader{};
+        std::optional<Viewport> viewport = std::nullopt;
+        std::optional<Camera> camera = std::nullopt;
+        std::optional<ShaderBinding> shader = std::nullopt;
         RenderOrder renderOrder{RenderOrder::Painter};
     };
 }

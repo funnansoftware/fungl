@@ -20,6 +20,7 @@ import :window;
 
 namespace fungl::detail
 {
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
     struct StateEntry
     {
         RenderState local;

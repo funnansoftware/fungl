@@ -29,7 +29,13 @@ namespace fungl::detail
         [[nodiscard]] static auto lastRenderStats(const Window& window) noexcept -> test::RenderStats
         {
             const auto& stats = window.surface_->renderer.stats_;
-            return {stats.draws, stats.pipelineBinds, stats.vertexPushes, stats.fragmentPushes, stats.passes, stats.uploads, stats.textureBinds};
+            return {.draws = stats.draws,
+                    .pipelineBinds = stats.pipelineBinds,
+                    .vertexPushes = stats.vertexPushes,
+                    .fragmentPushes = stats.fragmentPushes,
+                    .passes = stats.passes,
+                    .uploads = stats.uploads,
+                    .textureBinds = stats.textureBinds};
         }
 
         [[nodiscard]] static auto selectFragmentOrder(Window& window, std::size_t lastOffset) noexcept -> bool
@@ -61,19 +67,20 @@ namespace fungl::detail
 
         // Replay the displayed frame with the same pipelines, buffers and views.
         // A separate color target keeps readback independent of desktop scaling and occlusion.
-        [[nodiscard]] static auto captureFrame(const Window& window, Size windowSize, Size size) -> std::expected<Image, Error>
+        [[nodiscard]] static auto captureFrame(const Window& window, Size windowSize, Size pixels) -> std::expected<Image, Error>
         {
             constexpr auto code = ErrorCode::PresentationFailed;
             constexpr auto rowAlignment = 256;
+            constexpr auto maxDimension = 8192;
             static_assert(sizeof(Pixel) == 4);
 
-            if (windowSize.width <= 0 || windowSize.height <= 0 || size.width <= 0 || size.height <= 0 || size.width > 8192 || size.height > 8192
-                || (size.width * sizeof(Pixel)) % rowAlignment != 0)
+            if (windowSize.width <= 0 || windowSize.height <= 0 || pixels.width <= 0 || pixels.height <= 0 || pixels.width > maxDimension
+                || pixels.height > maxDimension || (pixels.width * sizeof(Pixel)) % rowAlignment != 0)
             {
                 return std::unexpected{Error{.code = code, .message = "Invalid test capture dimensions"}};
             }
 
-            const auto bytes = static_cast<Uint32>(sizeof(Pixel) * size.width * size.height);
+            const auto bytes = static_cast<Uint32>(sizeof(Pixel) * pixels.width * pixels.height);
             const auto surface = window.surface_;
 
             if (!surface)
@@ -93,8 +100,8 @@ namespace fungl::detail
             }
 
             info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
-            info.width = static_cast<Uint32>(size.width);
-            info.height = static_cast<Uint32>(size.height);
+            info.width = static_cast<Uint32>(pixels.width);
+            info.height = static_cast<Uint32>(pixels.height);
             info.layer_count_or_depth = 1;
             info.num_levels = 1;
             const GPUTexture texture{SDL_CreateGPUTexture(device, &info), {device}};
@@ -124,7 +131,8 @@ namespace fungl::detail
             SDL_GPUColorTargetInfo target{};
             target.texture = texture.get();
 
-            if (auto result = surface->renderer.recordFrame(device, native, commands.get(), target, windowSize, size, surface->logicalSize); !result)
+            if (auto result = surface->renderer.recordFrame(device, native, commands.get(), target, windowSize, pixels, surface->logicalSize);
+                !result)
             {
                 return std::unexpected{std::move(result.error())};
             }
@@ -148,7 +156,7 @@ namespace fungl::detail
                 return SDLError(code, "Frame readback");
             }
 
-            auto image = Image::create(size);
+            auto image = Image::create(pixels);
 
             if (!image)
             {
@@ -209,7 +217,7 @@ namespace test
     extern "C++" auto ResolveMapping(fungl::Size windowSize, std::optional<fungl::Size> logicalSize,
                                      std::initializer_list<fungl::RenderState> states) noexcept -> fungl::ViewMapping
     {
-        fungl::detail::ResolvedState state{.extent = logicalSize.value_or(windowSize)};
+        fungl::detail::ResolvedState state{.extent = logicalSize.value_or(windowSize), .shader = {}};
 
         for (const auto& local : states)
         {
@@ -223,7 +231,7 @@ namespace test
                               std::optional<fungl::Viewport> viewport) noexcept -> std::pair<fungl::Transform2D, std::array<int, 4>>
     {
         const fungl::detail::RootMapping mapping{windowSize, logicalSize};
-        const auto state = fungl::detail::ResolveState({.extent = logicalSize.value_or(windowSize)}, {.viewport = viewport});
+        const auto state = fungl::detail::ResolveState({.extent = logicalSize.value_or(windowSize), .shader = {}}, {.viewport = viewport});
         return {mapping.transform(), mapping.scissor(state.clip, pixels)};
     }
 }

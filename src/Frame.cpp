@@ -185,14 +185,15 @@ namespace fungl::detail
             }
 
 #ifdef __EMSCRIPTEN__
-            if (!selectFragmentOrder(1024UZ * 1024 - 32 * 1024))
+            // SDL WebGPU reserves a 32 KiB binding in each 1 MiB uniform buffer.
+            constexpr auto lastOffset = (1024UZ * 1024) - (32 * 1024);
+
+            if (!selectFragmentOrder(lastOffset))
             {
                 return std::unexpected{Error{.code = ErrorCode::PresentationFailed, .message = "Too many fragment uniforms for a WebGPU frame"}};
             }
 
-            // SDL WebGPU uses 256-byte offsets into a 1 MiB vertex uniform
-            // buffer. Its entire 32 KiB binding must fit at the last offset.
-            constexpr auto maxViews = ((1024UZ * 1024 - 32 * 1024) / 256) + 1;
+            constexpr auto maxViews = (lastOffset / UniformAlignment) + 1;
 
             if (countViews() > maxViews)
             {
@@ -204,6 +205,8 @@ namespace fungl::detail
         }
 
 #if defined(__EMSCRIPTEN__) || defined(FUNGL_RENDER_STATS)
+        static constexpr auto UniformAlignment = 256UZ;
+
         // Grouping programs can increase fragment pushes. Fall back to the
         // original schedule if it lets this entire frame fit the device budget.
         [[nodiscard]] auto selectFragmentOrder(std::size_t lastOffset) noexcept -> bool
@@ -233,7 +236,8 @@ namespace fungl::detail
                         return false;
                     }
 
-                    offset += ((std::size(fragment.current) + 255) / 256) * 256;
+                    const auto slots = (std::size(fragment.current) + UniformAlignment - 1) / UniformAlignment;
+                    offset += slots * UniformAlignment;
                 }
 
                 return true;

@@ -15,7 +15,7 @@ namespace
 
     constexpr fungl::Triangle Shape{{.x = 2, .y = 3}, {.x = 10, .y = 3}, {.x = 2, .y = 10}, fungl::Color{.r = 1}};
     constexpr fungl::Transform2D Placement{.tx = 5, .ty = 6};
-    constexpr fungl::Viewport Pane{.position = {10, 20}, .size = {80, 60}};
+    constexpr fungl::Viewport Pane{.position = {.x = 10, .y = 20}, .size = {.width = 80, .height = 60}};
 
     [[nodiscard]] auto FillBinding(const fungl::Window& window) -> std::expected<fungl::ShaderBinding, fungl::Error>
     {
@@ -122,6 +122,13 @@ namespace
         ExpectSubtree(branch, true);
     }
 
+    auto ExpectWorldTransform(const Scene& scene, NodeId id, const fungl::Transform2D& world) -> void
+    {
+        const auto node = scene.node(id);
+        ASSERT_TRUE(node);
+        EXPECT_EQ(node->worldTransform, world);
+    }
+
     auto ExpectViewport(const Branch& branch, bool applied) -> void
     {
         const auto& [scene, root, target, group, leaves] = branch;
@@ -136,10 +143,27 @@ namespace
 
         for (const auto leaf : leaves)
         {
-            const auto child = scene.node(leaf);
-            ASSERT_TRUE(child);
-            EXPECT_EQ(child->worldTransform, world);
+            ExpectWorldTransform(scene, leaf, world);
         }
+    }
+
+    // Set the root transform before adding descendants so the staging buffer still needs to grow.
+    auto PrepareViewport(Branch& branch) -> void
+    {
+        ASSERT_TRUE(branch.scene.setTransform(branch.root, Placement));
+        Prepare(branch);
+    }
+
+    auto CheckViewportFailure(std::size_t ordinal) -> void
+    {
+        SCOPED_TRACE(ordinal);
+        Branch branch;
+        ASSERT_NO_FATAL_FAILURE(PrepareViewport(branch));
+        const auto apply = [&] { std::ignore = branch.scene.setViewport(branch.group, Pane); };
+        ASSERT_TRUE(test::ThrowsBadAlloc(apply, ordinal));
+        ExpectViewport(branch, false);
+        ASSERT_TRUE(branch.scene.setViewport(branch.group, Pane));
+        ExpectViewport(branch, true);
     }
 }
 
@@ -184,27 +208,15 @@ UNIT_TEST(SceneAllocation, FailedReparentPreservesLinksAndPlacementAndCanRetry)
 
 UNIT_TEST(SceneAllocation, FailedViewportEditPreservesInheritedPlacementAndCanRetry)
 {
-    // Set the root transform before adding descendants so the staging buffer still needs to grow.
-    const auto prepare = [](Branch& branch)
-    {
-        ASSERT_TRUE(branch.scene.setTransform(branch.root, Placement));
-        Prepare(branch);
-    };
     Branch baseline;
-    ASSERT_NO_FATAL_FAILURE(prepare(baseline));
+    ASSERT_NO_FATAL_FAILURE(PrepareViewport(baseline));
     const auto allocations = test::CountAllocations([&] { std::ignore = baseline.scene.setViewport(baseline.group, Pane); });
     ASSERT_GT(allocations, 0U);
     ExpectViewport(baseline, true);
 
     for (auto ordinal = 1UZ; ordinal <= allocations; ++ordinal)
     {
-        SCOPED_TRACE(ordinal);
-        Branch branch;
-        ASSERT_NO_FATAL_FAILURE(prepare(branch));
-        ASSERT_TRUE(test::ThrowsBadAlloc([&] { std::ignore = branch.scene.setViewport(branch.group, Pane); }, ordinal));
-        ExpectViewport(branch, false);
-        ASSERT_TRUE(branch.scene.setViewport(branch.group, Pane));
-        ExpectViewport(branch, true);
+        CheckViewportFailure(ordinal);
     }
 }
 

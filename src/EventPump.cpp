@@ -109,6 +109,22 @@ namespace fungl
         }
     }
 
+    auto Window::Context::routeResize(SDL_WindowID id) const -> std::expected<void, Error>
+    {
+        if (auto* target = findWindow(id))
+        {
+            // Refresh the root and the active stack before dispatching resize callbacks.
+            if (auto dimensions = target->size(); !dimensions)
+            {
+                return std::unexpected{std::move(dimensions.error())};
+            }
+
+            target->events.emplace_back(EventWindow{EventWindow::Type::Resized});
+        }
+
+        return {};
+    }
+
     auto Window::Context::pollEvents() -> std::expected<void, Error>
     {
         // A host that initialized gamepads before fungl may have consumed the initial connection events.
@@ -141,15 +157,11 @@ namespace fungl
                     enqueue(event.window.windowID, EventWindow{EventWindow::Type::Closed});
                     break;
                 case SDL_EVENT_WINDOW_RESIZED:
-                    if (auto* target = findWindow(event.window.windowID))
+                    if (auto result = routeResize(event.window.windowID); !result)
                     {
-                        if (auto dimensions = target->size(); !dimensions)
-                        {
-                            return std::unexpected{std::move(dimensions.error())};
-                        }
-
-                        target->events.emplace_back(EventWindow{EventWindow::Type::Resized});
+                        return result;
                     }
+
                     break;
                 case SDL_EVENT_WINDOW_FOCUS_GAINED:
                     // Track focus in queue order, even if several switches happened before polling.

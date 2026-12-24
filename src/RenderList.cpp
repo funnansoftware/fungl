@@ -46,6 +46,9 @@ namespace fungl
             std::size_t next{};
             bool described{};
 
+            auto resolve(const detail::SceneViews& source, const detail::ResolvedState& base) -> void;
+            auto appendRanges(const RenderList& list, const detail::RenderSnapshot::Layout& layout, detail::ViewSchedule& schedule) const -> void;
+
             auto invalidate() noexcept -> void
             {
                 // Drop obsolete bindings while keeping scratch capacity. Submitted
@@ -568,6 +571,93 @@ namespace fungl
         state_.reset();
     }
 
+    auto RenderList::State::ViewCache::resolve(const detail::SceneViews& source, const detail::ResolvedState& base) -> void
+    {
+        auto& [groups, ranges, candidates] = description;
+
+        if (!described)
+        {
+            groups.clear();
+            ranges.clear();
+            candidates.clear();
+            source.describe(description);
+            described = true;
+        }
+
+        resolved.clear();
+        resolved.reserve(std::size(groups) + 1);
+        resolved.push_back(base);
+
+        for (const auto& group : groups)
+        {
+            if (group.parent >= std::size(resolved))
+            {
+                throw std::logic_error{"Invalid scene view parent"};
+            }
+
+            resolved.push_back(
+                detail::ResolveState(resolved[group.parent], {.viewport = group.viewport, .camera = group.camera, .shader = group.shader}));
+        }
+    }
+
+    auto RenderList::State::ViewCache::appendRanges(const RenderList& list, const detail::RenderSnapshot::Layout& layout,
+                                                    detail::ViewSchedule& schedule) const -> void
+    {
+        const auto& ranges = description.ranges;
+        schedule.ranges.reserve(std::size(ranges));
+        std::span<const detail::TextureRun> textures{layout.textures};
+        const auto limit = std::min(layout.count, layout.errorTriangle);
+        const auto boundary = [&](const detail::SceneViews::Range& range) -> const State::Entry&
+        {
+            const auto position = list.find(range.first);
+
+            if (position == detail::RenderSlots::End || range.group >= std::size(resolved) || !list.state_->entries[position].visible)
+            {
+                throw std::logic_error{"Invalid scene view boundary"};
+            }
+
+            return list.state_->entries[position];
+        };
+
+        for (const auto i : std::views::iota(0UZ, std::size(ranges)))
+        {
+            const auto& range = ranges[i];
+            const auto& first = boundary(range);
+            const auto& view = resolved[range.group];
+
+            if (first.afterError)
+            {
+                break;
+            }
+
+            if (view.clip && !detail::IsFinite(*view.clip))
+            {
+                schedule.error = Error{.code = ErrorCode::InvalidClip, .message = "Scene viewport edges must be finite"};
+                break;
+            }
+
+            if (!detail::IsFinite(view.transform))
+            {
+                schedule.error = Error{.code = ErrorCode::InvalidTransform, .message = "Scene view must be finite"};
+                break;
+            }
+
+            const auto end = i + 1 < std::size(ranges) ? boundary(ranges[i + 1]).offset : layout.count;
+
+            if (first.offset > end)
+            {
+                throw std::logic_error{"Scene views must follow painter order"};
+            }
+
+            schedule.append(view, first.offset, std::min(end, limit), textures);
+
+            if (schedule.error)
+            {
+                break;
+            }
+        }
+    }
+
     auto RenderList::schedule(const detail::ResolvedState& base) const -> std::shared_ptr<const detail::ViewSchedule>
     {
         if (!state_ || (!state_->views && base.shader.isBuiltin()))
@@ -601,35 +691,10 @@ namespace fungl
         }
 
         auto& cache = *owner;
-        auto& [groups, ranges, candidates] = cache.description;
-
-        if (source && !cache.described)
-        {
-            groups.clear();
-            ranges.clear();
-            candidates.clear();
-            source->describe(cache.description);
-            cache.described = true;
-        }
-
-        auto& resolved = cache.resolved;
 
         if (source)
         {
-            resolved.clear();
-            resolved.reserve(std::size(groups) + 1);
-            resolved.push_back(base);
-
-            for (const auto& group : groups)
-            {
-                if (group.parent >= std::size(resolved))
-                {
-                    throw std::logic_error{"Invalid scene view parent"};
-                }
-
-                resolved.push_back(
-                    detail::ResolveState(resolved[group.parent], {.viewport = group.viewport, .camera = group.camera, .shader = group.shader}));
-            }
+            cache.resolve(*source, base);
         }
 
         // Publish the key last. On allocation failure neither an earlier submission
@@ -647,68 +712,22 @@ namespace fungl
         schedule.draws.clear();
         schedule.finalOnly = false;
         schedule.error.reset();
-        schedule.ranges.reserve(std::size(ranges));
-        std::span<const detail::TextureRun> textures{layout->textures};
-        const auto limit = std::min(layout->count, layout->errorTriangle);
 
-        if (!source)
+        if (source)
+        {
+            cache.appendRanges(*this, *layout, schedule);
+        }
+        else
         {
             // An ordinary list inherits one binding for all of its geometry.
-            schedule.append(base, 0, limit, textures);
-        }
-
-        const auto boundary = [&](const detail::SceneViews::Range& range) -> const State::Entry&
-        {
-            const auto position = find(range.first);
-
-            if (position == detail::RenderSlots::End || range.group >= std::size(resolved) || !state_->entries[position].visible)
-            {
-                throw std::logic_error{"Invalid scene view boundary"};
-            }
-
-            return state_->entries[position];
-        };
-
-        for (const auto i : std::views::iota(0UZ, std::size(ranges)))
-        {
-            const auto& range = ranges[i];
-            const auto& first = boundary(range);
-            const auto& view = resolved[range.group];
-
-            if (first.afterError)
-            {
-                break;
-            }
-
-            if (view.clip && !detail::IsFinite(*view.clip))
-            {
-                schedule.error = Error{.code = ErrorCode::InvalidClip, .message = "Scene viewport edges must be finite"};
-                break;
-            }
-
-            if (!detail::IsFinite(view.transform))
-            {
-                schedule.error = Error{.code = ErrorCode::InvalidTransform, .message = "Scene view must be finite"};
-                break;
-            }
-
-            const auto end = i + 1 < std::size(ranges) ? boundary(ranges[i + 1]).offset : layout->count;
-
-            if (first.offset > end)
-            {
-                throw std::logic_error{"Scene views must follow painter order"};
-            }
-
-            schedule.append(view, first.offset, std::min(end, limit), textures);
-
-            if (schedule.error)
-            {
-                break;
-            }
+            std::span<const detail::TextureRun> textures{layout->textures};
+            schedule.append(base, 0, std::min(layout->count, layout->errorTriangle), textures);
         }
 
         // First errors are defined in painter order. Only a valid submission
         // may choose another encoding of those same vertex intervals.
+        const auto& candidates = cache.description.candidates;
+
         if (!schedule.error && layout->status && !std::empty(candidates))
         {
             auto& ordering = cache.ordering;

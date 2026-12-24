@@ -53,8 +53,8 @@ namespace
 
     // The flat reference uses hand-placed entries on the same GPU. Integer
     // coordinates and exact binary coefficients allow byte-for-byte comparison.
-    auto CompareFrames(std::string_view name, const fungl::Window& scene, const fungl::Window& flat, fungl::Size pixels = {256, 128},
-                       fungl::Size windowSize = {256, 128}) -> void
+    auto CompareFrames(std::string_view name, const fungl::Window& scene, const fungl::Window& flat, fungl::Size pixels = test::CaptureSize,
+                       fungl::Size windowSize = test::CaptureSize) -> void
     {
         SCOPED_TRACE(name);
         const auto actual = test::CaptureFrame(scene, windowSize, pixels);
@@ -86,14 +86,43 @@ namespace
         return shader->bind(std::as_bytes(std::span{green}));
     }
 
+    auto DrawReference(fungl::Window& window, std::span<const fungl::Rectangle> boxes) -> void
+    {
+        for (const auto& box : boxes)
+        {
+            window.draw(box);
+        }
+    }
+
+    constexpr float FirstRow = 8;
+    constexpr float SecondRow = 40;
+    constexpr fungl::Size StarSize{.width = 16, .height = 16};
+
+    [[nodiscard]] auto Column(int index) -> float
+    {
+        constexpr float left = 8;
+        constexpr float spacing = 24;
+        return left + (spacing * static_cast<float>(index));
+    }
+
     [[nodiscard]] auto Star(float x, float y, fungl::Color color) -> fungl::Rectangle
     {
-        return {.position = {x, y}, .size = {16, 16}, .color = color};
+        return {.position = {.x = x, .y = y}, .size = StarSize, .color = color};
     }
 
     [[nodiscard]] auto SolidTexture(fungl::Pixel pixel) -> std::expected<fungl::Texture, fungl::Error>
     {
-        return fungl::Image::create({1, 1}, pixel).and_then([](const fungl::Image& image) { return fungl::Texture::create(image); });
+        return fungl::Image::create({.width = 1, .height = 1}, pixel)
+            .and_then([](const fungl::Image& image) { return fungl::Texture::create(image); });
+    }
+
+    auto AddStar(fungl::scene::Scene& scene, const fungl::Shader& program, std::span<const float> tint, float x) -> void
+    {
+        const auto binding = program.bind(std::as_bytes(tint));
+        ASSERT_TRUE(binding);
+        const auto leaf = scene.add(scene.root(), Star(x, FirstRow, {.r = 1, .g = 1, .b = 1}));
+        ASSERT_TRUE(leaf);
+        ASSERT_TRUE(scene.setShader(*leaf, *binding));
     }
 
     auto AddAlternatingPrograms(fungl::scene::Scene& scene, const fungl::Window& window) -> void
@@ -103,19 +132,16 @@ namespace
         ASSERT_TRUE(first && second);
         constexpr std::array red{1.0F, 0.0F, 0.0F, 1.0F};
         constexpr std::array green{0.0F, 1.0F, 0.0F, 1.0F};
-        const auto root = scene.root();
-        ASSERT_TRUE(scene.setRenderOrder(root, fungl::scene::RenderOrder::Optimized));
+        ASSERT_TRUE(scene.setRenderOrder(scene.root(), fungl::scene::RenderOrder::Optimized));
 
         // Alternating programs share red for the first four leaves and green
         // for the last two. Grouping them doubles the number of uniform pushes.
-        for (const auto i : std::views::iota(0, 6))
+        constexpr int count = 6;
+
+        for (const auto i : std::views::iota(0, count))
         {
             const auto& program = i % 2 == 0 ? *first : *second;
-            const auto binding = program.bind(std::as_bytes(std::span{i < 4 ? red : green}));
-            ASSERT_TRUE(binding);
-            const auto leaf = scene.add(root, Star(8 + 24.0F * static_cast<float>(i), 8, {.r = 1, .g = 1, .b = 1}));
-            ASSERT_TRUE(leaf);
-            ASSERT_TRUE(scene.setShader(*leaf, *binding));
+            AddStar(scene, program, i < 4 ? red : green, Column(i));
         }
     }
 }
@@ -138,30 +164,35 @@ GPU_TEST(Shader, NestedDrawsAndAQueuedSceneMatchTheFlatFrame)
 
     struct Composite
     {
-        fungl::Window& target;
-        const fungl::scene::Scene& scene;
+        std::reference_wrapper<fungl::Window> target;
+        std::reference_wrapper<const fungl::scene::Scene> scene;
 
         auto draw(fungl::DrawList& list) const -> void
         {
-            list.draw(fungl::Rectangle{.position = {8, 8}, .size = {24, 16}});
-            target.draw(scene);
-            target.draw(fungl::Rectangle{.position = {40, 8}, .size = {24, 16}}, {.shader = fungl::ShaderBinding{}});
-            list.draw(fungl::Rectangle{.position = {56, 8}, .size = {24, 16}});
+            constexpr fungl::Rectangle left{.position = {.x = 8, .y = 8}, .size = {.width = 24, .height = 16}};
+            constexpr fungl::Rectangle middle{.position = {.x = 40, .y = 8}, .size = left.size};
+            constexpr fungl::Rectangle right{.position = {.x = 56, .y = 8}, .size = left.size};
+            list.draw(left);
+            target.get().draw(scene.get());
+            target.get().draw(middle, {.shader = fungl::ShaderBinding{}});
+            list.draw(right);
         }
     };
 
     {
-        const fungl::RenderScope scope{*window, {.viewport = fungl::Viewport{.position = {8, 8}, .size = {72, 32}}, .shader = *a}};
-        window->draw(Composite{*window, scene});
+        const fungl::RenderScope scope{
+            *window, {.viewport = fungl::Viewport{.position = {.x = 8, .y = 8}, .size = {.width = 72, .height = 32}}, .shader = *a}};
+        window->draw(Composite{.target = *window, .scene = scene});
     }
 
     scene.clear();
     ASSERT_TRUE(window->display());
     constexpr fungl::Color redColor{.r = 1};
-    reference->draw(fungl::Rectangle{.position = {16, 16}, .size = {16, 16}, .color = redColor});
-    reference->draw(fungl::Rectangle{.position = {32, 16}, .size = {16, 16}, .color = {.g = 1}});
-    reference->draw(fungl::Rectangle{.position = {48, 16}, .size = {16, 16}});
-    reference->draw(fungl::Rectangle{.position = {64, 16}, .size = {16, 16}, .color = redColor});
+    const std::array expected{fungl::Rectangle{.position = {.x = 16, .y = 16}, .size = {.width = 16, .height = 16}, .color = redColor},
+                              fungl::Rectangle{.position = {.x = 32, .y = 16}, .size = {.width = 16, .height = 16}, .color = {.g = 1}},
+                              fungl::Rectangle{.position = {.x = 48, .y = 16}, .size = {.width = 16, .height = 16}},
+                              fungl::Rectangle{.position = {.x = 64, .y = 16}, .size = {.width = 16, .height = 16}, .color = redColor}};
+    DrawReference(*reference, expected);
     ASSERT_TRUE(reference->display());
     ASSERT_NO_FATAL_FAILURE(CompareFrames("shader-restoration", *window, *reference));
     ASSERT_NO_FATAL_FAILURE(CompareFrames("shader-scaled", *window, *reference, {384, 192}));
@@ -186,8 +217,8 @@ GPU_TEST(Scene, OptimizedStarsReduceBindsWithoutRepackingOrMutatingQueuedDraws)
     for (const int i : std::views::iota(0, 5))
     {
         const bool tinted = i % 2 != 0;
-        const float x = static_cast<float>(8 + 24 * i);
-        const auto star = scene.add(*stars, Star(x, 8, tinted ? white : red));
+        const auto x = Column(i);
+        const auto star = scene.add(*stars, Star(x, FirstRow, tinted ? white : red));
         ASSERT_TRUE(star);
         ids.push_back(*star);
 
@@ -196,7 +227,7 @@ GPU_TEST(Scene, OptimizedStarsReduceBindsWithoutRepackingOrMutatingQueuedDraws)
             ASSERT_TRUE(scene.setShader(*star, *effect));
         }
 
-        reference->draw(Star(x, 8, tinted ? green : red));
+        reference->draw(Star(x, FirstRow, tinted ? green : red));
     }
 
     window->draw(scene);
@@ -229,7 +260,7 @@ GPU_TEST(Scene, OptimizedStarsReduceBindsWithoutRepackingOrMutatingQueuedDraws)
     const auto before = test::LastSubmission(*window);
     ASSERT_TRUE(scene.setRenderOrder(*stars, RenderOrder::Painter));
     ASSERT_TRUE(scene.setShader(ids[1], std::nullopt));
-    window->draw(scene, {.transform = {.ty = 32}});
+    window->draw(scene, {.transform = {.ty = SecondRow - FirstRow}});
     const auto after = test::LastSubmission(*window);
     ASSERT_NE(before.geometry, nullptr);
     EXPECT_EQ(after.geometry, before.geometry);
@@ -239,10 +270,10 @@ GPU_TEST(Scene, OptimizedStarsReduceBindsWithoutRepackingOrMutatingQueuedDraws)
 
     for (const int i : std::views::iota(0, 5))
     {
-        const float x = static_cast<float>(8 + 24 * i);
+        const auto x = Column(i);
         const auto color = i % 2 == 0 ? red : green;
-        reference->draw(Star(x, 8, color));
-        reference->draw(Star(x, 40, i == 1 ? white : color));
+        reference->draw(Star(x, FirstRow, color));
+        reference->draw(Star(x, SecondRow, i == 1 ? white : color));
     }
 
     ASSERT_TRUE(window->display());
@@ -264,8 +295,8 @@ GPU_TEST(Scene, GroupsSpriteTexturesUntilAMixedDrawableSplitsTheRun)
     const auto root = scene.root();
     const auto sprite = [&](int index)
     {
-        const float x = static_cast<float>(8 + 24 * index);
-        return fungl::Sprite{.texture = index % 2 == 0 ? *red : *green, .position = {x, 8}, .size = {16, 16}};
+        const auto x = Column(index);
+        return fungl::Sprite{.texture = index % 2 == 0 ? *red : *green, .position = {.x = x, .y = FirstRow}, .size = StarSize};
     };
 
     for (const int i : std::views::iota(0, 5))
@@ -308,7 +339,7 @@ GPU_TEST(Scene, GroupsSpriteTexturesUntilAMixedDrawableSplitsTheRun)
     const auto children = scene.children(root);
     ASSERT_TRUE(children);
     ASSERT_EQ(std::size(*children), 5UZ);
-    constexpr fungl::Rectangle overlay{.position = {64, 8}, .size = {8, 16}, .color = {.b = 1}};
+    constexpr fungl::Rectangle overlay{.position = {.x = 64, .y = 8}, .size = {.width = 8, .height = 16}, .color = {.b = 1}};
     ASSERT_TRUE(scene.update((*children)[2], Mixed{sprite(2), overlay}));
 
     for (const int i : std::views::iota(0, 5))
@@ -340,7 +371,7 @@ GPU_TEST(Scene, ValidatesOptimizedLeavesInPainterOrderBeforeGrouping)
     fungl::Text bad;
     bad.scale = 0;
     const auto text = scene.add(root, bad);
-    const auto sprite = scene.add(root, fungl::Sprite{.texture = *texture, .size = {16, 16}});
+    const auto sprite = scene.add(root, fungl::Sprite{.texture = *texture, .size = {.width = 16, .height = 16}});
     ASSERT_TRUE(text && sprite);
     ASSERT_TRUE(scene.setShader(*sprite, *fill));
     window->draw(scene);
@@ -380,7 +411,8 @@ GPU_TEST(Scene, OptimizedParentPreservesOpaqueAndTranslucentPainterSubgroups)
         ASSERT_TRUE(scene.setShader(*middle, *effect));
         ASSERT_TRUE(scene.add(*row, right));
         reference->draw(left);
-        reference->draw(Star(16, y, {.g = 1, .a = alpha}));
+        const auto green = Star(16, y, {.g = 1, .a = alpha});
+        reference->draw(green);
         reference->draw(right);
     }
 
@@ -424,13 +456,14 @@ GPU_TEST(Scene, RespectsUnknownEffectsAndCountsTheNeighborOutsideAnOptimizedGrou
     // A following immediate draw reuses the painter tail. Reordering would
     // save nothing in this pass, even though the scene alone benefits.
     window->draw(scene);
-    window->draw(Star(80, 8, {.r = 1}));
+    const auto neighbor = Star(80, FirstRow, {.r = 1});
+    window->draw(neighbor);
     ASSERT_TRUE(window->display());
     EXPECT_EQ(test::LastRenderStats(*window).pipelineBinds, 3UZ);
 
     // [A B A] A already merges the last two ranges. [A A B] A costs
     // the same three binds and would split that final draw in two.
-    ASSERT_TRUE(scene.add(root, Star(80, 8, {.r = 1})));
+    ASSERT_TRUE(scene.add(root, neighbor));
     ASSERT_NO_FATAL_FAILURE(check(3));
 }
 
@@ -454,12 +487,16 @@ GPU_TEST(Scene, OptimizedRunGroups64KeysAndFallsBackToPainterAt65)
         const std::array tint{static_cast<float>(i % keys) / static_cast<float>(keys), 1.0F, 0.0F, 1.0F};
         const auto binding = shader->bind(std::as_bytes(std::span{tint}));
         ASSERT_TRUE(binding);
-        const auto leaf = scene.add(root, Star(16 * static_cast<float>(i % 16), 16 * static_cast<float>(i / 16), {.r = 1, .g = 1, .b = 1}));
+        constexpr auto columns = 16UZ;
+        const auto row = i / columns;
+        const auto x = static_cast<float>(StarSize.width) * static_cast<float>(i % columns);
+        const auto y = static_cast<float>(StarSize.height) * static_cast<float>(row);
+        const auto leaf = scene.add(root, Star(x, y, {.r = 1, .g = 1, .b = 1}));
         ASSERT_TRUE(leaf);
         ASSERT_TRUE(scene.setShader(*leaf, *binding));
     }
 
-    const auto check = [&](std::string_view name, std::size_t pushes)
+    const auto checkGrouped = [&](std::size_t pushes)
     {
         window->draw(scene);
         ASSERT_TRUE(window->display());
@@ -467,12 +504,20 @@ GPU_TEST(Scene, OptimizedRunGroups64KeysAndFallsBackToPainterAt65)
         EXPECT_EQ(stats.draws, draws);
         EXPECT_EQ(stats.pipelineBinds, 1UZ);
         EXPECT_EQ(stats.fragmentPushes, pushes);
+    };
+    const auto checkPainter = [&]
+    {
         ASSERT_TRUE(scene.setRenderOrder(root, fungl::scene::RenderOrder::Painter));
         reference->draw(scene);
         ASSERT_TRUE(reference->display());
         EXPECT_EQ(test::LastRenderStats(*reference).fragmentPushes, draws);
-        ASSERT_NO_FATAL_FAILURE(CompareFrames(name, *window, *reference));
         ASSERT_TRUE(scene.setRenderOrder(root, fungl::scene::RenderOrder::Optimized));
+    };
+    const auto check = [&](std::string_view name, std::size_t pushes)
+    {
+        ASSERT_NO_FATAL_FAILURE(checkGrouped(pushes));
+        ASSERT_NO_FATAL_FAILURE(checkPainter());
+        CompareFrames(name, *window, *reference);
     };
 
     ASSERT_NO_FATAL_FAILURE(check("keys-64", keys));
@@ -537,7 +582,7 @@ GPU_TEST(Scene, EmptyClipsSkipFragmentPushesAndDoNotHideTheNextVisibleBinding)
     };
     const auto size = window->size();
     ASSERT_TRUE(size);
-    const float right = static_cast<float>(size->width);
+    const auto right = static_cast<float>(size->width);
     ASSERT_NO_FATAL_FAILURE(checkClipped({.position = {right, 0}, .size = {160, 32}}, false));
     ASSERT_NO_FATAL_FAILURE(checkClipped({.size = {0, 32}}));
     ASSERT_NO_FATAL_FAILURE(checkClipped({.size = {160, -1}}));
@@ -698,14 +743,14 @@ GPU_TEST(Scene, NestedViewsRestoreSiblingStateAndPreservePainterOrder)
     auto reference = fungl::Window::create();
     ASSERT_TRUE(window) << window.error().message;
     ASSERT_TRUE(reference) << reference.error().message;
-    const auto image = fungl::Image::create({1, 1}, fungl::Pixel{.r = 255});
+    const auto image = fungl::Image::create({.width = 1, .height = 1}, fungl::Pixel{.r = 255});
     ASSERT_TRUE(image) << image.error().message;
     const auto texture = fungl::Texture::create(*image);
     ASSERT_TRUE(texture) << texture.error().message;
-    const fungl::Sprite sprite{.texture = *texture, .size = {32, 24}};
-    constexpr fungl::Rectangle blue{.size = {64, 32}, .color = {.b = 1, .a = 0.5F}};
-    constexpr fungl::Rectangle green{.size = {28, 32}, .color = {.g = 1, .a = 0.5F}};
-    constexpr fungl::Rectangle marker{.size = {6, 4}};
+    const fungl::Sprite sprite{.texture = *texture, .size = {.width = 32, .height = 24}};
+    constexpr fungl::Rectangle blue{.size = {.width = 64, .height = 32}, .color = {.b = 1, .a = 0.5F}};
+    constexpr fungl::Rectangle green{.size = {.width = 28, .height = 32}, .color = {.g = 1, .a = 0.5F}};
+    constexpr fungl::Rectangle marker{.size = {.width = 6, .height = 4}};
 
     // Three consecutive sprites share a texture. The camera replaces just the
     // view, then the inset starts fresh inside the clip of the outer window scope.
@@ -729,21 +774,23 @@ GPU_TEST(Scene, NestedViewsRestoreSiblingStateAndPreservePainterOrder)
     // The outer pane ends at x=128 and the inset ends at y=68. The translucent
     // siblings overlap the sprites and each other after their respective restores.
     constexpr fungl::Color red{.r = 1};
-    reference->draw(fungl::Rectangle{.position = {36, 24}, .size = sprite.size, .color = red});
-    reference->draw(fungl::Rectangle{.position = {56, 28}, .size = sprite.size, .color = red});
-    reference->draw(fungl::Rectangle{.position = {102, 52}, .size = {26, 16}, .color = red});
-    reference->draw(fungl::Rectangle{.position = {56, 28}, .size = blue.size, .color = blue.color});
-    reference->draw(fungl::Rectangle{.position = {36, 24}, .size = green.size, .color = green.color});
-    reference->draw(fungl::Rectangle{.position = {28, 18}, .size = marker.size});
+    const std::array expected{fungl::Rectangle{.position = {.x = 36, .y = 24}, .size = sprite.size, .color = red},
+                              fungl::Rectangle{.position = {.x = 56, .y = 28}, .size = sprite.size, .color = red},
+                              fungl::Rectangle{.position = {.x = 102, .y = 52}, .size = {.width = 26, .height = 16}, .color = red},
+                              fungl::Rectangle{.position = {.x = 56, .y = 28}, .size = blue.size, .color = blue.color},
+                              fungl::Rectangle{.position = {.x = 36, .y = 24}, .size = green.size, .color = green.color},
+                              fungl::Rectangle{.position = {.x = 28, .y = 18}, .size = marker.size}};
+    DrawReference(*reference, expected);
     ASSERT_TRUE(reference->display());
 
     const fungl::RenderState outer{.transform = {.tx = 4, .ty = 2},
-                                   .viewport = fungl::Viewport{.position = {16, 12}, .size = {112, 80}},
-                                   .camera = fungl::Camera{.position = fungl::Point{48, 36}}};
+                                   .viewport = fungl::Viewport{.position = {.x = 16, .y = 12}, .size = {.width = 112, .height = 80}},
+                                   .camera = fungl::Camera{.position = fungl::Point{.x = 48, .y = 36}}};
     const auto submit = [&](const auto& source)
     {
         const fungl::RenderScope scope{*window, outer};
-        window->draw(source, {.transform = {.tx = 6, .ty = 4}});
+        constexpr fungl::RenderState placement{.transform = {.tx = 6, .ty = 4}};
+        window->draw(source, placement);
         window->draw(marker);
     };
     submit(scene);
@@ -768,9 +815,13 @@ GPU_TEST(Scene, NestedViewsRestoreSiblingStateAndPreservePainterOrder)
             reference->draw(sprite);
 
             {
-                const fungl::RenderScope camera{*reference, {.transform = {.tx = 4}, .camera = fungl::Camera{.position = fungl::Point{32, 32}}}};
+                const fungl::RenderScope camera{*reference,
+                                                {.transform = {.tx = 4}, .camera = fungl::Camera{.position = fungl::Point{.x = 32, .y = 32}}}};
                 reference->draw(sprite);
-                reference->draw(sprite, {.transform = {.tx = 8, .ty = 4}, .viewport = fungl::Viewport{.position = {78, 36}, .size = {44, 20}}});
+                constexpr fungl::RenderState insetView{
+                    .transform = {.tx = 8, .ty = 4},
+                    .viewport = fungl::Viewport{.position = {.x = 78, .y = 36}, .size = {.width = 44, .height = 20}}};
+                reference->draw(sprite, insetView);
                 reference->draw(blue);
             }
 
@@ -797,10 +848,12 @@ GPU_TEST(Scene, SubmittedViewsSurviveCameraEditsClearAndResize)
     ASSERT_TRUE(scene.setTransform(root, {.tx = 6, .ty = 4}));
     ASSERT_TRUE(scene.add(root, fungl::Rectangle{.size = {32, 24}}));
 
-    window->draw(scene, {.viewport = fungl::Viewport{.position = {12, 16}, .size = {96, 88}}});
+    constexpr fungl::RenderState left{.viewport = fungl::Viewport{.position = {.x = 12, .y = 16}, .size = {.width = 96, .height = 88}}};
+    window->draw(scene, left);
     const auto first = test::LastSubmission(*window);
     ASSERT_TRUE(scene.setCamera(root, std::nullopt));
-    window->draw(scene.renderList(), {.viewport = fungl::Viewport{.position = {136, 16}, .size = {96, 88}}});
+    constexpr fungl::RenderState right{.viewport = fungl::Viewport{.position = {.x = 136, .y = 16}, .size = {.width = 96, .height = 88}}};
+    window->draw(scene.renderList(), right);
     const auto second = test::LastSubmission(*window);
     ASSERT_NE(first.geometry, nullptr);
     EXPECT_EQ(first.geometry, second.geometry);
@@ -811,8 +864,9 @@ GPU_TEST(Scene, SubmittedViewsSurviveCameraEditsClearAndResize)
 
     // The zoomed revision clips four pixels at its right edge. The second
     // revision uses the same root model at native scale.
-    reference->draw(fungl::Rectangle{.position = {40, 32}, .size = {60, 48}});
-    reference->draw(fungl::Rectangle{.position = {150, 28}, .size = {32, 24}});
+    const std::array expected{fungl::Rectangle{.position = {.x = 40, .y = 32}, .size = {.width = 60, .height = 48}},
+                              fungl::Rectangle{.position = {.x = 150, .y = 28}, .size = {.width = 32, .height = 24}}};
+    DrawReference(*reference, expected);
     ASSERT_TRUE(reference->display());
     ASSERT_NO_FATAL_FAILURE(CompareFrames("view-revisions", *window, *reference));
 
@@ -830,7 +884,7 @@ GPU_TEST(Scene, ReusesViewsUntilTheInheritedStateOrLayoutChanges)
     const auto left = scene.addGroup(root);
     const auto right = scene.addGroup(root);
     ASSERT_TRUE(left && right);
-    constexpr fungl::Rectangle tile{.size = {16, 16}};
+    constexpr fungl::Rectangle tile{.size = {.width = 16, .height = 16}};
     constexpr fungl::Camera zoom{.zoom = 2};
     const auto leaf = scene.add(*left, tile);
     ASSERT_TRUE(leaf && scene.add(*right, tile));
@@ -915,31 +969,39 @@ GPU_TEST(Scene, ResolvesViewAndGeometryErrorsInPainterOrderEvenAtTheSameOffset)
 
 GPU_TEST(Viewport, FitsClipsAndRestoresAcrossTexturesAndRetainedViews)
 {
-    auto window = fungl::Window::create({.logicalSize = fungl::Size{96, 64}});
+    constexpr fungl::Size logical{.width = 96, .height = 64};
+    auto window = fungl::Window::create({.logicalSize = logical});
     auto reference = fungl::Window::create();
     ASSERT_TRUE(window) << window.error().message;
     ASSERT_TRUE(reference) << reference.error().message;
     constexpr std::array texel{fungl::Pixel{.r = 255}};
-    const auto image = fungl::Image::create({1, 1}, texel);
+    const auto image = fungl::Image::create({.width = 1, .height = 1}, texel);
     ASSERT_TRUE(image) << image.error().message;
     const auto texture = fungl::Texture::create(*image);
     ASSERT_TRUE(texture) << texture.error().message;
-    const fungl::Sprite sprite{.texture = *texture, .position = {-8, -8}, .size = {32, 32}};
+    const fungl::Sprite sprite{.texture = *texture, .position = {.x = -8, .y = -8}, .size = {.width = 32, .height = 32}};
     constexpr fungl::Color blue{.b = 1};
     constexpr fungl::Color red{.r = 1};
     constexpr fungl::Color green{.g = 1};
     constexpr fungl::Color white{.r = 1, .g = 1, .b = 1};
-    const auto box = [](float x, float y, int w, int h, fungl::Color color)
-    { return fungl::Rectangle{.position = {x, y}, .size = {w, h}, .color = color}; };
-    const auto pane = [](float x) { return fungl::RenderState{.viewport = fungl::Viewport{.position = {x, 8}, .size = {16, 16}}}; };
+    constexpr auto box = [](float x, float y, int w, int h, fungl::Color color)
+    { return fungl::Rectangle{.position = {.x = x, .y = y}, .size = {.width = w, .height = h}, .color = color}; };
+    const auto pane = [](float x)
+    {
+        constexpr fungl::Size extent{.width = 16, .height = 16};
+        return fungl::RenderState{.viewport = fungl::Viewport{.position = {.x = x, .y = FirstRow}, .size = extent}};
+    };
 
     // The fitted root occupies [32,224) horizontally. No paint may escape into the margins.
-    window->draw(box(-50, -50, 200, 200, blue));
-    reference->draw(box(32, 0, 192, 128, blue));
+    constexpr auto background = box(-50, -50, 200, 200, blue);
+    window->draw(background);
 
     // A single run of the same texture crosses three clip boundaries and an empty pane.
-    window->draw(sprite, pane(8));
-    window->statePush(pane(32));
+    const auto left = pane(8);
+    constexpr float centerX = 32;
+    const auto center = pane(centerX);
+    window->draw(sprite, left);
+    window->statePush(center);
     window->draw(sprite);
     window->statePop();
     window->draw(sprite, {.viewport = fungl::Viewport{}});
@@ -947,45 +1009,44 @@ GPU_TEST(Viewport, FitsClipsAndRestoresAcrossTexturesAndRetainedViews)
     {
         const fungl::RenderScope outer{*window, pane(56)};
         window->draw(sprite);
-        const fungl::RenderScope inset{*window, {.viewport = fungl::Viewport{.position = {10, 10}, .size = {20, 20}}}};
-        window->draw(box(0, 0, 40, 40, white));
+        const fungl::RenderScope inset{*window, {.viewport = fungl::Viewport{.position = {.x = 10, .y = 10}, .size = {.width = 20, .height = 20}}}};
+        constexpr auto overlay = box(0, 0, 40, 40, white);
+        window->draw(overlay);
     }
-
-    reference->draw(box(48, 16, 32, 32, red));
-    reference->draw(box(96, 16, 32, 32, red));
-    reference->draw(box(144, 16, 32, 32, red));
-    reference->draw(box(164, 36, 12, 12, white));
 
     fungl::scene::Scene scene;
     ASSERT_TRUE(scene.add(scene.root(), box(2, 2, 4, 8, green)));
-    const fungl::RenderState view{.viewport = fungl::Viewport{.position = {8, 36}, .size = {16, 16}},
-                                  .camera = fungl::Camera{.position = fungl::Point{4, 4}, .zoom = 2}};
+    const fungl::RenderState view{.viewport = fungl::Viewport{.position = {.x = 8, .y = 36}, .size = {.width = 16, .height = 16}},
+                                  .camera = fungl::Camera{.position = fungl::Point{.x = 4, .y = 4}, .zoom = 2}};
     window->draw(scene, view);
 
     {
         auto right = view;
-        right.viewport->position.x = 32;
+        right.viewport->position.x = centerX;
         const fungl::RenderScope scope{*window, right};
         window->draw(scene);
     }
 
-    window->draw(box(80, 56, 8, 4, white));
-    reference->draw(box(56, 80, 16, 24, green));
-    reference->draw(box(104, 80, 16, 24, green));
-    reference->draw(box(192, 112, 16, 8, white));
+    constexpr auto marker = box(80, 56, 8, 4, white);
+    window->draw(marker);
+
+    constexpr std::array expected{box(32, 0, 192, 128, blue),  box(48, 16, 32, 32, red),   box(96, 16, 32, 32, red),    box(144, 16, 32, 32, red),
+                                  box(164, 36, 12, 12, white), box(56, 80, 16, 24, green), box(104, 80, 16, 24, green), box(192, 112, 16, 8, white)};
+    DrawReference(*reference, expected);
     ASSERT_TRUE(window->display());
     ASSERT_TRUE(reference->display());
 
     // A new live scope must not affect replay of the last frame.
     const fungl::RenderScope empty{*window, {.viewport = fungl::Viewport{}}};
 
-    for (const auto size : {fungl::Size{256, 128}, fungl::Size{384, 192}, fungl::Size{512, 256}})
+    for (const auto size :
+         {fungl::Size{.width = 256, .height = 128}, fungl::Size{.width = 384, .height = 192}, fungl::Size{.width = 512, .height = 256}})
     {
         ASSERT_NO_FATAL_FAILURE(CompareFrames("fitted", *window, *reference, size));
     }
 
     // At 192 x 128 the root fits exactly, so the previously empty corners fill in.
-    const auto replay = test::CaptureFrame(*window, {192, 128}, {384, 192});
+    const auto replay = test::CaptureFrame(*window, {.width = 192, .height = 128}, {.width = 384, .height = 192});
     ASSERT_TRUE(replay) << replay.error().message;
     EXPECT_EQ(replay->pixels().front(), (fungl::Pixel{.b = 255}));
     EXPECT_EQ(replay->pixels().back(), (fungl::Pixel{.b = 255}));
@@ -999,27 +1060,33 @@ GPU_TEST(Viewport, SourceMovesWindowAndChangesStackAfterDrawCapturesItsState)
     ASSERT_TRUE(reference) << reference.error().message;
     std::optional<fungl::Window> moved;
     fungl::RenderList list;
-    std::ignore = list.add(fungl::Rectangle{.size = {64, 64}, .color = {.r = 1}});
+    constexpr fungl::Rectangle square{.size = {.width = 64, .height = 64}, .color = {.r = 1}};
+    std::ignore = list.add(square);
 
     struct Source
     {
-        fungl::Window& original;
-        std::optional<fungl::Window>& owner;
-        const fungl::RenderList& geometry;
+        std::reference_wrapper<fungl::Window> original;
+        std::reference_wrapper<std::optional<fungl::Window>> owner;
+        std::reference_wrapper<const fungl::RenderList> geometry;
 
         [[nodiscard]] auto renderList() const -> const fungl::RenderList&
         {
-            owner.emplace(std::move(original));
-            owner->statePop();
-            return geometry;
+            owner.get().emplace(std::move(original.get())).statePop();
+            return geometry.get();
         }
     };
 
-    window->statePush({.viewport = fungl::Viewport{.position = {40, 16}, .size = {24, 32}}});
-    window->draw(Source{*window, moved, list});
-    ASSERT_TRUE(moved);
+    constexpr fungl::Viewport clip{.position = {.x = 40, .y = 16}, .size = {.width = 24, .height = 32}};
+    window->statePush({.viewport = clip});
+    window->draw(Source{.original = *window, .owner = moved, .geometry = list});
+
+    if (!moved)
+    {
+        FAIL() << "The source did not transfer the window";
+    }
+
     ASSERT_TRUE(moved->display());
-    reference->draw(fungl::Rectangle{.position = {40, 16}, .size = {24, 32}, .color = {.r = 1}});
+    reference->draw(fungl::Rectangle{.position = clip.position, .size = clip.size, .color = square.color});
     ASSERT_TRUE(reference->display());
-    ASSERT_NO_FATAL_FAILURE(CompareFrames("moved-source", *moved, *reference));
+    CompareFrames("moved-source", *moved, *reference);
 }

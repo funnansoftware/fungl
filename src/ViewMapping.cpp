@@ -29,8 +29,8 @@ namespace fungl::detail
         const bool widthLimits = static_cast<double>(window_.width) * extent_.height <= static_cast<double>(window_.height) * extent_.width;
         numerator_ = widthLimits ? window_.width : window_.height;
         denominator_ = widthLimits ? extent_.width : extent_.height;
-        x_ = ((window_.width * denominator_) - (extent_.width * numerator_)) * 0.5;
-        y_ = ((window_.height * denominator_) - (extent_.height * numerator_)) * 0.5;
+        x_ = ((window_.width * denominator_) - (extent_.width * numerator_)) / 2;
+        y_ = ((window_.height * denominator_) - (extent_.height * numerator_)) / 2;
     }
 
     auto RootMapping::transform() const noexcept -> Transform2D
@@ -53,18 +53,27 @@ namespace fungl::detail
 
         // Pixel centers on an edge belong to the pane starting there. Use the same
         // operation on each edge and divide once to preserve exact half-pixel ties.
-        const auto edge = [&](double value, double offset, int extent, int window, int target)
+        struct Axis
         {
-            const auto logical = std::clamp(value, 0.0, static_cast<double>(extent));
-            const auto pixel = (((logical * numerator_) + offset) * target) / (denominator_ * window);
-            return static_cast<int>(std::clamp(std::ceil(pixel - 0.5), 0.0, static_cast<double>(target)));
+            double offset;
+            int extent;
+            int window;
+            int pixels;
         };
-        const auto x = [&](double value) { return edge(value, x_, extent_.width, window_.width, pixels.width); };
-        const auto y = [&](double value) { return edge(value, y_, extent_.height, window_.height, pixels.height); };
-        const auto left = x(clip ? clip->left : 0);
-        const auto top = y(clip ? clip->top : 0);
-        const auto right = x(clip ? clip->right : extent_.width);
-        const auto bottom = y(clip ? clip->bottom : extent_.height);
+
+        const auto edge = [&](double value, const Axis& axis)
+        {
+            constexpr double pixelCenter = 0.5;
+            const auto logical = std::clamp(value, 0.0, static_cast<double>(axis.extent));
+            const auto pixel = (((logical * numerator_) + axis.offset) * axis.pixels) / (denominator_ * axis.window);
+            return static_cast<int>(std::clamp(std::ceil(pixel - pixelCenter), 0.0, static_cast<double>(axis.pixels)));
+        };
+        const Axis x{.offset = x_, .extent = extent_.width, .window = window_.width, .pixels = pixels.width};
+        const Axis y{.offset = y_, .extent = extent_.height, .window = window_.height, .pixels = pixels.height};
+        const auto left = edge(clip ? clip->left : 0, x);
+        const auto top = edge(clip ? clip->top : 0, y);
+        const auto right = edge(clip ? clip->right : extent_.width, x);
+        const auto bottom = edge(clip ? clip->bottom : extent_.height, y);
         return {left, top, std::max(right - left, 0), std::max(bottom - top, 0)};
     }
 
@@ -88,7 +97,7 @@ namespace fungl::detail
             return std::nullopt;
         }
 
-        return Point{static_cast<float>(x), static_cast<float>(y)};
+        return Point{.x = static_cast<float>(x), .y = static_cast<float>(y)};
     }
 
     auto MakeViewMapping(const ResolvedState& state, std::optional<Size> logicalSize) noexcept -> ViewMapping

@@ -55,41 +55,51 @@ namespace fungl
 
             // Native source backends expect a terminating null. SPIR-V needs
             // aligned 32-bit words even when supplied by an embedded byte array.
-            std::string text;
+            std::vector<Uint8> text;
             std::vector<std::uint32_t> words;
-            info.code = std::data(code);
-            info.code_size = std::size(code);
+            const void* data = std::data(code);
 
             if (info.format == SDL_GPU_SHADERFORMAT_SPIRV)
             {
-                if (std::size(code) < 20 || std::size(code) % 4 != 0)
+                constexpr auto wordSize = sizeof(std::uint32_t);
+                constexpr auto headerSize = 5 * wordSize;
+                constexpr auto magic = 0x07230203U;
+
+                if (std::size(code) < headerSize || std::size(code) % wordSize != 0)
                 {
                     return std::unexpected{Error{.code = ErrorCode::ShaderCreationFailed, .message = "Invalid SPIR-V code size"}};
                 }
 
-                words.resize(std::size(code) / 4);
+                words.resize(std::size(code) / wordSize);
                 std::memcpy(std::data(words), std::data(code), std::size(code));
 
-                if (words.front() != 0x07230203U)
+                if (words.front() != magic)
                 {
                     return std::unexpected{Error{.code = ErrorCode::ShaderCreationFailed, .message = "Invalid SPIR-V header"}};
                 }
 
-                info.code = reinterpret_cast<const Uint8*>(std::data(words));
+                data = std::data(words);
             }
             else if (info.format == SDL_GPU_SHADERFORMAT_DXIL)
             {
-                if (std::size(code) < 32 || std::memcmp(std::data(code), "DXBC", 4) != 0)
+                constexpr auto headerSize = 32UZ;
+                constexpr std::string_view signature{"DXBC"};
+
+                if (std::size(code) < headerSize || std::memcmp(std::data(code), std::data(signature), std::size(signature)) != 0)
                 {
                     return std::unexpected{Error{.code = ErrorCode::ShaderCreationFailed, .message = "Invalid DXIL container"}};
                 }
             }
             else
             {
-                text.assign(reinterpret_cast<const char*>(std::data(code)), std::size(code));
-                info.code = reinterpret_cast<const Uint8*>(text.c_str());
+                text.reserve(std::size(code) + 1);
+                text.append_range(code);
+                text.push_back(0);
+                data = std::data(text);
             }
 
+            info.code = static_cast<const Uint8*>(data);
+            info.code_size = std::size(code);
             info.entrypoint = entry.c_str();
             info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
             info.num_uniform_buffers = usesParameters ? 1 : 0;
@@ -106,9 +116,11 @@ namespace fungl
         }
 
         // Use whole 16-byte slots within the portable uniform block limit.
+        constexpr auto slotSize = 16UZ;
+        constexpr auto maxParameterSize = 16UZ * 1024;
         const auto parameterSize = description.parameterSize;
 
-        if (parameterSize > 16UZ * 1024 || parameterSize % 16 != 0)
+        if (parameterSize > maxParameterSize || parameterSize % slotSize != 0)
         {
             return std::unexpected{
                 Error{.code = ErrorCode::ShaderCreationFailed, .message = "Shader parameter size must be a multiple of 16 bytes up to 16 KiB"}};

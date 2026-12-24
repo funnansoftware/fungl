@@ -12,8 +12,8 @@ export namespace fungl
     {
         Transform2D transform{};
         // A viewport starts a new coordinate system for both the camera and object placement.
-        std::optional<Viewport> viewport{};
-        std::optional<Camera> camera{};
-        std::optional<ShaderBinding> shader{};
+        std::optional<Viewport> viewport = std::nullopt;
+        std::optional<Camera> camera = std::nullopt;
+        std::optional<ShaderBinding> shader = std::nullopt;
     };
 }

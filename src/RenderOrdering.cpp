@@ -10,6 +10,7 @@ namespace fungl::detail
 {
     // Scratch storage belongs to the list. A submitted frame only needs the
     // final draw indices and the immutable state and layout they refer to.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
     class RenderOrdering
     {
         using Draw = ViewSchedule::Draw;
@@ -34,17 +35,17 @@ namespace fungl::detail
 
             [[nodiscard]] auto sameTexture(Key other) const noexcept -> bool
             {
-                return texture == other.texture || (texture && other.texture && texture->source == other.texture->source);
+                return texture == other.texture || (texture != nullptr && other.texture != nullptr && texture->sameSource(*other.texture));
             }
 
             [[nodiscard]] auto parameters() const noexcept -> const BoundShader*
             {
-                return shader && !std::empty(shader->parameters) ? shader : nullptr;
+                return shader != nullptr && !std::empty(shader->parameters) ? shader : nullptr;
             }
 
             [[nodiscard]] static auto sameParameters(const BoundShader* left, const BoundShader* right) noexcept -> bool
             {
-                return left == right || (left && right && left->parameters == right->parameters);
+                return left == right || (left != nullptr && right != nullptr && left->parameters == right->parameters);
             }
         };
 
@@ -58,7 +59,7 @@ namespace fungl::detail
 
             auto push(const BoundShader* parameters) noexcept -> void
             {
-                if (parameters && !Key::sameParameters(uniform, parameters))
+                if (parameters != nullptr && !Key::sameParameters(uniform, parameters))
                 {
                     ++bindings;
                     uniform = parameters;
@@ -68,8 +69,17 @@ namespace fungl::detail
             auto bind(Key next) noexcept -> void
             {
                 const bool changed = !last.samePipeline(next);
-                pipelines += changed;
-                bindings += next.texture && (changed || !last.sameTexture(next));
+
+                if (changed)
+                {
+                    ++pipelines;
+                }
+
+                if (next.texture != nullptr && (changed || !last.sameTexture(next)))
+                {
+                    ++bindings;
+                }
+
                 last = next;
             }
 
@@ -82,9 +92,9 @@ namespace fungl::detail
         struct Bucket
         {
             Key key;
-            std::size_t pipeline;
-            std::size_t ordinal;
-            std::size_t count;
+            std::size_t pipeline{};
+            std::size_t ordinal{};
+            std::size_t count{};
         };
 
         std::vector<Interval> intervals_;
@@ -239,6 +249,30 @@ namespace fungl::detail
             return true;
         }
 
+        // Start with exactly the same contiguous draws as painter mode.
+        // Never split a batch to move only some of its triangles.
+        static auto appendPainterDraws(ViewSchedule& schedule, std::size_t count, std::span<const TextureRun> textures) -> void
+        {
+            const auto& views = schedule.ranges;
+            auto& draws = schedule.draws;
+            draws.reserve(std::size(views));
+            auto remaining = textures;
+
+            for (const auto i : std::views::iota(0UZ, std::size(views)))
+            {
+                const auto limit = i + 1 < std::size(views) ? views[i + 1].firstTriangle : count;
+
+                for (auto first = views[i].firstTriangle; first < limit;)
+                {
+                    auto end = limit;
+                    const auto* texture = NextTexture(remaining, first, end);
+                    const auto index = texture != nullptr ? std::size(textures) - std::size(remaining) : std::dynamic_extent;
+                    draws.push_back({.first = first, .end = end, .view = i, .texture = index});
+                    first = end;
+                }
+            }
+        }
+
     public:
         auto reset() noexcept -> void
         {
@@ -275,27 +309,9 @@ namespace fungl::detail
                 return;
             }
 
+            appendPainterDraws(schedule, count, textures);
             const auto& views = schedule.ranges;
             auto& draws = schedule.draws;
-            draws.reserve(std::size(views));
-            auto remaining = textures;
-
-            // Start with exactly the same contiguous draws as painter mode.
-            // Never split a batch to move only some of its triangles.
-            for (const auto i : std::views::iota(0UZ, std::size(views)))
-            {
-                const auto limit = i + 1 < std::size(views) ? views[i + 1].firstTriangle : count;
-
-                for (auto first = views[i].firstTriangle; first < limit;)
-                {
-                    auto end = limit;
-                    const auto* texture = NextTexture(remaining, first, end);
-                    const auto index = texture ? std::size(textures) - std::size(remaining) : std::dynamic_extent;
-                    draws.push_back({.first = first, .end = end, .view = i, .texture = index});
-                    first = end;
-                }
-            }
-
             const auto keyOf = [&](const Draw& draw) -> Key
             {
                 return {.shader = ShaderAccess::get(views[draw.view].shader),

@@ -16,7 +16,7 @@ namespace fungl::detail
     {
         [[nodiscard]] auto CameraTransform(const Camera& pose, Size extent) noexcept -> Transform2D
         {
-            const Point center{static_cast<float>(extent.width) * 0.5F, static_cast<float>(extent.height) * 0.5F};
+            const Point center{.x = static_cast<float>(extent.width) * 0.5F, .y = static_cast<float>(extent.height) * 0.5F};
             const auto eye = pose.position.value_or(center);
 
             // Keep an invalid view replaceable until a draw actually uses it.
@@ -31,7 +31,7 @@ namespace fungl::detail
             }
 
             return Transform2D::translation(center) * Transform2D::rotation(-pose.rotation) * Transform2D::scaling(pose.zoom, pose.zoom)
-                   * Transform2D::translation({-eye.x, -eye.y});
+                   * Transform2D::translation({.x = -eye.x, .y = -eye.y});
         }
 
         auto EnterViewport(ResolvedState& state, const Viewport& pane) noexcept -> void
@@ -41,7 +41,7 @@ namespace fungl::detail
             state.extent = pane.size;
             state.view = {};
             state.model = {};
-            const ClipRect bounds{state.x, state.y, state.x + pane.size.width, state.y + pane.size.height};
+            const ClipRect bounds{.left = state.x, .top = state.y, .right = state.x + pane.size.width, .bottom = state.y + pane.size.height};
 
             // The root is clipped at presentation so a responsive replay can reveal more of a pane.
             if (!state.clip || !IsFinite(bounds))
@@ -59,13 +59,13 @@ namespace fungl::detail
         }
     }
 
-    auto ResolveState(const ResolvedState& parent, const RenderState& local) noexcept -> ResolvedState
+    auto ResolveState(const ResolvedState& parent, RenderState local) noexcept -> ResolvedState
     {
         auto result = parent;
 
         if (local.shader)
         {
-            result.shader = *local.shader;
+            result.shader = std::move(*local.shader);
         }
 
         if (local.viewport)

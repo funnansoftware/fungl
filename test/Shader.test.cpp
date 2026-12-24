@@ -27,7 +27,7 @@ GPU_TEST(Shader, SceneBindingSurvivesClosingTheWindowThatCreatedIt)
     // texture afterwards so it cannot accidentally keep the device alive.
     auto replacement = fungl::Window::create();
     ASSERT_TRUE(replacement) << replacement.error().message;
-    const auto image = fungl::Image::create({1, 1}, fungl::Pixel{.r = 255, .g = 255, .b = 255});
+    const auto image = fungl::Image::create({.width = 1, .height = 1}, fungl::Pixel{.r = 255, .g = 255, .b = 255});
     ASSERT_TRUE(image) << image.error().message;
     const auto texture = fungl::Texture::create(*image);
     ASSERT_TRUE(texture) << texture.error().message;

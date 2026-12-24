@@ -14,6 +14,15 @@ namespace
     constexpr fungl::Pixel Red{.r = 255};
     constexpr fungl::Pixel Green{.g = 255};
     constexpr fungl::Pixel White{.r = 255, .g = 255, .b = 255};
+    constexpr fungl::Size BoxSize{.width = 16, .height = 16};
+    constexpr auto BoxWidth = static_cast<float>(BoxSize.width);
+
+    struct Sample
+    {
+        int x{};
+        int y{};
+        fungl::Pixel expected;
+    };
 
     auto ExpectPixel(const fungl::Image& image, int x, int y, fungl::Pixel expected) -> void
     {
@@ -21,14 +30,35 @@ namespace
         ASSERT_TRUE(pixel) << pixel.error().message;
         EXPECT_EQ(*pixel, expected) << "At (" << x << ", " << y << ')';
     }
+
+    auto ExpectSamples(const fungl::Image& image, std::span<const Sample> samples) -> void
+    {
+        for (const auto& [x, y, expected] : samples)
+        {
+            ExpectPixel(image, x, y, expected);
+        }
+    }
+
+    auto ExpectBoxCenters(const fungl::Image& image, std::span<const fungl::Pixel> colors) -> void
+    {
+        for (const auto& [column, color] : std::views::zip(std::views::iota(0), colors))
+        {
+            ExpectPixel(image, (BoxSize.width * column) + (BoxSize.width / 2), BoxSize.height / 2, color);
+        }
+    }
 }
 
 GPU_TEST(Shader, CapturesParametersMergesEqualNeighborsAndRestoresThePipeline)
 {
     auto window = fungl::Window::create();
     ASSERT_TRUE(window) << window.error().message;
-    const auto box = [](float x) { return fungl::Rectangle{.position = {x, 0}, .size = {16, 16}}; };
-    window->draw(box(0));
+    auto nextBox = [x = 0.0F]() mutable
+    {
+        const fungl::Rectangle box{.position = {.x = x}, .size = BoxSize};
+        x += BoxWidth;
+        return box;
+    };
+    window->draw(nextBox());
 
     {
         const auto shader = test::CreateEffect(*window, true);
@@ -40,14 +70,14 @@ GPU_TEST(Shader, CapturesParametersMergesEqualNeighborsAndRestoresThePipeline)
         const auto green = shader->bind(std::as_bytes(std::span{parameters}));
         ASSERT_TRUE(red && same && green);
         const fungl::RenderScope scope{*window, {.shader = *red}};
-        window->draw(box(16));
-        window->draw(box(32), {.shader = *same});
-        window->draw(box(48), {.shader = *green});
-        window->draw(box(64));
+        window->draw(nextBox());
+        window->draw(nextBox(), {.shader = *same});
+        window->draw(nextBox(), {.shader = *green});
+        window->draw(nextBox());
     }
 
     // Only the queued draws still own the shader and its two parameter values.
-    window->draw(box(80));
+    window->draw(nextBox());
     ASSERT_TRUE(window->display());
     const auto stats = test::LastRenderStats(*window);
     EXPECT_EQ(stats.passes, 1UZ);
@@ -58,11 +88,7 @@ GPU_TEST(Shader, CapturesParametersMergesEqualNeighborsAndRestoresThePipeline)
     const auto image = test::CaptureFrame(*window);
     ASSERT_TRUE(image) << image.error().message;
     constexpr std::array colors{White, Red, Red, Green, Red, White};
-
-    for (const auto& [x, color] : std::views::zip(std::views::iota(0), colors))
-    {
-        ExpectPixel(*image, (16 * x) + 8, 8, color);
-    }
+    ExpectBoxCenters(*image, colors);
 }
 
 GPU_TEST(Shader, AdjacentEquivalentRenderScopesShareOneClippedDraw)
@@ -74,19 +100,21 @@ GPU_TEST(Shader, AdjacentEquivalentRenderScopesShareOneClippedDraw)
     const auto left = shader->bind(std::as_bytes(std::span{RedTint}));
     const auto right = shader->bind(std::as_bytes(std::span{RedTint}));
     ASSERT_TRUE(left && right);
-    constexpr fungl::Viewport pane{.position = {16, 8}, .size = {32, 16}};
+    constexpr fungl::Viewport pane{.position = {.x = 16, .y = 8}, .size = {.width = 32, .height = 16}};
     constexpr fungl::Camera camera{.position = fungl::Point{}};
     window->clear({});
 
     // Each box extends past one edge of the pane. The first scope exits
     // before the second pushes an independently bound copy of the same tint.
-    const auto draw = [&](float x, const fungl::ShaderBinding& tint)
+    constexpr fungl::Rectangle leftBox{.position = {.x = -24, .y = -8}, .size = {.width = 20, .height = 16}};
+    constexpr fungl::Rectangle rightBox{.position = {.x = 4, .y = -8}, .size = leftBox.size};
+    const auto draw = [&](const fungl::Rectangle& box, const fungl::ShaderBinding& tint)
     {
         const fungl::RenderScope scope{*window, {.viewport = pane, .camera = camera, .shader = tint}};
-        window->draw(fungl::Rectangle{.position = {x, -8}, .size = {20, 16}});
+        window->draw(box);
     };
-    draw(-24, *left);
-    draw(4, *right);
+    draw(leftBox, *left);
+    draw(rightBox, *right);
     ASSERT_TRUE(window->display());
     const auto stats = test::LastRenderStats(*window);
     EXPECT_EQ(stats.passes, 1UZ);
@@ -96,11 +124,15 @@ GPU_TEST(Shader, AdjacentEquivalentRenderScopesShareOneClippedDraw)
     EXPECT_EQ(stats.fragmentPushes, 1UZ);
     const auto image = test::CaptureFrame(*window);
     ASSERT_TRUE(image) << image.error().message;
-    ExpectPixel(*image, 15, 16, {});
-    ExpectPixel(*image, 16, 16, Red);
-    ExpectPixel(*image, 32, 16, {});
-    ExpectPixel(*image, 47, 16, Red);
-    ExpectPixel(*image, 48, 16, {});
+    constexpr std::array samples{
+        Sample{.x = 15, .y = 16, .expected = {}},
+        Sample{.x = 16, .y = 16, .expected = Red},
+        // The gap between the two boxes must remain clear.
+        Sample{.x = 32, .y = 16, .expected = {}},
+        Sample{.x = 47, .y = 16, .expected = Red},
+        Sample{.x = 48, .y = 16, .expected = {}},
+    };
+    ExpectSamples(*image, samples);
 }
 
 GPU_TEST(Shader, ReusesPipelineAndParametersAcrossRetainedLayers)
@@ -113,10 +145,10 @@ GPU_TEST(Shader, ReusesPipelineAndParametersAcrossRetainedLayers)
     const auto green = shader->bind(std::as_bytes(std::span{GreenTint}));
     ASSERT_TRUE(red && green);
     fungl::RenderList list;
-    std::ignore = list.add(fungl::Rectangle{.size = {16, 16}});
+    std::ignore = list.add(fungl::Rectangle{.size = BoxSize});
     window->draw(list, {.shader = *red});
-    window->draw(list, {.transform = {.tx = 16}, .shader = *red});
-    window->draw(list, {.transform = {.tx = 32}, .shader = *green});
+    window->draw(list, {.transform = {.tx = BoxWidth}, .shader = *red});
+    window->draw(list, {.transform = {.tx = 2 * BoxWidth}, .shader = *green});
     ASSERT_TRUE(window->display());
     const auto stats = test::LastRenderStats(*window);
     EXPECT_EQ(stats.passes, 1UZ);
@@ -126,9 +158,8 @@ GPU_TEST(Shader, ReusesPipelineAndParametersAcrossRetainedLayers)
     EXPECT_EQ(stats.fragmentPushes, 2UZ);
     const auto image = test::CaptureFrame(*window);
     ASSERT_TRUE(image) << image.error().message;
-    ExpectPixel(*image, 8, 8, Red);
-    ExpectPixel(*image, 24, 8, Red);
-    ExpectPixel(*image, 40, 8, Green);
+    constexpr std::array colors{Red, Red, Green};
+    ExpectBoxCenters(*image, colors);
 }
 
 GPU_TEST(Shader, SceneOverridesSplitOneTextureAndRestoreAcrossViewportsAndMasks)
@@ -141,34 +172,37 @@ GPU_TEST(Shader, SceneOverridesSplitOneTextureAndRestoreAcrossViewportsAndMasks)
     const auto green = shader->bind(std::as_bytes(std::span{GreenTint}));
     ASSERT_TRUE(red && green);
     constexpr fungl::Pixel texel{.r = 255, .g = 255, .b = 64};
-    const auto source = fungl::Image::create({1, 1}, texel);
+    const auto source = fungl::Image::create({.width = 1, .height = 1}, texel);
     ASSERT_TRUE(source) << source.error().message;
     const auto texture = fungl::Texture::create(*source);
     ASSERT_TRUE(texture) << texture.error().message;
-    const auto sprite = [&](float x) { return fungl::Sprite{.texture = *texture, .position = {x, 0}, .size = {16, 16}}; };
+    const auto sprite = [&](float x) { return fungl::Sprite{.texture = *texture, .position = {.x = x}, .size = BoxSize}; };
     fungl::scene::Scene scene;
     const auto root = scene.root();
-    ASSERT_TRUE(scene.add(root, fungl::Rectangle{.size = {8, 8}}));
+    constexpr fungl::Size marker{.width = 8, .height = 8};
+    ASSERT_TRUE(scene.add(root, fungl::Rectangle{.size = marker}));
     const auto group = scene.addGroup(root);
     ASSERT_TRUE(group);
     ASSERT_TRUE(scene.setShader(*group, *green));
     const auto pane = scene.addGroup(*group);
     ASSERT_TRUE(pane);
-    ASSERT_TRUE(scene.setViewport(*pane, fungl::Viewport{.position = {8, 16}, .size = {56, 32}}));
+    constexpr fungl::Viewport viewport{.position = {.x = 8, .y = 16}, .size = {.width = 56, .height = 32}};
+    ASSERT_TRUE(scene.setViewport(*pane, viewport));
     ASSERT_TRUE(scene.add(*pane, sprite(0)));
-    const auto reset = scene.add(*pane, sprite(16));
-    const auto overrideLeaf = scene.add(*pane, sprite(32));
+    const auto reset = scene.add(*pane, sprite(BoxWidth));
+    const auto overrideLeaf = scene.add(*pane, sprite(2 * BoxWidth));
     ASSERT_TRUE(reset && overrideLeaf);
     ASSERT_TRUE(scene.setShader(*reset, fungl::ShaderBinding{}));
     ASSERT_TRUE(scene.setShader(*overrideLeaf, *red));
-    ASSERT_TRUE(scene.add(*pane, sprite(48)));
+    ASSERT_TRUE(scene.add(*pane, sprite(3 * BoxWidth)));
     fungl::Text label;
     label.text = "A";
-    label.position = {0, 16};
+    label.position = {.y = static_cast<float>(BoxSize.height)};
     label.scale = 2;
     ASSERT_TRUE(scene.add(*pane, label));
-    ASSERT_TRUE(scene.add(root, fungl::Rectangle{.position = {88, 0}, .size = {8, 8}}));
-    const fungl::RenderState outer{.viewport = fungl::Viewport{.position = {8, 8}, .size = {120, 64}}, .shader = *red};
+    ASSERT_TRUE(scene.add(root, fungl::Rectangle{.position = {.x = 88}, .size = marker}));
+    constexpr fungl::Viewport outerPane{.position = {.x = 8, .y = 8}, .size = {.width = 120, .height = 64}};
+    const fungl::RenderState outer{.viewport = outerPane, .shader = *red};
 
     {
         const fungl::RenderScope scope{*window, outer};
@@ -185,16 +219,19 @@ GPU_TEST(Shader, SceneOverridesSplitOneTextureAndRestoreAcrossViewportsAndMasks)
     EXPECT_EQ(initial.draws, 7UZ); // Fill, four sprite runs, text, fill.
     const auto first = test::CaptureFrame(*window);
     ASSERT_TRUE(first) << first.error().message;
-    ExpectPixel(*first, 12, 12, Red);
-    ExpectPixel(*first, 24, 32, Green);
-    ExpectPixel(*first, 40, 32, texel);
-    ExpectPixel(*first, 56, 32, Red);
-    ExpectPixel(*first, 71, 32, Green);
-    ExpectPixel(*first, 72, 32, {});
-    // The top left of the bitmap A is transparent, then the stroke starts.
-    ExpectPixel(*first, 16, 40, {});
-    ExpectPixel(*first, 18, 40, Green);
-    ExpectPixel(*first, 100, 12, Red);
+    constexpr std::array firstSamples{
+        Sample{.x = 12, .y = 12, .expected = Red},
+        Sample{.x = 24, .y = 32, .expected = Green},
+        Sample{.x = 40, .y = 32, .expected = texel},
+        Sample{.x = 56, .y = 32, .expected = Red},
+        Sample{.x = 71, .y = 32, .expected = Green},
+        Sample{.x = 72, .y = 32, .expected = {}},
+        // The top left of the bitmap A is transparent, then the stroke starts.
+        Sample{.x = 16, .y = 40, .expected = {}},
+        Sample{.x = 18, .y = 40, .expected = Green},
+        Sample{.x = 100, .y = 12, .expected = Red},
+    };
+    ExpectSamples(*first, firstSamples);
 
     window->draw(scene.renderList(), outer);
     scene.clear();
@@ -205,10 +242,13 @@ GPU_TEST(Shader, SceneOverridesSplitOneTextureAndRestoreAcrossViewportsAndMasks)
     const fungl::RenderScope empty{*window, {.viewport = fungl::Viewport{}}};
     const auto replay = test::CaptureFrame(*window);
     ASSERT_TRUE(replay) << replay.error().message;
-    ExpectPixel(*replay, 40, 32, Green);
-    ExpectPixel(*replay, 56, 32, Green);
-    ExpectPixel(*replay, 18, 40, Green);
-    ExpectPixel(*replay, 100, 12, Red);
+    constexpr std::array replaySamples{
+        Sample{.x = 40, .y = 32, .expected = Green},
+        Sample{.x = 56, .y = 32, .expected = Green},
+        Sample{.x = 18, .y = 40, .expected = Green},
+        Sample{.x = 100, .y = 12, .expected = Red},
+    };
+    ExpectSamples(*replay, replaySamples);
 }
 
 GPU_TEST(Shader, ReportsInvalidInputsAndTheFirstIncompatibleDrawInPainterOrder)
@@ -238,20 +278,20 @@ GPU_TEST(Shader, ReportsInvalidInputsAndTheFirstIncompatibleDrawInPainterOrder)
     ASSERT_FALSE(rejected);
     EXPECT_EQ(rejected.error().code, fungl::ErrorCode::IncompatibleShader);
 
-    const auto image = fungl::Image::create({1, 1}, White);
+    const auto image = fungl::Image::create({.width = 1, .height = 1}, White);
     ASSERT_TRUE(image) << image.error().message;
     const auto texture = fungl::Texture::create(*image);
     ASSERT_TRUE(texture) << texture.error().message;
-    const fungl::Sprite icon{.texture = *texture, .size = {16, 16}};
+    const fungl::Sprite icon{.texture = *texture, .size = BoxSize};
     label.scale = 0;
 
     // A single captured drawable can fail partway through. Only the prefix
     // before that failure may contribute a shader compatibility error.
     struct Mixed
     {
-        const fungl::Sprite& sprite;
-        const fungl::Text& text;
-        bool spriteFirst;
+        fungl::Sprite sprite;
+        fungl::Text text;
+        bool spriteFirst{};
 
         auto draw(fungl::DrawList& list) const -> void
         {
@@ -271,7 +311,7 @@ GPU_TEST(Shader, ReportsInvalidInputsAndTheFirstIncompatibleDrawInPainterOrder)
     for (const bool spriteFirst : {false, true})
     {
         fungl::RenderList list;
-        std::ignore = list.add(Mixed{icon, label, spriteFirst});
+        std::ignore = list.add(Mixed{.sprite = icon, .text = label, .spriteFirst = spriteFirst});
         window->draw(list, {.shader = *binding});
         const auto result = window->display();
         ASSERT_FALSE(result);
@@ -303,5 +343,5 @@ GPU_TEST(Shader, ReportsInvalidInputsAndTheFirstIncompatibleDrawInPainterOrder)
     ASSERT_TRUE(window->display());
     const auto recovered = test::CaptureFrame(*window);
     ASSERT_TRUE(recovered) << recovered.error().message;
-    ExpectPixel(*recovered, 8, 8, White);
+    ExpectPixel(*recovered, BoxSize.width / 2, BoxSize.height / 2, White);
 }

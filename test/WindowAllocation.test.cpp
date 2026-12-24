@@ -425,12 +425,13 @@ GPU_TEST(WindowAllocation, ClippedSpriteRollsBackBothTrianglesOnRunOrVertexGrowt
 {
     auto window = fungl::Window::create();
     ASSERT_TRUE(window) << window.error().message;
-    const auto image = fungl::Image::create({1, 1}, fungl::Pixel{.r = 255});
+    const auto image = fungl::Image::create({.width = 1, .height = 1}, fungl::Pixel{.r = 255});
     ASSERT_TRUE(image) << image.error().message;
     const auto texture = fungl::Texture::create(*image);
     ASSERT_TRUE(texture) << texture.error().message;
-    const fungl::Sprite sprite{.texture = *texture, .position = {3, 4}, .size = {8, 6}};
-    const auto draw = [&] { window->draw(sprite, {.viewport = fungl::Viewport{.position = {10, 20}, .size = {80, 60}}}); };
+    const fungl::Sprite sprite{.texture = *texture, .position = {.x = 3, .y = 4}, .size = {.width = 8, .height = 6}};
+    constexpr fungl::Viewport pane{.position = {.x = 10, .y = 20}, .size = {.width = 80, .height = 60}};
+    const auto draw = [&] { window->draw(sprite, {.viewport = pane}); };
     const auto pending = test::ObservePending(*window).lock();
     ASSERT_TRUE(pending);
 
@@ -500,10 +501,12 @@ GPU_TEST(WindowAllocation, NestedScopeCanGrowTheStackDuringAnInterruptedPush)
     ASSERT_TRUE(other) << other.error().message;
     auto depth = FillStateStack(*window);
     const auto parent = Shape.vertices.front().x + static_cast<float>(depth);
-    fungl::RenderState state{.transform = {.tx = 10}};
+    constexpr float outerShift = 10;
+    constexpr float innerShift = 20;
+    fungl::RenderState state{.transform = {.tx = outerShift}};
     const auto handler = [&]
     {
-        const fungl::RenderScope nested{*window, {.transform = {.tx = 20}}};
+        const fungl::RenderScope nested{*window, {.transform = {.tx = innerShift}}};
         window->draw(Shape);
         state = {};
         std::swap(*window, *other);
@@ -527,8 +530,8 @@ GPU_TEST(WindowAllocation, NestedScopeCanGrowTheStackDuringAnInterruptedPush)
     ASSERT_TRUE(pending);
     const auto triangles = pending->triangles();
     ASSERT_EQ(std::size(triangles), 4U);
-    EXPECT_EQ(triangles[0].front().x, parent + 20);
-    EXPECT_EQ(triangles[1].front().x, parent + 10);
+    EXPECT_EQ(triangles[0].front().x, parent + innerShift);
+    EXPECT_EQ(triangles[1].front().x, parent + outerShift);
     EXPECT_EQ(triangles[2].front().x, parent);
     EXPECT_EQ(triangles[3].front().x, Shape.vertices.front().x);
 }
@@ -540,7 +543,7 @@ GPU_TEST(WindowAllocation, FailedStateStackGrowthPreservesTheParentAndAllowsReus
     auto depth = FillStateStack(*window);
     const auto drawPane = [&]
     {
-        const fungl::RenderScope pane{*window, {.viewport = fungl::Viewport{.position = {10, 20}, .size = {80, 60}}}};
+        const fungl::RenderScope pane{*window, {.viewport = fungl::Viewport{.position = {.x = 10, .y = 20}, .size = {.width = 80, .height = 60}}}};
         window->draw(Shape);
         window->draw(Shape);
     };

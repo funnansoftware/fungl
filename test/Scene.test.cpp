@@ -21,8 +21,8 @@ namespace
     static_assert(fungl::RenderListSource<Scene> && !fungl::Drawable<Scene>);
 
     constexpr fungl::Rectangle Box{.size = {.width = 20, .height = 10}};
-    constexpr Viewport Inset{.position = {31, -8}, .size = {121, 73}};
-    constexpr Camera Follow{.position = fungl::Point{17, 31}, .rotation = 45, .zoom = 2};
+    constexpr Viewport Inset{.position = {.x = 31, .y = -8}, .size = {.width = 121, .height = 73}};
+    constexpr Camera Follow{.position = fungl::Point{.x = 17, .y = 31}, .rotation = 45, .zoom = 2};
 
     template <typename F>
     struct Capture
@@ -370,6 +370,8 @@ UNIT_TEST(Scene, RenderOrderIsLocalAndPreservesCapturesAndPainterOrder)
     ASSERT_TRUE(scene.setRenderOrder(*group, RenderOrder::Optimized));
     ASSERT_TRUE(scene.setRenderOrder(*group, RenderOrder::Optimized));
     ASSERT_TRUE(scene.setRenderOrder(root, RenderOrder::Painter));
+    // Exercise the validation path for a value outside the named enumerators.
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
     ExpectError(scene.setRenderOrder(*group, static_cast<RenderOrder>(2)), ErrorCode::InvalidOperation);
     ExpectRenderOrder(scene, *group, RenderOrder::Optimized);
     ExpectRenderOrder(scene, *first, RenderOrder::Painter);
@@ -468,19 +470,20 @@ UNIT_TEST(Scene, InvalidViewEditsPreserveThePreviousOverridesAndEmptyPanesAreVal
     constexpr auto nan = std::numeric_limits<float>::quiet_NaN();
 
     for (const auto& pose : {Camera{.zoom = 0}, Camera{.zoom = -1}, Camera{.zoom = nan}, Camera{.zoom = infinity}, Camera{.rotation = -infinity},
-                             Camera{.position = fungl::Point{nan, 0}}, Camera{.position = fungl::Point{0, infinity}}})
+                             Camera{.position = fungl::Point{.x = nan, .y = 0}}, Camera{.position = fungl::Point{.x = 0, .y = infinity}}})
     {
         ExpectError(scene.setCamera(root, pose), ErrorCode::InvalidTransform);
         ExpectLocalView(scene, root, Inset, Follow);
     }
 
-    for (const auto& pane : {Viewport{.position = {nan, 0}}, Viewport{.position = {0, infinity}, .size = {10, 10}}})
+    for (const auto& pane :
+         {Viewport{.position = {.x = nan, .y = 0}}, Viewport{.position = {.x = 0, .y = infinity}, .size = {.width = 10, .height = 10}}})
     {
         ExpectError(scene.setViewport(root, pane), ErrorCode::InvalidClip);
         ExpectLocalView(scene, root, Inset, Follow);
     }
 
-    for (const auto& pane : {Viewport{}, Viewport{.position = {-1.5F, 2.5F}, .size = {10, -5}}})
+    for (const auto& pane : {Viewport{}, Viewport{.position = {.x = -1.5F, .y = 2.5F}, .size = {.width = 10, .height = -5}}})
     {
         ASSERT_TRUE(scene.setViewport(root, pane));
         ExpectLocalView(scene, root, pane, Follow);
