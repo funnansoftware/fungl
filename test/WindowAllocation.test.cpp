@@ -469,26 +469,75 @@ GPU_TEST(WindowAllocation, ClippedSpriteRollsBackBothTrianglesOnRunOrVertexGrowt
     EXPECT_TRUE(window->display());
 }
 
+namespace
+{
+    // Stop at a nonempty capacity boundary without assuming a particular growth factor.
+    [[nodiscard]] auto FillStateStack(fungl::Window& window) -> std::size_t
+    {
+        constexpr fungl::RenderState step{.transform = {.tx = 1}};
+        window.statePush(step);
+        std::size_t depth{1};
+        const auto fill = [&]
+        {
+            constexpr auto limit = 1024UZ;
+
+            while (depth < limit)
+            {
+                window.statePush(step);
+                ++depth;
+            }
+        };
+        EXPECT_TRUE(test::ThrowsBadAlloc(fill));
+        return depth;
+    }
+}
+
+GPU_TEST(WindowAllocation, NestedScopeCanGrowTheStackDuringAnInterruptedPush)
+{
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window) << window.error().message;
+    auto other = fungl::Window::create();
+    ASSERT_TRUE(other) << other.error().message;
+    auto depth = FillStateStack(*window);
+    const auto parent = Shape.vertices.front().x + static_cast<float>(depth);
+    fungl::RenderState state{.transform = {.tx = 10}};
+    const auto handler = [&]
+    {
+        const fungl::RenderScope nested{*window, {.transform = {.tx = 20}}};
+        window->draw(Shape);
+        state = {};
+        std::swap(*window, *other);
+    };
+    const auto push = [&]
+    {
+        const fungl::RenderScope outer{*window, state};
+        other->draw(Shape);
+    };
+    ASSERT_FALSE(test::ThrowsBadAlloc(push, 1, handler));
+    other->draw(Shape);
+
+    while (depth > 0)
+    {
+        other->statePop();
+        --depth;
+    }
+
+    other->draw(Shape);
+    const auto pending = test::ObservePending(*other).lock();
+    ASSERT_TRUE(pending);
+    const auto triangles = pending->triangles();
+    ASSERT_EQ(std::size(triangles), 4U);
+    EXPECT_EQ(triangles[0].front().x, parent + 20);
+    EXPECT_EQ(triangles[1].front().x, parent + 10);
+    EXPECT_EQ(triangles[2].front().x, parent);
+    EXPECT_EQ(triangles[3].front().x, Shape.vertices.front().x);
+}
+
 GPU_TEST(WindowAllocation, FailedStateStackGrowthPreservesTheParentAndAllowsReuse)
 {
     auto window = fungl::Window::create();
     ASSERT_TRUE(window) << window.error().message;
-    constexpr fungl::RenderState step{.transform = {.tx = 1}};
-    window->statePush(step);
-    std::size_t depth{1};
-
-    // Stop at a capacity boundary without assuming a particular growth factor.
-    const auto fill = [&]
-    {
-        constexpr auto limit = 1024UZ;
-
-        while (depth < limit)
-        {
-            window->statePush(step);
-            ++depth;
-        }
-    };
-    ASSERT_TRUE(test::ThrowsBadAlloc(fill));
+    auto depth = FillStateStack(*window);
     const auto drawPane = [&]
     {
         const fungl::RenderScope pane{*window, {.viewport = fungl::Viewport{.position = {10, 20}, .size = {80, 60}}}};

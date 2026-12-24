@@ -289,16 +289,36 @@ namespace fungl
         }
 
         auto& states = surface_->states;
-        const detail::StateEntry entry{state, resolve(state)};
-        std::shared_ptr<Surface> owner;
+        detail::StateEntry entry{state, resolve(state)};
 
-        // A new-handler can close or replace the window during vector growth.
-        if (std::size(states) == states.capacity()) [[unlikely]]
+        if (std::size(states) < states.capacity()) [[likely]]
         {
-            owner = surface_;
+            states.push_back(std::move(entry));
+            return;
         }
 
-        states.push_back(entry);
+        // A new-handler can move the window or grow this same stack. Allocate
+        // separately and take no iterators into the live stack until it returns.
+        const auto owner = surface_;
+        // The count constructor lets a debug iterator allocation throw.
+        std::vector<detail::StateEntry> storage(0);
+
+        while (std::size(states) == states.capacity())
+        {
+            storage.reserve(std::max(1UZ, std::size(states) * 2));
+
+            if (storage.capacity() > states.capacity())
+            {
+                for (auto& previous : states)
+                {
+                    storage.push_back(std::move(previous));
+                }
+
+                states.swap(storage);
+            }
+        }
+
+        owner->states.push_back(std::move(entry));
     }
 
     auto Window::statePop() noexcept -> void
