@@ -106,7 +106,9 @@ namespace fungl
         }
 
         // Use whole 16-byte slots within the portable uniform block limit.
-        if (description.parameterSize > 16UZ * 1024 || description.parameterSize % 16 != 0)
+        const auto parameterSize = description.parameterSize;
+
+        if (parameterSize > 16UZ * 1024 || parameterSize % 16 != 0)
         {
             return std::unexpected{
                 Error{.code = ErrorCode::ShaderCreationFailed, .message = "Shader parameter size must be a multiple of 16 bytes up to 16 KiB"}};
@@ -114,11 +116,12 @@ namespace fungl
 
         const auto surface = window.surface_;
         const std::array sources{description.fill, description.sprite, description.text};
+        const auto reorderable = description.reorderable;
         auto program = std::make_shared<detail::ShaderProgram>();
         program->device = {surface->context, surface->context->device.get()};
         program->target = surface->target;
-        program->parameterSize = description.parameterSize;
-        program->reorderable = description.reorderable;
+        program->parameterSize = parameterSize;
+        program->reorderable = reorderable;
 
         for (const auto input : {ShaderInput::Fill, ShaderInput::Sprite, ShaderInput::Text})
         {
@@ -151,20 +154,24 @@ namespace fungl
 
     auto Shader::bind(std::span<const std::byte> parameters) const -> std::expected<ShaderBinding, Error>
     {
-        if (!program_)
+        // An allocation handler can move or replace the shader. Keep the
+        // validated program alive until the binding takes ownership.
+        auto program = program_;
+
+        if (!program)
         {
             return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Cannot bind a moved-from shader"}};
         }
 
-        if (std::size(parameters) != program_->parameterSize)
+        if (std::size(parameters) != program->parameterSize)
         {
             return std::unexpected{
                 Error{.code = ErrorCode::InvalidShaderParameters,
-                      .message = std::format("Shader expects {} bytes of parameters, got {}", program_->parameterSize, std::size(parameters))}};
+                      .message = std::format("Shader expects {} bytes of parameters, got {}", program->parameterSize, std::size(parameters))}};
         }
 
         auto binding = std::make_shared<detail::BoundShader>();
-        binding->program = program_;
+        binding->program = std::move(program);
         binding->parameters.assign_range(parameters);
         return ShaderBinding{std::move(binding)};
     }

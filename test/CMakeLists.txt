@@ -16,24 +16,25 @@ configure_file(support/TestFont.cpp.in TestFont.cpp @ONLY)
 add_executable(fungl-tests
     Event.test.cpp
     Triangle.test.cpp
-    support/Effect.cpp
     support/TriangleWithBase.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp"
 )
-target_link_libraries(fungl-tests PRIVATE fungl::scene GTest::gtest_main)
+target_link_libraries(fungl-tests PRIVATE fungl::scene GTest::gtest_main fungl-test-effect)
 target_include_directories(fungl-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 fungl_stage_runtime(fungl-tests)
 
-# Compile an application shader independently of the built-in renderer.
+# Share one compiled application shader between rendering and allocation tests.
 include(fungl_shader)
-target_include_directories(fungl-tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
-set(effect TARGET fungl-tests SOURCE support/Effect.slang)
+add_library(fungl-test-effect OBJECT support/Effect.cpp)
+target_link_libraries(fungl-test-effect PRIVATE fungl)
+target_include_directories(fungl-test-effect PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+set(effect TARGET fungl-test-effect SOURCE support/Effect.slang)
 if(EMSCRIPTEN)
     fungl_shader(effectWgsl wgsl ${effect})
 else()
     if(NOT APPLE AND NOT ANDROID)
         find_package(directx-dxc CONFIG REQUIRED)
-        target_compile_definitions(fungl-tests PRIVATE FUNGL_HAS_DXIL)
+        target_compile_definitions(fungl-test-effect PRIVATE FUNGL_HAS_DXIL)
     endif()
     foreach(stage IN ITEMS fragment textured mask)
         if(APPLE)
@@ -87,10 +88,11 @@ else()
         # in a DLL. Keep the one-shot allocator out of the ordinary test process.
         add_executable(fungl-allocation-tests
             SceneAllocation.test.cpp
+            ShaderAllocation.test.cpp
             WindowAllocation.test.cpp
             support/AllocationFailure.cpp
         )
-        target_link_libraries(fungl-allocation-tests PRIVATE fungl::scene GTest::gtest_main)
+        target_link_libraries(fungl-allocation-tests PRIVATE fungl::scene GTest::gtest_main fungl-test-effect)
         target_include_directories(fungl-allocation-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         gtest_discover_tests(fungl-allocation-tests
             DISCOVERY_MODE PRE_TEST
