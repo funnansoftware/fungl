@@ -116,14 +116,15 @@ namespace fungl
         }
 
         // Use whole 16-byte slots within the portable uniform block limit.
+        // SDL's Vulkan backend binds only 4 KiB of each pushed block.
         constexpr auto slotSize = 16UZ;
-        constexpr auto maxParameterSize = 16UZ * 1024;
+        constexpr auto maxParameterSize = 4UZ * 1024;
         const auto parameterSize = description.parameterSize;
 
         if (parameterSize > maxParameterSize || parameterSize % slotSize != 0)
         {
             return std::unexpected{
-                Error{.code = ErrorCode::ShaderCreationFailed, .message = "Shader parameter size must be a multiple of 16 bytes up to 16 KiB"}};
+                Error{.code = ErrorCode::ShaderCreationFailed, .message = "Shader parameter size must be a multiple of 16 bytes up to 4 KiB"}};
         }
 
         const auto surface = window.surface_;

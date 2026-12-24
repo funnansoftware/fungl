@@ -88,7 +88,7 @@ Use straight alpha. Divide texel coordinates by the texture dimensions
 for normalized sampling. All supplied variants share one parameter layout.
 Use `parameterSize = 0` and `shader.bind()` for no parameters. Otherwise
 provide a std140-compatible block at fragment uniform slot 0. fungl accepts
-multiples of 16 bytes through 16 KiB and requires an exact byte count.
+multiples of 16 bytes through 4 KiB and requires an exact byte count.
 The example uses descriptor set 3 for uniforms and set 2 for the sampled
 texture. Its DXIL variant uses register spaces 3 and 2 respectively.
 

@@ -6,6 +6,20 @@ import fungl.scene;
 
 #include "support/Effect.h"
 
+GPU_TEST(Shader, LimitsParameterBlocksToThePortableUniformRange)
+{
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window) << window.error().message;
+
+    // SDL's Vulkan backend binds only 4 KiB of each pushed uniform block.
+    constexpr auto limit = 4UZ * 1024;
+    const auto largest = test::CreateEffect(*window, true, limit);
+    EXPECT_TRUE(largest) << largest.error().message;
+    const auto oversized = test::CreateEffect(*window, true, limit + 16);
+    ASSERT_FALSE(oversized);
+    EXPECT_EQ(oversized.error().code, fungl::ErrorCode::ShaderCreationFailed);
+}
+
 GPU_TEST(Shader, SceneBindingSurvivesClosingTheWindowThatCreatedIt)
 {
     fungl::scene::Scene scene;
