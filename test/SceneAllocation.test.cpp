@@ -5,6 +5,7 @@ import fungl;
 import fungl.scene;
 
 #include "support/AllocationFailure.h"
+#include "support/Effect.h"
 #include "support/WindowTestAccess.h"
 
 namespace
@@ -15,6 +16,19 @@ namespace
     constexpr fungl::Triangle Shape{{.x = 2, .y = 3}, {.x = 10, .y = 3}, {.x = 2, .y = 10}, fungl::Color{.r = 1}};
     constexpr fungl::Transform2D Placement{.tx = 5, .ty = 6};
     constexpr fungl::Viewport Pane{.position = {10, 20}, .size = {80, 60}};
+
+    [[nodiscard]] auto FillBinding(const fungl::Window& window) -> std::expected<fungl::ShaderBinding, fungl::Error>
+    {
+        auto shader = test::CreateEffect(window, true);
+
+        if (!shader)
+        {
+            return std::unexpected{std::move(shader.error())};
+        }
+
+        constexpr std::array red{1.0F, 0.0F, 0.0F, 1.0F};
+        return shader->bind(std::as_bytes(std::span{red}));
+    }
 
     auto ExpectChildren(const Scene& scene, NodeId parent, const std::vector<NodeId>& expected) -> void
     {
@@ -270,4 +284,50 @@ GPU_TEST(SceneAllocation, CameraEditsDuringFirstSubmissionInvalidateTheCachedVie
         submit();
         EXPECT_EQ(test::LastSubmission(*window).ranges, 1UZ);
     }
+}
+
+GPU_TEST(SceneAllocation, FirstCameraAddedDuringShaderSubmissionAppliesToTheNextDraw)
+{
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window) << window.error().message;
+    const auto binding = FillBinding(*window);
+    ASSERT_TRUE(binding) << binding.error().message;
+    Scene scene;
+    const auto root = scene.root();
+    ASSERT_TRUE(scene.add(root, Shape));
+    const auto group = scene.addGroup(root);
+    ASSERT_TRUE(group && scene.add(*group, Shape));
+
+    // Warm the geometry and layer so the first allocation creates the view cache.
+    window->draw(scene);
+    window->clear();
+    const auto submit = [&] { window->draw(scene, {.shader = *binding}); };
+    bool changed{};
+    ASSERT_FALSE(test::ThrowsBadAlloc(submit, 1, [&] { changed = scene.setCamera(*group, fungl::Camera{.zoom = 2}).has_value(); }));
+    ASSERT_TRUE(changed);
+    const auto original = test::LastSubmission(*window);
+    EXPECT_EQ(original.ranges, 1UZ);
+
+    submit();
+    const auto updated = test::LastSubmission(*window);
+    EXPECT_EQ(updated.geometry, original.geometry);
+    EXPECT_EQ(updated.ranges, 2UZ);
+    EXPECT_TRUE(window->display());
+}
+
+GPU_TEST(SceneAllocation, ClearingAPlainListDuringViewCacheCreationKeepsTheSubmission)
+{
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window) << window.error().message;
+    const auto binding = FillBinding(*window);
+    ASSERT_TRUE(binding) << binding.error().message;
+    fungl::RenderList list;
+    std::ignore = list.add(Shape);
+    window->draw(list);
+    window->clear();
+    const auto submit = [&] { window->draw(list, {.shader = *binding}); };
+    ASSERT_FALSE(test::ThrowsBadAlloc(submit, 1, [&] { list.clear(); }));
+    ASSERT_TRUE(std::empty(list));
+    EXPECT_EQ(test::LastSubmission(*window).ranges, 1UZ);
+    EXPECT_TRUE(window->display());
 }

@@ -589,12 +589,17 @@ namespace fungl
         const auto source = state_->views;
         const auto layout = state_->current->layout;
 
-        if (!state_->viewCache)
+        // A nested draw needs its own scratch storage while a cache is in use.
+        // Allocation can also clear the list or attach its first scene override.
+        // Only publish the new cache if it still describes the same inputs.
+        const bool reuse = state_->viewCache.use_count() == 1;
+        const auto owner = reuse ? state_->viewCache : std::make_shared<State::ViewCache>();
+
+        if (!reuse && state_ && !state_->viewCache && state_->current && state_->current->layout == layout && state_->views == source)
         {
-            state_->viewCache = std::make_shared<State::ViewCache>();
+            state_->viewCache = owner;
         }
 
-        const auto owner = state_->viewCache;
         auto& cache = *owner;
         auto& [groups, ranges, candidates] = cache.description;
 
