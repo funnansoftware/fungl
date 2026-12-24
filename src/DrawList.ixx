@@ -1,16 +1,21 @@
 export module fungl:draw_list;
 
 import std;
+import :clip_rect;
+import :clip_run;
 import :drawable;
 import :error;
 import :graphics;
 import :point;
+import :shader_binding;
 import :texture_rect;
 import :transform_2d;
 export import :texture_run;
 
 namespace fungl::detail
 {
+    [[nodiscard]] extern auto ClipRuns(const DrawList& list) noexcept -> std::span<const ClipRun>;
+    [[nodiscard]] extern auto ErrorTriangle(const DrawList& list) noexcept -> std::size_t;
     [[nodiscard]] extern auto TextureRuns(const DrawList& list) noexcept -> std::span<const TextureRun>;
     [[nodiscard]] extern auto SubmittedTriangles(const DrawList& list) noexcept -> std::span<const Triangle>;
     [[nodiscard]] extern auto SubmittedTransform(const DrawList& list) noexcept -> Transform2D;
@@ -29,7 +34,7 @@ export namespace fungl
         ~DrawList() = default;
 
         // Snapshots own their projected vertices. No callback pointer can escape.
-        DrawList(const DrawList& other) : triangles_{other.triangles_}, textures_{other.textures_}, error_{other.error_}
+        DrawList(const DrawList& other) : triangles_{other.triangles_}, textures_{other.textures_}, clips_{other.clips_}, error_{other.error_}
         {
             other.projectPending(triangles_);
         }
@@ -57,6 +62,7 @@ export namespace fungl
 
                 triangles_ = std::move(other.triangles_);
                 textures_ = std::move(other.textures_);
+                clips_ = std::move(other.clips_);
                 error_ = std::move(other.error_);
                 shared_ = std::exchange(other.shared_, std::nullopt);
                 end_ = other.end_;
@@ -76,6 +82,7 @@ export namespace fungl
         {
             triangles_.clear();
             textures_.clear();
+            clips_.clear();
             error_.reset();
             shared_.reset();
             first_ = 0;
@@ -86,7 +93,7 @@ export namespace fungl
         {
             if (error_)
             {
-                return std::unexpected{*error_};
+                return std::unexpected{error_->diagnostic};
             }
 
             return {};
@@ -108,6 +115,8 @@ export namespace fungl
         friend struct Sprite;
         friend class Text;
         friend class Window;
+        friend auto detail::ClipRuns(const DrawList& list) noexcept -> std::span<const detail::ClipRun>;
+        friend auto detail::ErrorTriangle(const DrawList& list) noexcept -> std::size_t;
         friend auto detail::TextureRuns(const DrawList& list) noexcept -> std::span<const detail::TextureRun>;
         friend auto detail::SubmittedTriangles(const DrawList& list) noexcept -> std::span<const detail::Triangle>;
         friend auto detail::SubmittedTransform(const DrawList& list) noexcept -> Transform2D;
@@ -160,9 +169,9 @@ export namespace fungl
             first_ = std::size(triangles_);
         }
 
-        // Scope only explicit transforms and nested overrides. A shared prefix can
-        // grow across calls until another state or a public read needs world space.
-        auto submit(const Drawable auto& object, const Transform2D* transform) -> void
+        // A shared transform can span clip and shader changes until another
+        // transform or a public read needs world coordinates.
+        auto submit(const Drawable auto& object, const Transform2D* transform, const detail::ClipRun* run = nullptr) -> void
         {
             if (shared_ && transform != nullptr && *shared_ == *transform && end_ == std::size(triangles_))
             {
@@ -177,7 +186,8 @@ export namespace fungl
             class Restore
             {
             public:
-                Restore(DrawList& list, const Transform2D* next) noexcept : list_{list}, previous_{std::exchange(list.active_, next)}
+                Restore(DrawList& list, const Transform2D* next, const detail::ClipRun* nextRun) noexcept
+                    : list_{list}, previous_{std::exchange(list.active_, next)}, previousRun_{std::exchange(list.activeRun_, nextRun)}
                 {
                 }
 
@@ -189,22 +199,96 @@ export namespace fungl
                 ~Restore()
                 {
                     list_.finish(previous_);
+                    list_.activeRun_ = previousRun_;
                 }
 
             private:
                 DrawList& list_;
                 const Transform2D* previous_;
+                const detail::ClipRun* previousRun_;
             };
 
-            const Restore restore{*this, transform};
+            const Restore restore{*this, transform, run};
             draw(object);
         }
+
+        [[nodiscard]] auto accepts(ShaderInput input) -> bool
+        {
+            if (activeRun_->shader.isBuiltin() || activeRun_->shader.supports(input))
+            {
+                return true;
+            }
+
+            if (!error_)
+            {
+                recordError(detail::IncompatibleShader(input));
+            }
+
+            return false;
+        }
+
+        // Nested window draws can change either clip or shader between two list draws.
+        auto appendRun(std::size_t first, std::size_t count) -> void
+        {
+            if (!std::empty(clips_))
+            {
+                auto& previous = clips_.back();
+
+                if (previous.firstTriangle + previous.triangleCount == first && previous.clip == activeRun_->clip
+                    && previous.shader == activeRun_->shader)
+                {
+                    previous.triangleCount += count;
+                    return;
+                }
+            }
+
+            clips_.push_back({.firstTriangle = first, .triangleCount = count, .clip = activeRun_->clip, .shader = activeRun_->shader});
+        }
+
+        auto appendRunTriangle(const detail::Triangle& triangle) -> void
+        {
+            if (!accepts(ShaderInput::Fill))
+            {
+                return;
+            }
+
+            const auto first = std::size(triangles_);
+            triangles_.push_back(triangle);
+
+            try
+            {
+                appendRun(first, 1);
+            }
+            catch (...)
+            {
+                triangles_.pop_back();
+                throw;
+            }
+        }
+
+        auto appendTriangle(const detail::Triangle& triangle) -> void
+        {
+            if (activeRun_ == nullptr)
+            {
+                triangles_.push_back(triangle);
+                return;
+            }
+
+            appendRunTriangle(triangle);
+        }
+
+        // Preserve the position of a failed capture even when it emitted no geometry.
+        struct RecordedError
+        {
+            Error diagnostic;
+            std::size_t triangle;
+        };
 
         auto recordError(Error error) -> void
         {
             if (!error_)
             {
-                error_ = std::make_shared<const Error>(std::move(error));
+                error_ = std::make_shared<const RecordedError>(RecordedError{.diagnostic = std::move(error), .triangle = std::size(triangles_)});
             }
         }
 
@@ -228,32 +312,62 @@ export namespace fungl
         template <typename T>
         auto drawQuad(const std::array<Vertex, 4>& vertices, const std::shared_ptr<const T>& source) -> void
         {
-            const auto first = std::size(triangles_);
-            const auto& [a, b, c, d] = vertices;
+            constexpr auto input = std::same_as<T, detail::TextMask> ? ShaderInput::Text : ShaderInput::Sprite;
 
-            triangles_.push_back({a, b, c});
-            triangles_.push_back({a, c, d});
-
-            // A shape or a different texture ends the batch, preserving painter's order.
-            if (!std::empty(textures_))
+            if (activeRun_ != nullptr && !accepts(input))
             {
-                auto& previous = textures_.back();
-                const auto* current = std::get_if<std::shared_ptr<const T>>(&previous.source);
-
-                if (previous.firstTriangle + previous.triangleCount == first && current != nullptr && *current == source)
-                {
-                    previous.triangleCount += 2;
-                    return;
-                }
+                return;
             }
 
-            textures_.push_back({.firstTriangle = first, .triangleCount = 2, .source = source});
+            const auto first = std::size(triangles_);
+            bool extend{};
+
+            if (!std::empty(textures_))
+            {
+                const auto& previous = textures_.back();
+                const auto* current = std::get_if<std::shared_ptr<const T>>(&previous.source);
+                extend = previous.firstTriangle + previous.triangleCount == first && current != nullptr && *current == source;
+            }
+
+            if (!extend)
+            {
+                textures_.push_back({.firstTriangle = first, .source = source});
+            }
+
+            // Publish both triangles together. A failed allocation must not leave a
+            // partial quad that a later draw would interpret as untextured geometry.
+            try
+            {
+                const auto& [a, b, c, d] = vertices;
+                triangles_.push_back({a, b, c});
+                triangles_.push_back({a, c, d});
+
+                if (activeRun_ != nullptr)
+                {
+                    appendRun(first, 2);
+                }
+            }
+            catch (...)
+            {
+                triangles_.resize(first);
+
+                if (!extend)
+                {
+                    textures_.pop_back();
+                }
+
+                throw;
+            }
+
+            textures_.back().triangleCount += 2;
         }
 
         mutable std::vector<detail::Triangle> triangles_;
         mutable std::optional<Transform2D> shared_;
         std::vector<detail::TextureRun> textures_;
-        std::shared_ptr<const Error> error_;
+        std::vector<detail::ClipRun> clips_;
+        const detail::ClipRun* activeRun_{};
+        std::shared_ptr<const RecordedError> error_;
         std::size_t end_{};
         const Transform2D* active_{};
         mutable std::size_t first_{};
@@ -272,6 +386,16 @@ namespace fungl::detail
         // A pending prefix followed by ordinary geometry is resolved on
         // the CPU when the frame moves to the renderer.
         return list.shared_ && list.end_ == std::size(list.triangles_) ? *list.shared_ : Transform2D{};
+    }
+
+    auto ClipRuns(const DrawList& list) noexcept -> std::span<const ClipRun>
+    {
+        return list.clips_;
+    }
+
+    auto ErrorTriangle(const DrawList& list) noexcept -> std::size_t
+    {
+        return list.error_ ? list.error_->triangle : std::size(list.triangles_);
     }
 
     auto TextureRuns(const DrawList& list) noexcept -> std::span<const TextureRun>

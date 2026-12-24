@@ -3,8 +3,9 @@
 This page describes two additions to [retained rendering](retained-rendering.md)
 and records the design measurements against baseline `69b9c98`.
 
-- **`RenderState`** is a core addition. It gives each `Window::draw` call an optional
-  view transform.
+- **`RenderState`** controls placement, the viewport, the camera and the
+  [fragment shader](shaders.md).
+  Apply it to a single `Window::draw` or share it across several draws.
 - **`fungl.scene`** is an optional module. It adds an ordered tree of groups and
   drawables over one `RenderList`.
 
@@ -13,15 +14,21 @@ and the [scene interface](../src/scene/Scene.ixx). Isolated prototypes and
 benchmarks are in the ignored build tree, listed in the
 [local experiment map](#local-experiment-map).
 
+A scene inherits the active window state when submitted. Groups can
+[change the camera or start a viewport](#inherited-cameras-and-viewports)
+for their descendants. Siblings draw in painter order by default. A group
+can [opt into fewer state changes](#opt-in-render-ordering) when drawing
+its leaves in a different order preserves the result.
+
 ## Decisions
 
 | Topic | Decision | Basis |
 | --- | --- | --- |
-| Camera | Pass a transform-only `RenderState` by value to each draw. A moving view leaves the scene root, the retained entries and the snapshot alone. | [Camera placement](#camera-placement): a retained pan fell from 3.838 to 0.242 ms and uploaded nothing. A [camera through the tree](#a-camera-through-the-tree) cost more than immediate drawing. |
-| Scope of the state | Transform only. Custom shaders, materials, blend modes, a camera class and persistent window state stay outside the first API. | The experiments measured transforms only. |
-| Ordinary drawing | Keep the one-argument overloads as separate functions so ordinary immediate drawing takes the direct path. Forward explicit immediate identity to that path. | [Immediate recording](#immediate-recording-and-completed-frames) |
+| Camera | Supply a `Camera` through the window's render state or a scene group. Moving the camera preserves object transforms and retained geometry. | In the original [camera placement](#camera-placement) experiment a retained pan fell from 3.838 to 0.242 ms and uploaded nothing. A [camera through the tree](#a-camera-through-the-tree) cost more than immediate drawing. |
+| Scope of the state | Use `RenderScope` for a set of draws and the explicit state argument for a single draw. | The measurements below used the original transform-only prototype. See the [state stack benchmark](state-stack-benchmark.md) for scoped draws. |
+| Ordinary drawing | Keep the direct path for immediate shapes when the effective transform is identity and no viewport clips them. | [Immediate recording](#immediate-recording-and-completed-frames) |
 | Retained safety | Hold a strong surface owner from before snapshot creation through layer append. Restore the previous deferred error when a rejected draw cannot append its layer. Stop tuning the cost until an application shows a frame-time problem. | [Retained ownership](#retained-ownership-and-rollback): about 7.8 ns per cached list submission. |
-| Scene packaging | A separate optional module that uses only the public list interface. Scene types stay out of the core module, `Window`, `RenderList` and the GPU backends. | Design. The tree's own share was 0.4 to 1.0 ms of edit time per frame for 100,000 leaves when [one level of groups moves](#transform-propagation). |
+| Scene packaging | A separate optional module provides a tree over a retained list. An internal description passes state and ordering to core without a dependency on `fungl.scene`. | Design. The tree's own share was 0.4 to 1.0 ms of edit time per frame for 100,000 leaves when [one level of groups moves](#transform-propagation). |
 | Root | Give the root a real ID. Use one explicit-parent signature for each creation operation. The root survives `clear()`, resets its placement and follows the tree on a move. `size()` excludes it. | Design |
 | Node kinds | Groups and leaves are fixed kinds. Only groups have children. | Design. One ordering rule covers every case. |
 | Edits | Edit by ID. Reparenting keeps local transforms. | Design. It needs no matrix inverse and stays defined under a zero scale. |
@@ -31,7 +38,6 @@ benchmarks are in the ignored build tree, listed in the
 | Callbacks | Revalidate the same IDs after capture and preserve independent callback edits. This includes the root. | Design. It matches `RenderList`. |
 | Errors | Add `InvalidNodeId` and `InvalidOperation` to core. Keep `InvalidRenderId` for public render IDs. | Design |
 | Inspection | `NodeInfo` carries traversal links. Hashing of IDs and a combined reparent-and-reorder operation are deferred. | Design |
-| First version | Hierarchy and retained drawing. A camera object, culling, hit testing, animation scheduling and event routing can wait. | Design |
 
 See [open questions](#open-questions) for follow-up measurements and implementation choices.
 
@@ -39,18 +45,23 @@ See [open questions](#open-questions) for follow-up measurements and implementat
 
 ### RenderState in core
 
-Export `RenderState` from `fungl:render_state` in `src/RenderState.ixx`, register it in
-[CMake](../src/CMakeLists.txt) and re-export it through
-[the core module](../src/Module.ixx). Use the existing
-[affine value](../src/Transform2D.ixx). The declarations below are in `fungl`.
+The [core module](../src/Module.ixx) exports [`RenderState`](../src/RenderState.ixx)
+and [`RenderScope`](../src/RenderScope.ixx). A window accepts the same state
+for a `Drawable`, a `RenderList` or a `RenderListSource` such as a scene.
 
 ```cpp
 struct RenderState
 {
     Transform2D transform{};
+    std::optional<Viewport> viewport{};
+    std::optional<Camera> camera{};
+    std::optional<ShaderBinding> shader{};
 };
 
 // Public members of Window
+auto statePush(const RenderState& state) -> void;
+auto statePop() noexcept -> void;
+[[nodiscard]] auto viewMapping() const -> std::expected<ViewMapping, Error>;
 auto draw(const Drawable auto& object) -> void;
 auto draw(const Drawable auto& object, RenderState state) -> void;
 auto draw(const RenderList& list) -> void;
@@ -59,9 +70,11 @@ auto draw(const RenderListSource auto& source) -> void;
 auto draw(const RenderListSource auto& source, RenderState state) -> void;
 ```
 
-Retained identity and omitted state have the same semantics, and both require a strong
-surface owner. Keep the existing `draw(DrawList&) const` contract for drawables. Leave
-`DrawList::draw`, `RenderList::add` and `update` unchanged.
+Passing `RenderState{}` has the same effect as omitting the argument. Both
+inherit the active window state. An explicit state overrides it for one
+submission. A named `RenderScope` pushes a state on construction and pops it
+on destruction, including during exception unwinding. These operations use
+the same stack as `statePush` and `statePop`. Balance manual pushes separately.
 
 ```cpp
 import std;
@@ -69,12 +82,16 @@ import fungl;
 
 [[nodiscard]] auto render(fungl::Window& window, const fungl::Sprite& background,
                           const fungl::RenderList& world, const fungl::Text& score,
-                          fungl::Transform2D view) -> std::expected<void, fungl::Error>
+                          fungl::Camera camera) -> std::expected<void, fungl::Error>
 {
-    const fungl::RenderState camera{.transform = view};
     window.clear();
-    window.draw(background, camera);
-    window.draw(world, camera);
+
+    {
+        const fungl::RenderScope view{window, {.camera = camera}};
+        window.draw(background);
+        window.draw(world);
+    }
+
     window.draw(score);
     return window.display();
 }
@@ -88,8 +105,8 @@ follows the immediate path. Pass its list explicitly for retention.
 
 ### Transform2D helpers in core
 
-Add these alongside [`Transform2D`](../src/Transform2D.ixx). Keep the aggregate
-initializers. Positive angles rotate clockwise in the window's downward Y axis,
+[`Transform2D`](../src/Transform2D.ixx) supports aggregate initializers.
+Positive angles rotate objects clockwise in the window's downward Y axis,
 consistent with `Sprite`. The factories and product perform arithmetic only. Validate
 results at the existing edit and draw boundaries.
 
@@ -98,6 +115,10 @@ results at the existing edit and draw boundaries.
 [[nodiscard]] static constexpr auto translation(Point offset) noexcept -> Transform2D;
 [[nodiscard]] static constexpr auto scaling(float x, float y) noexcept -> Transform2D;
 [[nodiscard]] static auto rotation(float degrees) noexcept -> Transform2D;
+
+// Members of Transform2D
+[[nodiscard]] constexpr auto apply(Point point) const noexcept -> Point;
+[[nodiscard]] auto inverse() const noexcept -> std::optional<Transform2D>;
 
 // Free function in fungl
 [[nodiscard]] constexpr auto operator*(const Transform2D& parent, const Transform2D& local) noexcept -> Transform2D;
@@ -109,10 +130,9 @@ a ship about its local origin and then places it in the world. These helpers ser
 
 ### Error codes in core
 
-`InvalidNodeId` and `InvalidOperation` are additions at the end of
-[`fungl::ErrorCode`](../src/Error.ixx). Keep them unconditional so all builds see the
-same enum. Keep `InvalidRenderId` for operations on a public render ID. Scene callers
-only see node IDs. Include the failed operation and reason in the message.
+Scene edits use `InvalidNodeId` and `InvalidOperation` from
+[`fungl::ErrorCode`](../src/Error.ixx). `InvalidRenderId` covers operations
+on a public render ID. Scene callers only see node IDs.
 
 ### The optional scene module
 
@@ -129,8 +149,8 @@ dependency.
 target_link_libraries(game PRIVATE fungl::scene)
 ```
 
-The module `fungl.scene` exports `Scene`, `NodeId` and `NodeInfo` in `fungl::scene`. A
-scene is default constructible, move-only and usable without a window. Edits take IDs
+The module `fungl.scene` exports `Scene`, `NodeId`, `NodeInfo` and `RenderOrder`
+in `fungl::scene`. A scene is default constructible, move-only and usable without a window. Edits take IDs
 so callers can keep a reference to a node across a scene move without storing the
 address of its owner. These are the public operations on `Scene`.
 
@@ -141,6 +161,10 @@ address of its owner. These are the public operations on `Scene`.
 [[nodiscard]] auto update(NodeId id, const Drawable auto& object) -> std::expected<void, Error>;
 
 [[nodiscard]] auto setTransform(NodeId id, Transform2D local) -> std::expected<void, Error>;
+[[nodiscard]] auto setViewport(NodeId group, std::optional<Viewport> viewport) -> std::expected<void, Error>;
+[[nodiscard]] auto setCamera(NodeId group, std::optional<Camera> camera) -> std::expected<void, Error>;
+[[nodiscard]] auto setShader(NodeId id, std::optional<ShaderBinding> shader) -> std::expected<void, Error>;
+[[nodiscard]] auto setRenderOrder(NodeId group, RenderOrder order) -> std::expected<void, Error>;
 [[nodiscard]] auto setVisible(NodeId id, bool visible) -> std::expected<void, Error>;
 [[nodiscard]] auto moveBefore(NodeId id, std::optional<NodeId> before) -> std::expected<void, Error>;
 [[nodiscard]] auto reparent(NodeId id, NodeId parent) -> std::expected<void, Error>;
@@ -173,12 +197,14 @@ auto clear() noexcept -> void;
 - **Inspection.** `node` returns a `NodeInfo` value with optional `NodeId` fields
   `parent`, `firstChild` and `nextSibling`, a boolean `isGroup`, matrices
   `localTransform` and `worldTransform`, and booleans `visible` (local) and
-  `effectivelyVisible`. Only the root lacks a parent. Follow the links for traversal
+  `effectivelyVisible`. Its optional `viewport`, `camera` and `shader` record local overrides.
+  `renderOrder` records the local group policy and defaults to `RenderOrder::Painter`.
+  Only the root lacks a parent. Follow the links for traversal
   without allocating a vector. `children(id)` returns an independent ordered copy of
   the immediate children, empty for a leaf. `size` excludes the root.
 - **Removal.** `remove` invalidates the whole subtree. Other IDs and their relative
   order survive. `clear()` removes every descendant and resets the root to visible
-  with identity transform. Its ID survives the reset.
+  with identity transform, painter order and no local overrides. Its ID survives the reset.
 - **Position under a new parent.** Use `reparent` then `moveBefore`.
 
 **Cost of edits.** Placing one leaf changes one entry. Placing a group visits all its
@@ -195,12 +221,76 @@ camera when it belongs in the world. Those items cannot inherit a group transfor
 group as you create it if the input allows. Filling pre-created groups from first
 to last can take [quadratic time](#constructing-sibling-groups).
 
+### Inherited cameras and viewports
+
+In a 1280 × 720 logical window, suppose the root contains world objects followed
+by two groups, `minimap` and `hud`. Configure them once, then draw with a moving
+player camera. The minimap has its own camera and only clips its own children.
+The HUD ignores the player camera and uses the outer viewport.
+
+```cpp
+auto ConfigureViews(fungl::scene::Scene& scene, fungl::scene::NodeId minimap,
+                    fungl::scene::NodeId hud) -> std::expected<void, fungl::Error>
+{
+    const fungl::Viewport inset{.position = {944, 16}, .size = {320, 180}};
+
+    if (auto result = scene.setViewport(minimap, inset); !result)
+    {
+        return result;
+    }
+
+    const fungl::Camera overview{.position = fungl::Point{640, 360}, .zoom = 0.25F};
+
+    if (auto result = scene.setCamera(minimap, overview); !result)
+    {
+        return result;
+    }
+
+    return scene.setCamera(hud, fungl::Camera{});
+}
+
+auto Draw(fungl::Window& window, const fungl::scene::Scene& scene, fungl::Point player) -> void
+{
+    window.draw(scene, {.camera = fungl::Camera{.position = player}});
+}
+```
+
+- A group, including the root, inherits the window stack, the optional draw
+  argument and then each ancestor's overrides in order. A camera replaces the
+  current camera while preserving placement. Leaving a group restores its
+  parent's state. The window stack stays unchanged.
+- `scene.setCamera(hud, std::nullopt)` resumes inheritance. `Camera{}` selects
+  an identity view. `scene.setViewport(minimap, std::nullopt)` removes the
+  viewport boundary and keeps any local camera. `Viewport{}` clips everything.
+- A viewport starts at the parent viewport's origin plus its own position.
+  It resets inherited placement and camera, then applies the group's local
+  transform and camera. Ancestor clips and visibility still apply. Assigning
+  the two fields in either order produces the same view.
+- `NodeInfo::worldTransform` describes placement inside the nearest viewport.
+  The view depends on the draw. `window.viewMapping()` describes the window
+  stack and cannot select a group inside a submitted scene. For an interactive
+  pane that needs pointer mapping, use a window scope and capture its mapping.
+
+### Inherited shaders
+
+`scene.setShader(group, binding)` applies a [fragment shader](shaders.md)
+to each compatible draw in the group. Leaves can override it individually.
+Use `scene.setShader(leaf, fungl::ShaderBinding{})` to select the built-in
+shader or `scene.setShader(leaf, std::nullopt)` to resume inheritance.
+A viewport keeps its inherited shader. Changing a shader preserves sibling
+order, captured geometry and vertex revisions. Unsupported input kinds
+produce `IncompatibleShader` at `display()` in painter order.
+
 ### Example: moving a ship
 
 In [Meteor Courier](../example/meteorcourier/Ship.cpp), the ship has its own scene.
 Its root moves and rotates the hull and flame together. The flame's local transform
 places it at the tail, and adding the flame first lets the hull cover its base.
-The [view](../example/meteorcourier/View.cpp) scales the scene to fit the window.
+The [window](../example/meteorcourier/main.cpp) fits the 1280 × 720 logical
+playfield and clips overflow. In the [view](../example/meteorcourier/View.cpp),
+a scoped camera scrolls both copies of each star layer. The second copy has a
+local translation of one playfield height upward. The ship and HUD draw after
+all three camera scopes have ended.
 
 In a larger scene, give the ship its own group under the world root. This example
 assumes the exhaust and hull sprites are already positioned in ship coordinates.
@@ -247,7 +337,7 @@ struct World
 }
 
 [[nodiscard]] auto render(fungl::Window& window, World& world, fungl::Transform2D pose,
-                          fungl::RenderState camera, const fungl::RenderList& sky, const fungl::Text& score)
+                          fungl::Camera camera, const fungl::RenderList& sky, const fungl::Text& score)
     -> std::expected<void, fungl::Error>
 {
     if (auto moved = world.scene.setTransform(world.ship, pose); !moved)
@@ -257,7 +347,7 @@ struct World
 
     window.clear();
     window.draw(sky);
-    window.draw(world.scene, camera);
+    window.draw(world.scene, {.camera = camera});
     window.draw(score);
     return window.display();
 }
@@ -265,38 +355,55 @@ struct World
 
 Call `makeWorld` once. When the flame animation changes frames, check the result of
 `world.scene.update(world.flame, nextExhaust)`. Moving the ship never captures either
-sprite again. The sky and score stay in window coordinates. To pan, change only
-`camera.transform`. To draw a second view, submit the same scene with another state.
-Each submission keeps its own transform.
+sprite again. The sky and score use the surrounding window state. To pan, change
+`camera.position`, the world point at the center of the viewport. To draw a
+second view, submit the same scene with another viewport and camera. Each draw
+keeps the state it captured.
 
 ## Rules
 
 ### The draw-time view
 
-- **Order.** Apply object placement first, then the submission transform, then window
-  projection. For a scene leaf this is `view × parentWorld × local × point`. The view
-  maps `(x, y)` to `(xx*x + xy*y + tx, yx*x + yy*y + ty)`. Preserve colors, UVs,
-  textures and painter order. Draws without a view use identity. Scaling magnifies
-  captured outlines, facets and text masks.
-- **Retained draws.** Capture both the current revision and a copy of the transform in
-  the pending layer. Set both on layer reuse. Replay the recorded view on redraw. The
-  view stays outside the snapshot, layout, revision and upload decisions. Two draws may
-  share a CPU snapshot and use different views. Preserve
+- **Order.** Apply each leaf's world transform, then the accumulated object
+  placement from `RenderState::transform`, then the camera. The viewport
+  places and clips the result in the window's logical coordinates. By default
+  these match window units. Setting `WindowOptions::logicalSize` fits and
+  centers a fixed layout, including overlays drawn outside the camera scope.
+- **Viewport.** A child viewport's position is relative to the parent viewport's
+  origin. Its clip intersects the parent's clip. Entering the child resets both
+  inherited object placement and the camera before applying any transform or
+  camera supplied with that viewport. A scene group with a viewport keeps its
+  local transform and starts a new chain of world transforms.
+- **Camera.** Within a viewport, an omitted camera inherits the active camera.
+  Use `Camera{}` to restore an identity view for a HUD. The camera centers on
+  the unclipped viewport midpoint when its position is unset.
+- **Retained draws.** Each pending layer captures the list revision, resolved
+  transform and clip. A redraw replays those values with the current window
+  mapping. The view stays outside the snapshot, layout, revision and upload
+  decisions. Two draws may share a CPU snapshot and use different views. Preserve
   [per-draw buffer reuse](retained-rendering.md#how-reuse-works). Use
   `setTransform(id, ...)` for an object that moves relative to the world.
-- **Immediate draws.** A composite's `list.draw(child)` inherits its active view. A
-  nested `window.draw(...)` starts its own view, including identity when omitted.
-  Restore the enclosing view on return or throw. Clearing the current segment discards
-  its contents and keeps the active callback scope. A retained draw still separates
-  segments, even when its list is empty.
+- **Immediate draws.** A composite's `list.draw(child)` inherits the state captured
+  for that composite. A nested `window.draw(...)` uses the current window stack
+  plus its own optional argument. An override passed to the outer draw affects
+  only that submission. Restore the enclosing view on return or throw.
+  Clearing the current segment discards its contents and keeps the active
+  callback scope. A retained draw still separates segments, even when its
+  list is empty.
 - **Observation.** `DrawList::triangles()` and copies must expose transformed positions
   exactly once. A callback's temporary transform pointer must never escape through a
   copy, move, queued frame or exceptional exit.
 - **Validation.** A closed window ignores every overload, including source getters.
-  Reject any nonfinite coefficient before calling a drawable or getter. Finite shear,
-  reflection and singular matrices are valid. Defer `ErrorCode::InvalidTransform` to
-  `display()` using the first error in draw order. A rejected retained draw still seals
-  the current segment if recording succeeds. Preserve the
+  Each draw validates the effective state before calling a drawable or getter.
+  A scene group cannot repair an invalid submission. Group setters reject leaf
+  IDs with `InvalidOperation` and validate local views immediately. Errors in
+  composed views are reported in visible painter order at `display()`.
+  Nonfinite transform or camera values and nonpositive camera zoom produce
+  `ErrorCode::InvalidTransform`. Nonfinite viewport edges produce
+  `ErrorCode::InvalidClip`. Finite shear, reflection and singular object
+  matrices are valid. `display()` reports the first error in draw order.
+  A rejected retained draw still seals the current segment if recording
+  succeeds. Preserve the
   [existing display and recovery contract](retained-rendering.md#frame-composition).
 - **WebGPU.** A frame can use up to 3,969 vertex uniform pushes with the current
   SDL WebGPU backend. Equal adjacent views share a push. Empty segments use none.
@@ -307,8 +414,10 @@ Each submission keeps its own transform.
 
 `setTransform` replaces the node's local [affine transform](../src/Transform2D.ixx).
 The root starts visible with identity transform. Its world transform and effective
-visibility equal its local values. For each child, apply its local matrix first, then
-the parent's world matrix. With linear part `A` and translation `t`,
+visibility equal its local values. A group with a viewport uses its local matrix
+as its world matrix. Otherwise apply the child's local matrix first, then the
+parent's world matrix. Visibility always crosses viewport boundaries. With
+linear part `A` and translation `t`,
 
 ```text
 A_world = A_parent × A_local
@@ -322,8 +431,9 @@ Reflections, shear and zero scale are valid. Validate every coefficient of the i
 and all resulting world matrices, including those of hidden descendants. Two finite
 matrices can produce an out-of-range product.
 
-**Use the root for placement and a draw state for the view.** Changing the root each
-frame visits the whole tree. A draw-time view leaves the tree and its snapshot alone.
+**Use transforms for placement and cameras for the view.** Changing the root
+transform each frame visits the whole tree. Changing an existing camera
+updates the view without modifying descendant placement or vertex pages.
 Magnifying either a group or a view scales captured outlines, circle facets and text
 masks. Use `update` when the capture itself must change.
 
@@ -335,7 +445,8 @@ shows only the hull.
 
 Read sibling lists from first to last, descending into each group before advancing to
 its next sibling. The list contains the resulting sequence of leaves, including hidden
-leaves. Each subtree occupies one contiguous interval, possibly empty.
+leaves. Each subtree occupies one contiguous interval, possibly empty. By
+default the GPU draws visible leaves in this order.
 
 | Edit | Rule |
 | --- | --- |
@@ -362,6 +473,39 @@ copy each ship's world position there. A child of the ship stays inside that shi
 interval. To put an immediate draw between two sets of leaves, submit two scenes or
 lists with the same view. They have independent trees.
 
+### Opt-in render ordering
+
+For a group of stars that never overlap, allow fungl to group draws by
+pipeline, texture and shader parameters. Set the policy once when building
+the scene. Draw the scene as usual.
+
+```cpp
+if (auto result = scene.setRenderOrder(stars, fungl::scene::RenderOrder::Optimized); !result)
+{
+    return std::unexpected{std::move(result.error())};
+}
+
+window.draw(scene);
+```
+
+**You guarantee that changing the order of eligible leaves preserves the
+image on every frame.** The renderer does no overlap test. Two opaque
+objects can cover one another just as two translucent objects can blend
+differently. Keep `RenderOrder::Painter` for order-dependent groups.
+
+The policy applies only to direct leaf children of this group. Each subgroup
+keeps its own policy and position. A subgroup, a change of view, a drawable
+with several texture or geometry ranges, or a custom shader without
+[`reorderable`](shaders.md) stops a run. The same rules apply at the root.
+Pass `RenderOrder::Painter` to restore the default.
+
+Only the GPU draw schedule can change. Traversal, error reporting, captured
+geometry and previously submitted frames keep their original order. The
+renderer can keep painter order when grouping saves no state changes.
+Grouping disjoint vertex ranges can save binds while leaving the draw
+count unchanged. If you control insertion order, storing compatible leaves
+together can also reduce draws. See the [measurements](push-state-plan.md#group-ordering-measurements).
+
 ### Scene failures
 
 An edit returning an error makes no change of its own.
@@ -369,8 +513,9 @@ An edit returning an error makes no change of its own.
 | Failure | Result |
 | --- | --- |
 | Default, stale or foreign node ID, including a parent or sibling target | `ErrorCode::InvalidNodeId` |
-| Child of a leaf, update of a group, non-sibling ordering target, cycle or forbidden root edit | `ErrorCode::InvalidOperation` |
-| Nonfinite local or composed transform | `ErrorCode::InvalidTransform` |
+| Child of a leaf, view or render order on a leaf, invalid render order, geometry update of a group, non-sibling ordering target, cycle or forbidden root edit | `ErrorCode::InvalidOperation` |
+| Nonfinite local or composed transform, nonfinite camera pose or nonpositive zoom | `ErrorCode::InvalidTransform` |
+| Nonfinite viewport position | `ErrorCode::InvalidClip` |
 | Text preparation during add | Keep the leaf. `display()` reports the error if that capture is visible in the submitted frame. |
 | Text preparation during update | Forward the original error immediately and keep the previous capture. |
 
@@ -395,9 +540,9 @@ Never hold a slot reference across a callback.
 
 | Where the allocation fails | Required outcome |
 | --- | --- |
-| Valid retained snapshot or layer append, either overload | Propagate the exception. Preserve earlier submissions and the immediate segment. Retry on the same surviving window without clearing. A successful snapshot can remain cached after failed growth. |
+| Retained snapshot, scene view resolution or layer append, either overload | Propagate the exception. Preserve earlier submissions and the immediate segment. Retry on the same surviving window without clearing. A successful snapshot can remain cached after failed growth. |
 | Nonfinite view, diagnostic allocation | Keep the original surface alive and preserve earlier errors. No user draw or getter runs. |
-| Retained rejection after recording a diagnostic, layer append throws | Save the previous deferred error before recording. Restore it in the catch path and rethrow. Restore a clean slot or an earlier error as appropriate. This branch requires invalid explicit state. |
+| Retained rejection after recording a diagnostic, layer append throws | Save the previous deferred error before recording. Restore it in the catch path and rethrow. Restore a clean slot or an earlier error as appropriate. |
 | Immediate append | Geometry already appended can remain. Clear and re-record the frame after failure. Retrying just the object can blend a partial draw twice. |
 
 A retained retry guarantee concerns a surviving frame. A replacement window must stay
@@ -415,9 +560,12 @@ replacement keeps its pending frame.
 
 1. **Retained.** In [Window.cpp](../src/Window.cpp), copy `surface_` into a strong
    local owner before evaluating `list.snapshot()`. Use that owner for
-   [frame append](../src/Frame.cpp) until it returns or throws. Apply this to the
-   existing overload and its new sibling. A new-handler can close or replace the window
-   during either allocation.
+   [frame append](../src/Frame.cpp) until it returns or throws. Capture the
+   full inherited state before calling the source getter. Keep the view cache
+   alive during resolution and give a nested draw its own scratch storage.
+   If an allocation handler clears a plain list or adds the first scene override
+   during cache creation, finish the draw from its snapshot. Only publish a new
+   cache while the layout and view inputs still match.
 2. **Immediate.** A homogeneous segment can carry one GPU transform. When a different
    view arrives or the triangles are observed, apply pending positions once on the CPU.
    Keep subsequent mixed geometry batched in order. Compare coefficients by value,
@@ -434,7 +582,7 @@ replacement keeps its pending frame.
    producer in [TriangleRenderer.cpp](../src/TriangleRenderer.cpp) together. The
    prototype uses three four-float vectors for projection, linear terms and
    translation. Bind the first nonempty view and push again only when it changes. Skip
-   empty segments, preserve texture runs and restore identity for overlays. Validate
+   empty segments, preserve texture runs and restore the surrounding view for overlays. Validate
    the uniform budget on WebGPU before assuming many views will fit.
 
 ### Scene storage and edits
@@ -476,8 +624,8 @@ A leaf transform takes constant scene work. A group transform visits its subtree
 repeatedly moving a large parent can be expensive. Reparenting also checks the ancestor
 chain, and finding an anchor can scan past empty branches. Structural changes and
 effective visibility changes can still cause the [renderer](hybrid-retained-renderer.md)
-to repack the entire list on the next draw. A clean scene contributes only a reference
-lookup to submission.
+to repack the entire list on the next draw. Scenes without view overrides
+skip view resolution entirely.
 
 Keep staging and validation together so a future batch can resolve overlapping subtrees
 once. Any batch should return one fallible result and retain the old local values until
@@ -497,6 +645,18 @@ ordinary list-source overload. Editing, moving or destroying the scene cannot af
 queued draw. Multiple windows can capture different revisions. Use the same main-thread
 and resource lifetime rules as
 [retained rendering](retained-rendering.md#entry-semantics).
+
+Drawing `scene.renderList()` directly preserves group views. The list caches
+a description of visible groups and the first render ID at each change of
+view. At submission it resolves the groups against the draw state and maps
+those IDs to triangle offsets in the current layout. Adjacent ranges with
+identical transforms, clips and shader bindings merge. A texture run can cross a view boundary
+and a view can span multiple texture runs. Both use one retained vertex stream.
+
+The list caches two resolved schedules so two alternating views can reuse them.
+Each queued layer owns its schedule. Editing a camera, changing a shader or
+moving an existing viewport invalidates the resolved draws while preserving geometry. Adding or
+removing a viewport can also change descendant placement and vertex pages.
 
 Keep the public module partitions under `src/scene/` in `Scene.ixx`, `NodeId.ixx` and
 `NodeInfo.ixx`, re-exported by that directory's `Module.ixx`. Register the
@@ -825,14 +985,19 @@ These questions came from the original prototype review.
    nothing, the rollback branch and its row in the failure table would not be needed.
    The implementation preserves the visible segment boundary and rolls back on failure.
 6. **Behavior at the WebGPU uniform limit.** [Frame validation](../src/Frame.cpp)
-   counts view changes when a frame could exceed the budget. Recheck the 1 MiB
-   buffer, 32 KiB binding and 256-byte alignment on SDL backend changes.
+   counts vertex and fragment uniform changes. If grouping would exceed the
+   fragment budget, it tries painter order before rejecting the frame.
+   Recheck the 1 MiB buffer, 32 KiB binding and 256-byte alignment on SDL
+   backend changes.
 7. **Two views of one list.** Each draw of a list keeps its own GPU buffer, so a second
    view of one scene uploads and stores the geometry twice. That case is pixel-tested
    and not timed.
-8. **Pointer mapping.** With the view outside the tree, an application needs an inverse
-   and a point mapping on `Transform2D` to turn a pointer position into world
-   coordinates.
+8. **Pointer mapping.** Call `window.viewMapping()` while the scene's scope is
+   active and check the result. The returned [`ViewMapping`](../src/ViewMapping.ixx)
+   provides `toLocal(point, currentWindowSize)`, which accounts for the window fit,
+   viewport, camera and scoped transforms. It excludes any state passed only
+   to `draw`. To reach a leaf's coordinates from world space, apply the inverse
+   of its `NodeInfo::worldTransform`. A singular matrix has no inverse.
 
 ## Implementation sequence and verification
 
@@ -840,15 +1005,20 @@ Three groups of regression tests need private access or control of allocations.
 They run through the ordinary CTest presets in native static builds.
 
 - [Window allocation tests](../test/WindowAllocation.test.cpp) interrupt draw
-  and display operations, check replacement windows and exercise 11 built-in
-  shape variants at the capacity boundary.
+  and display operations, grow the same stack inside a nested scope, check
+  replacement windows and exercise 11 built-in shape variants at the capacity boundary.
+- [Shader allocation tests](../test/ShaderAllocation.test.cpp) replace the shader
+  during binding and check that the binding keeps the original program.
 - [Scene allocation tests](../test/SceneAllocation.test.cpp) fail each observed
   allocation during a first insertion and a 100-leaf reparent, check the tree
-  and list, then retry. MSVC Debug builds skip the insertion case because checked
+  and list, then retry. They also interrupt view cache creation to attach a camera
+  or clear a plain list. MSVC Debug builds skip the insertion case because checked
   containers allocate in `noexcept` constructors.
 - [Scene rendering tests](../test/SceneRendering.test.cpp) compare offscreen
   pixels with a hand-placed flat list on the same backend. They check painter
   order, retained revisions, multiple views and redraw after a rejected frame.
+  They also count binds before and after grouping, check that empty clips skip
+  fragment updates and exercise the uniform budget fallback with a small test limit.
 
 ### Core
 

@@ -39,7 +39,7 @@ export namespace fungl
                 return;
             }
 
-            list.triangles_.push_back(vertices);
+            list.appendTriangle(vertices);
         }
     };
 }

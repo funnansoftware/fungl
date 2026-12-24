@@ -65,7 +65,7 @@ namespace
         EXPECT_FALSE(std::empty(failed.error().message));
     }
 
-    auto ExpectThrow(fungl::Window& window, fungl::RenderState state) -> void
+    auto ExpectThrow(fungl::Window& window, const fungl::RenderState& state) -> void
     {
         const Callback throwing{[](fungl::DrawList&) { throw std::runtime_error{"nested draw"}; }};
         EXPECT_THROW(window.draw(throwing, state), std::runtime_error);
@@ -329,7 +329,7 @@ GPU_TEST_F(RenderState, SourceCapturesOneRevisionAndClosedWindowsIgnoreEveryOver
     window().close();
     std::vector<std::size_t> counts;
 
-    for (const auto value : {Pose, Invalid})
+    for (const auto& value : {Pose, Invalid})
     {
         window().draw(test::RecordCount{counts}, value);
         window().draw(source, value);

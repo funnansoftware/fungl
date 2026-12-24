@@ -15,6 +15,8 @@
     const snapshot = new OffscreenCanvas(640, 400).getContext('2d');
     const background = [9, 13, 27];
     const lastCell = [635, 383];
+    const budgetRows = ['RGRGRG', 'RRRRGG'];
+    let budgetFrame = 0;
     let sawGrid = false;
     let sawClear = false;
     let sawTextureRuns = false;
@@ -23,7 +25,16 @@
         snapshot.drawImage(canvas, 0, 0, 640, 400);
 
         // Match scene content so unrelated animation callbacks cannot shift the checks.
-        if (!sawGrid) {
+        if (budgetFrame < budgetRows.length) {
+            // The last immediate draw is green. All six retained leaves must
+            // fit in the remaining two fragment pushes on the blue frame.
+            if (!pixelError(4, 4, 0, 255, 0) && !pixelError(12, 24, 0, 0, 255) && !pixelError(116, 24, 0, 0, 255)) {
+                const row = budgetRows[budgetFrame];
+                if ([...row].every((color, i) => !pixelError(24 + 16 * i, 24, ...(color === 'R' ? [255, 0, 0] : [0, 255, 0])))) {
+                    ++budgetFrame;
+                }
+            }
+        } else if (!sawGrid) {
             sawGrid = !pixelError(...lastCell, 128, 0, 128);
         } else if (!sawClear) {
             sawClear = !pixelError(...lastCell, ...background) && !pixelError(320, 132, ...background);
@@ -43,6 +54,7 @@
     }
 
     function checkFrame() {
+        if (budgetFrame < budgetRows.length) return fail(`Missing WebGPU fragment-limit row ${budgetRows[budgetFrame]}`);
         if (!sawGrid) return fail('The final grid cell never showed half-alpha blue over red');
         if (!sawClear) return fail('No clear-only frame followed the grid');
         if (!sawTextureRuns) return fail('The frame with 5,001 texture runs never appeared');
@@ -88,7 +100,7 @@
             if (error) return fail(error);
         }
 
-        vscode.postMessage({ passed: true, log: 'Verified WebGPU batch order, clear, texture runs, retained layers, shapes, outlines, sprites and multiline UTF-8 text' });
+        vscode.postMessage({ passed: true, log: 'Verified WebGPU fragment budget, batch order, clear, texture runs, retained layers, shapes, outlines, sprites and multiline UTF-8 text' });
     }
 
     window.Module = {

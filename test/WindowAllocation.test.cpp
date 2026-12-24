@@ -420,3 +420,154 @@ GPU_TEST(WindowAllocation, FailedLayerGrowthRestoresThePreviousErrorAndGeometry)
     CheckFailedLayerGrowth(false);
     CheckFailedLayerGrowth(true);
 }
+
+GPU_TEST(WindowAllocation, ClippedSpriteRollsBackBothTrianglesOnRunOrVertexGrowthFailure)
+{
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window) << window.error().message;
+    const auto image = fungl::Image::create({.width = 1, .height = 1}, fungl::Pixel{.r = 255});
+    ASSERT_TRUE(image) << image.error().message;
+    const auto texture = fungl::Texture::create(*image);
+    ASSERT_TRUE(texture) << texture.error().message;
+    const fungl::Sprite sprite{.texture = *texture, .position = {.x = 3, .y = 4}, .size = {.width = 8, .height = 6}};
+    constexpr fungl::Viewport pane{.position = {.x = 10, .y = 20}, .size = {.width = 80, .height = 60}};
+    const auto draw = [&] { window->draw(sprite, {.viewport = pane}); };
+    const auto pending = test::ObservePending(*window).lock();
+    ASSERT_TRUE(pending);
+
+    // Warm the texture run and three triangles. Only the first clip run needs to grow.
+    window->draw(sprite);
+    window->draw(Shape);
+    window->clear();
+    window->draw(Shape);
+    ASSERT_TRUE(test::ThrowsBadAlloc(draw));
+    ExpectOriginalSegment(*window, false);
+    draw();
+    ASSERT_EQ(std::size(pending->triangles()), 3U);
+
+    // Leave one triangle free and a matching texture run to extend. Failure on
+    // the second triangle must preserve the preceding sprite and its binding.
+    const auto capacity = FindCapacity(*window);
+    ASSERT_GE(capacity, 3U);
+    window->clear();
+
+    for (auto i = 3UZ; i < capacity; ++i)
+    {
+        window->draw(Shape);
+    }
+
+    window->draw(sprite);
+    ASSERT_TRUE(test::ThrowsBadAlloc(draw));
+    ASSERT_EQ(std::size(pending->triangles()), capacity - 1);
+    EXPECT_EQ(pending->triangles().back().front().x, 3);
+    draw();
+    window->draw(Shape);
+    const auto triangles = pending->triangles();
+    ASSERT_EQ(std::size(triangles), capacity + 2);
+    EXPECT_EQ(triangles[capacity - 1].front().x, 13);
+    EXPECT_EQ(triangles[capacity].front().y, 24);
+    EXPECT_EQ(triangles.back().front().x, Shape.vertices.front().x);
+    EXPECT_TRUE(window->display());
+}
+
+namespace
+{
+    // Stop at a nonempty capacity boundary without assuming a particular growth factor.
+    [[nodiscard]] auto FillStateStack(fungl::Window& window) -> std::size_t
+    {
+        constexpr fungl::RenderState step{.transform = {.tx = 1}};
+        window.statePush(step);
+        std::size_t depth{1};
+        const auto fill = [&]
+        {
+            constexpr auto limit = 1024UZ;
+
+            while (depth < limit)
+            {
+                window.statePush(step);
+                ++depth;
+            }
+        };
+        EXPECT_TRUE(test::ThrowsBadAlloc(fill));
+        return depth;
+    }
+}
+
+GPU_TEST(WindowAllocation, NestedScopeCanGrowTheStackDuringAnInterruptedPush)
+{
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window) << window.error().message;
+    auto other = fungl::Window::create();
+    ASSERT_TRUE(other) << other.error().message;
+    auto depth = FillStateStack(*window);
+    const auto parent = Shape.vertices.front().x + static_cast<float>(depth);
+    constexpr float outerShift = 10;
+    constexpr float innerShift = 20;
+    fungl::RenderState state{.transform = {.tx = outerShift}};
+    const auto handler = [&]
+    {
+        const fungl::RenderScope nested{*window, {.transform = {.tx = innerShift}}};
+        window->draw(Shape);
+        state = {};
+        std::swap(*window, *other);
+    };
+    const auto push = [&]
+    {
+        const fungl::RenderScope outer{*window, state};
+        other->draw(Shape);
+    };
+    ASSERT_FALSE(test::ThrowsBadAlloc(push, 1, handler));
+    other->draw(Shape);
+
+    while (depth > 0)
+    {
+        other->statePop();
+        --depth;
+    }
+
+    other->draw(Shape);
+    const auto pending = test::ObservePending(*other).lock();
+    ASSERT_TRUE(pending);
+    const auto triangles = pending->triangles();
+    ASSERT_EQ(std::size(triangles), 4U);
+    EXPECT_EQ(triangles[0].front().x, parent + innerShift);
+    EXPECT_EQ(triangles[1].front().x, parent + outerShift);
+    EXPECT_EQ(triangles[2].front().x, parent);
+    EXPECT_EQ(triangles[3].front().x, Shape.vertices.front().x);
+}
+
+GPU_TEST(WindowAllocation, FailedStateStackGrowthPreservesTheParentAndAllowsReuse)
+{
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window) << window.error().message;
+    auto depth = FillStateStack(*window);
+    const auto drawPane = [&]
+    {
+        const fungl::RenderScope pane{*window, {.viewport = fungl::Viewport{.position = {.x = 10, .y = 20}, .size = {.width = 80, .height = 60}}}};
+        window->draw(Shape);
+        window->draw(Shape);
+    };
+    ASSERT_TRUE(test::ThrowsBadAlloc(drawPane));
+
+    // Neither failed push should change the current transform or owe a pop.
+    const auto pending = test::ObservePending(*window).lock();
+    ASSERT_TRUE(pending);
+    window->draw(Shape);
+    ASSERT_EQ(std::size(pending->triangles()), 1U);
+    EXPECT_EQ(pending->triangles().front().front().x, Shape.vertices.front().x + static_cast<float>(depth));
+    window->clear();
+    drawPane();
+    window->clear();
+    EXPECT_EQ(test::CountAllocations(drawPane), 0U);
+    ASSERT_EQ(std::size(pending->triangles()), 2U);
+    EXPECT_EQ(pending->triangles().front().front().x, 12);
+
+    while (depth > 0)
+    {
+        window->statePop();
+        --depth;
+    }
+
+    window->draw(Shape);
+    EXPECT_EQ(pending->triangles().back().front().x, Shape.vertices.front().x);
+}

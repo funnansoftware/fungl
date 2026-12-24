@@ -133,8 +133,8 @@ Events queued by a handler wait until the next poll.
   from 0 to 1.
 - [EventTouch](src/EventTouch.ixx) reports presses, motion, releases and
   cancellations. Track contacts by `device` and `finger`. Each event includes
-  `pressure`, `position` and `delta`. Coordinates use the same units as
-  drawing and can extend outside the window.
+  `pressure`, `position` and `delta`. Coordinates use window units and can
+  extend outside the window.
 
 Mouse and touch events mark emulated input with `synthetic`. If you handle
 both, use this flag to avoid acting twice on a single gesture.
@@ -146,7 +146,8 @@ order, and `display()` to present the frame. Drawing captures the geometry
 immediately, so you can reuse or change a shape before presenting it.
 
 - `Point{x, y}` uses floating-point coordinates measured from the top left
-  in the same units as `Window::size()`.
+  in the same units as `Window::size()` by default. A [fixed logical size](#moving-the-view)
+  lets a drawing keep its own coordinates across resizes.
 - `Color` uses RGBA components from 0 to 1, with alpha defaulting to 1.
 - `Line` runs from `start` to `end` with flat ends. Its `thickness` defaults
   to 1 and is centered on the segment.
@@ -457,34 +458,116 @@ lifetime, updates, transforms and integration with other libraries.
 
 ### Moving the view
 
-Pass a `fungl::RenderState` to a draw to pan or zoom a whole list. The view
-applies after each object's placement. Changing it leaves the list and its
-resident geometry intact. The same overload works for immediate drawables.
+`Window::create()` keeps drawing coordinates in window units as the window
+resizes. To fit a fixed layout, supply a positive logical size at creation.
 
 ```cpp
-const fungl::RenderState view{.transform = fungl::Transform2D::translation({-120, 0})};
-window->draw(world, view);
+auto window = fungl::Window::create({.logicalSize = fungl::Size{1280, 720}});
+
+if (!window)
+{
+    std::cerr << window.error().message << '\n';
+    return 1;
+}
+```
+
+The window centers and scales the layout uniformly. Drawing stops at its
+edges, leaving the clear color in the margins. At 1024 × 768, the playfield
+is 1024 × 576 with 96 units above and below it. [Meteor Courier](example/meteorcourier/View.cpp)
+uses this layout for the world and HUD.
+
+To draw several objects in one pane, give a named `RenderScope` a viewport
+and a camera. Keep using the window's normal draw calls.
+
+```cpp
+const fungl::Viewport pane{.position = {32, 16}, .size = {640, 360}};
+const fungl::Camera camera{.position = fungl::Point{500, 240}, .zoom = 2};
+
+{
+    const fungl::RenderScope playfield{*window, {.viewport = pane}};
+
+    {
+        const fungl::RenderScope worldView{*window, {.camera = camera}};
+        window->draw(world);
+        window->draw(player);
+    }
+
+    window->draw(healthBar);
+}
+
 window->draw(score);
 ```
 
-The score stays in window coordinates. To move related objects together, link
-`fungl::scene` and use `import fungl.scene;` alongside `import fungl;`. The
+The camera puts world point (500, 240) at the pane's center. Positive rotation
+turns the camera clockwise in degrees. An unset position follows the center of
+the unclipped pane. The health bar keeps the pane's clip and the score uses the
+outer layout. A nested viewport uses its parent's coordinates, intersects the
+parent clip and starts with an identity camera and object transform. Its own
+camera and transform then apply. Only the root layout scales to fit.
+
+Use `window->statePush(state)` and `window->statePop()` for manual control.
+Each push copies its overrides. Pair manual pushes and pops in reverse order
+and let each scope pop its own entry. Popping at the root does nothing.
+`clear()` and `display()` preserve the stack. Each draw captures the current
+state, including for retained lists and scenes.
+
+For one submission, pass `window->draw(player, {.transform = placement})`.
+Object transforms compose parent × local before the camera. This overload
+leaves the stack unchanged. Use `Camera{}` to reset the camera in a pane
+and leave the field unset to inherit it.
+
+Pointer events and `Window::size()` always use window units. Save the result
+of `window->viewMapping()` while a view is active. After checking both that
+result and `window->size()`, use `mapping->toLocal(event.position, *size)`
+to get an optional local point. A point in a margin or outside the active
+clip, or a singular transform, gives no point. `mapping->size()` reports the
+captured logical extent. `Transform2D::apply` and `inverse` support additional
+object-local hit testing.
+
+To move related objects together, link `fungl::scene` and use
+`import fungl.scene;` alongside `import fungl;`. The
 [optional scene graph](docs/scene-graph.md#the-optional-scene-module) provides
 ordered groups, local transforms and inherited visibility over one retained list.
+Use [group cameras and viewports](docs/scene-graph.md#inherited-cameras-and-viewports)
+to draw a scrolling world, a clipped minimap and a fixed HUD in one scene.
+
+### Applying a fragment shader
+
+[Create a shader](docs/shaders.md) once and bind its parameters. A binding
+can apply to a single draw, a scope, or any scene group or leaf. For example,
+given a binding named `flash` and a ship with a label,
+
+```cpp
+{
+    const fungl::RenderScope effect{window, {.shader = flash}};
+    window.draw(ship);
+    window.draw(label, {.shader = fungl::ShaderBinding{}});
+}
+```
+
+The label uses the built-in text shader. An omitted binding inherits the
+active shader, even inside a new viewport. Each submission retains its
+parameter values through display and redraw.
 
 ## Rendering
 
-Each window batches its triangles in draw order, preserving alpha blending.
+Each window batches its triangles in draw order by default, preserving alpha blending.
+For independent leaves such as non-overlapping stars, a scene group can
+[opt into render ordering](docs/scene-graph.md#opt-in-render-ordering)
+to reduce shader and texture switches without rearranging the tree.
+
 `display()` uploads immediate geometry to a reusable vertex buffer. A shapes-only
-immediate frame uses one draw. Consecutive sprites sharing a texture use one draw,
+immediate frame with a shared clip and shader binding uses one draw.
+Consecutive sprites sharing a texture, clip and binding use one draw,
 even when their source rectangles or tints differ. Text uses cached masks.
-A change of texture, a shape between sprites or a retained submission starts
+A change of clip or texture, a shape between sprites or a retained submission starts
 a new batch. Each window can reuse unchanged retained geometry on the GPU.
 The vertex and upload buffers grow together when the batch exceeds capacity.
 A clear-only frame skips the upload and draw.
 
 During a live resize, the OS can pause the main loop. `fungl` redraws the last
-submitted frame from the vertex buffer at its original window coordinates.
+submitted frame with its recorded camera and clips. A fixed layout fits the new
+window size again. Responsive layouts keep their original coordinates.
 For responsive layouts, handle `EventWindow::Type::RedrawRequested` by calling
 the same drawing function as the main loop, including `display()`. This event
 runs synchronously during the resize. Keep the handler focused on drawing
@@ -497,6 +580,11 @@ and leave polling to the main loop.
 check `result.error().code` for a [fungl error code](src/Error.ixx) and
 `result.error().message` for diagnostic text. On a closed window, `Window::size()`
 returns a zero size and polling and presenting do nothing.
+
+An invalid camera or nonfinite object transform produces `InvalidTransform`.
+Zoom must be finite and positive. A nonfinite viewport edge produces
+`InvalidClip`. Drawing reports these errors through `display()`. An empty pane
+clips all pixels and still runs drawable callbacks.
 
 Event handlers can return `void` or `std::expected<void, fungl::Error>`.
 Return a drawing failure from the handler to propagate it through
@@ -766,9 +854,11 @@ The native executable also accepts `--gtest_filter=UNIT_*` or `--gtest_filter=GP
 Native static builds include a separate `fungl-allocation-tests` executable.
 CTest runs it with the same unit and GPU filters. It checks scene rollback,
 window lifetime and draw-list growth with a one-shot allocation failure.
-The static GPU suite also [compares scene pixels](test/SceneRendering.test.cpp)
-against equivalent flat geometry on the same backend. On a mismatch it writes
-the scene, reference and difference PNGs to the test working directory.
+The static GPU suite [compares rendered pixels](test/SceneRendering.test.cpp)
+against equivalent flat geometry on the same backend. It checks fitted roots,
+nested clips, texture runs and retained scenes at multiple pixel densities.
+On a mismatch it writes the scene, reference and difference PNGs to the test
+working directory.
 
 `UNIT_` tests run without a display and cover shape geometry, image decoding,
 pixel edits, PNG round trips, font loading, text measurement and composition.
@@ -802,7 +892,10 @@ rectangle corners and all four outlines, including the translucent join
 at the triangle's tip. It samples the foreground, gaps and accent in multiline
 UTF-8 text and checks sprite cropping, tint, alpha blending, flipping and
 rotation around an off-center origin. It also checks that a frame with 5,001
-texture runs reaches the screen.
+texture runs reaches the screen. At the fragment uniform limit, the runner
+samples two six-box scenes. One fits only after grouping draws by color.
+The other fits only when the renderer falls back to painter order.
+
 CTest launches and closes the test host. Only the WebGPU suite requires VS Code with
 WebGPU support. If CMake cannot locate it, set `FUNGL_VSCODE_EXECUTABLE`
 to the path of the desktop executable.

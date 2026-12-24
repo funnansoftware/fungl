@@ -19,9 +19,35 @@ add_executable(fungl-tests
     support/TriangleWithBase.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp"
 )
-target_link_libraries(fungl-tests PRIVATE fungl::scene GTest::gtest_main)
+target_link_libraries(fungl-tests PRIVATE fungl::scene GTest::gtest_main fungl-test-effect)
 target_include_directories(fungl-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 fungl_stage_runtime(fungl-tests)
+
+# Share one compiled application shader between rendering and allocation tests.
+include(fungl_shader)
+add_library(fungl-test-effect OBJECT support/Effect.cpp)
+target_link_libraries(fungl-test-effect PRIVATE fungl)
+target_include_directories(fungl-test-effect PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+set(effect TARGET fungl-test-effect SOURCE support/Effect.slang)
+if(EMSCRIPTEN)
+    fungl_shader(effectWgsl wgsl ${effect})
+else()
+    if(NOT APPLE AND NOT ANDROID)
+        find_package(directx-dxc CONFIG REQUIRED)
+        target_compile_definitions(fungl-test-effect PRIVATE FUNGL_HAS_DXIL)
+    endif()
+    foreach(stage IN ITEMS fragment textured mask)
+        if(APPLE)
+            fungl_shader(${stage}EffectMsl metal ${effect} -entry ${stage}Main)
+        else()
+            fungl_shader(${stage}EffectSpirv spirv ${effect} -entry ${stage}Main -profile spirv_1_3 -fvk-use-entrypoint-name)
+            if(NOT ANDROID)
+                fungl_shader(${stage}EffectDxil dxil ${effect} -entry ${stage}Main -profile sm_6_0
+                    -DSEPARATE_SAMPLER -dxc-path "$<TARGET_FILE_DIR:Microsoft::DirectXShaderCompiler>")
+            endif()
+        endif()
+    endforeach()
+endif()
 
 if(EMSCRIPTEN)
     # The WebGPU test runs in a webview. Discover the unit tests separately in Node.js.
@@ -40,7 +66,9 @@ else()
         EventKeyboard.test.cpp
         EventMouse.test.cpp
         EventTouch.test.cpp
+        RenderScope.test.cpp
         RenderState.test.cpp
+        Shader.test.cpp
         Sprite.test.cpp
         Window.test.cpp
         support/CopyOnlyHandler.cpp
@@ -54,16 +82,17 @@ else()
     if(NOT BUILD_SHARED_LIBS)
         # Frame readback uses a private test bridge, never exported from the DLL.
         target_sources(fungl PRIVATE support/WindowTestAccess.cpp)
-        target_sources(fungl-tests PRIVATE SceneRendering.test.cpp)
+        target_sources(fungl-tests PRIVATE SceneRendering.test.cpp ShaderRendering.test.cpp ViewMapping.test.cpp)
 
         # Replacing operator new in an executable does not intercept allocations
         # in a DLL. Keep the one-shot allocator out of the ordinary test process.
         add_executable(fungl-allocation-tests
             SceneAllocation.test.cpp
+            ShaderAllocation.test.cpp
             WindowAllocation.test.cpp
             support/AllocationFailure.cpp
         )
-        target_link_libraries(fungl-allocation-tests PRIVATE fungl::scene GTest::gtest_main)
+        target_link_libraries(fungl-allocation-tests PRIVATE fungl::scene GTest::gtest_main fungl-test-effect)
         target_include_directories(fungl-allocation-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
         gtest_discover_tests(fungl-allocation-tests
             DISCOVERY_MODE PRE_TEST

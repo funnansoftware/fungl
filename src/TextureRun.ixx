@@ -15,5 +15,46 @@ namespace fungl::detail
         std::size_t firstTriangle{};
         std::size_t triangleCount{};
         Source source;
+
+        [[nodiscard]] auto sameSource(const TextureRun& other) const noexcept -> bool
+        {
+            // Compare the resource identities without a throwing variant access.
+            if (const auto* mask = std::get_if<std::shared_ptr<const TextMask>>(&source))
+            {
+                const auto* next = std::get_if<std::shared_ptr<const TextMask>>(&other.source);
+                return next != nullptr && *mask == *next;
+            }
+
+            const auto* texture = std::get_if<std::shared_ptr<const TextureResource>>(&source);
+            const auto* next = std::get_if<std::shared_ptr<const TextureResource>>(&other.source);
+            return texture != nullptr && next != nullptr && *texture == *next;
+        }
     };
+
+    // Consume one span of textured or untextured triangles up to the next
+    // state change. A single texture run can cross several state boundaries.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
+    [[nodiscard]] inline auto NextTexture(std::span<const TextureRun>& runs, std::size_t first, std::size_t& end) noexcept -> const TextureRun*
+    {
+        while (!std::empty(runs) && runs.front().firstTriangle + runs.front().triangleCount <= first)
+        {
+            runs = runs.subspan(1);
+        }
+
+        if (std::empty(runs))
+        {
+            return nullptr;
+        }
+
+        const auto& run = runs.front();
+
+        if (first < run.firstTriangle)
+        {
+            end = std::min(end, run.firstTriangle);
+            return nullptr;
+        }
+
+        end = std::min(end, run.firstTriangle + run.triangleCount);
+        return &run;
+    }
 }

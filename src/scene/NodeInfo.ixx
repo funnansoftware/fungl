@@ -6,6 +6,12 @@ import :node_id;
 
 export extern "C++" namespace fungl::scene
 {
+    enum class RenderOrder : std::uint8_t
+    {
+        Painter,
+        Optimized
+    };
+
     struct NodeInfo
     {
         std::optional<NodeId> parent;
@@ -16,5 +22,9 @@ export extern "C++" namespace fungl::scene
         Transform2D worldTransform;
         bool visible{true};
         bool effectivelyVisible{true};
+        std::optional<Viewport> viewport = std::nullopt;
+        std::optional<Camera> camera = std::nullopt;
+        std::optional<ShaderBinding> shader = std::nullopt;
+        RenderOrder renderOrder{RenderOrder::Painter};
     };
 }

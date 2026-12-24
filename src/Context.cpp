@@ -30,6 +30,7 @@ namespace fungl
         [[nodiscard]] auto pollEvents() -> std::expected<void, Error>;
         [[nodiscard]] auto connectExistingGamepads() -> std::expected<void, Error>;
         [[nodiscard]] auto routeGamepad(EventGamepad event) -> std::expected<void, Error>;
+        [[nodiscard]] auto routeResize(SDL_WindowID id) const -> std::expected<void, Error>;
         auto requestQuit() -> void;
         [[nodiscard]] auto findWindow(SDL_WindowID id) const -> Surface*;
 

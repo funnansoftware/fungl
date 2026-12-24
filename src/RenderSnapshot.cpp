@@ -17,6 +17,7 @@ namespace fungl::detail
             std::size_t count{};
             std::vector<TextureRun> textures;
             std::expected<void, Error> status;
+            std::size_t errorTriangle{std::numeric_limits<std::size_t>::max()};
 
             auto append(const RenderGeometry& geometry) -> void
             {
@@ -24,6 +25,13 @@ namespace fungl::detail
                 if (status)
                 {
                     status = geometry.status();
+
+                    // A composite capture can draw before and after its first failure.
+                    // Only earlier triangles can report a shader mismatch first.
+                    if (!status)
+                    {
+                        errorTriangle = count + geometry.errorTriangle();
+                    }
                 }
 
                 for (auto run : geometry.textures())

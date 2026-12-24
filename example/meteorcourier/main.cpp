@@ -118,7 +118,7 @@ try
     const std::span args{argv, static_cast<std::size_t>(argc)};
     const std::filesystem::path path = argc == 2 ? std::filesystem::path{args.back()} : std::filesystem::path{};
 
-    auto window = fungl::Window::create();
+    auto window = fungl::Window::create({.logicalSize = Game::Playfield});
 
     if (!window)
     {
@@ -218,15 +218,7 @@ try
             return 1;
         }
 
-        auto size = window->size();
-
-        if (!size)
-        {
-            std::cerr << size.error().message << '\n';
-            return 1;
-        }
-
-        view.draw(game.state(), *size, time, notice);
+        view.draw(game.state(), time, notice);
 
         if (auto presented = window->display(); !presented)
         {
