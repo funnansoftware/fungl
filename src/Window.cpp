@@ -9,6 +9,9 @@ module fungl;
 import std;
 import :context;
 import :frame;
+import :clip_rect;
+import :resolved_state;
+import :view_mapping;
 import :release_window;
 import :renderer;
 import :sdl_deleter;
@@ -55,6 +58,16 @@ namespace fungl
 
     auto Window::create() -> std::expected<Window, Error>
     {
+        return create({});
+    }
+
+    auto Window::create(WindowOptions options) -> std::expected<Window, Error>
+    {
+        if (options.logicalSize && (options.logicalSize->width <= 0 || options.logicalSize->height <= 0))
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = "Logical dimensions must be positive"}};
+        }
+
         auto context = Context::acquire();
 
         if (!context)
@@ -82,6 +95,13 @@ namespace fungl
         if (surface->id == 0)
         {
             return detail::SDLError(ErrorCode::WindowCreationFailed, "SDL_GetWindowID");
+        }
+
+        surface->logicalSize = options.logicalSize;
+
+        if (auto dimensions = surface->size(); !dimensions)
+        {
+            return std::unexpected{std::move(dimensions.error())};
         }
 
         if (!SDL_AddEventWatch(Surface::watch, surface.get()))
@@ -227,6 +247,95 @@ namespace fungl
         }
     }
 
+    RenderScope::RenderScope(Window& window, const RenderState& state) : surface_{window.surface_}
+    {
+        window.statePush(state);
+    }
+
+    RenderScope::~RenderScope() noexcept
+    {
+        if (const auto surface = surface_.lock())
+        {
+            surface->statePop();
+        }
+    }
+
+    auto Window::activeState() const noexcept -> const detail::ResolvedState*
+    {
+        return surface_ && !std::empty(surface_->states) ? &surface_->states.back().resolved : nullptr;
+    }
+
+    auto Window::currentState() const noexcept -> const detail::ResolvedState&
+    {
+        if (const auto* state = activeState())
+        {
+            return *state;
+        }
+
+        static const detail::ResolvedState empty;
+        return surface_ ? surface_->root : empty;
+    }
+
+    auto Window::resolve(const RenderState& state) const noexcept -> detail::ResolvedState
+    {
+        return detail::ResolveState(currentState(), state);
+    }
+
+    auto Window::statePush(const RenderState& state) -> void
+    {
+        if (!isOpen())
+        {
+            return;
+        }
+
+        auto& states = surface_->states;
+        const detail::StateEntry entry{state, resolve(state)};
+        std::shared_ptr<Surface> owner;
+
+        // A new-handler can close or replace the window during vector growth.
+        if (std::size(states) == states.capacity()) [[unlikely]]
+        {
+            owner = surface_;
+        }
+
+        states.push_back(entry);
+    }
+
+    auto Window::statePop() noexcept -> void
+    {
+        if (surface_)
+        {
+            surface_->statePop();
+        }
+    }
+
+    auto Window::viewMapping() const -> std::expected<ViewMapping, Error>
+    {
+        if (!isOpen())
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "Cannot map a closed window"}};
+        }
+
+        if (auto dimensions = size(); !dimensions)
+        {
+            return std::unexpected{std::move(dimensions.error())};
+        }
+
+        const auto& state = currentState();
+
+        if (state.clip && !detail::IsFinite(*state.clip))
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidClip, .message = "Viewport edges must be finite"}};
+        }
+
+        if (!detail::IsFinite(state.transform))
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidTransform, .message = "Invalid camera or transform"}};
+        }
+
+        return detail::MakeViewMapping(state, surface_->logicalSize);
+    }
+
     auto Window::borrowForShape() noexcept -> DrawList*
     {
         if (!isOpen() || surface_->pending.immediate.active_ != nullptr)
@@ -351,7 +460,7 @@ namespace fungl
 
         if (!detail::IsFinite(transform))
         {
-            rejectTransform(false);
+            rejectState(false, ErrorCode::InvalidTransform);
             return;
         }
 
@@ -398,19 +507,55 @@ namespace fungl
     {
         if (isOpen())
         {
-            // Both the snapshot and the next layer can allocate. A new-handler
-            // may close or replace the window before either operation returns.
-            const auto surface = surface_;
-            surface->pending.append(list.snapshot());
+            const auto& state = currentState();
+
+            if (validate(state, true))
+            {
+                const auto surface = surface_;
+                appendRetained(surface, list, state);
+            }
         }
     }
 
-    auto Window::rejectTransform(bool retained) -> void
+    auto Window::appendRetained(const std::shared_ptr<Surface>& surface, const RenderList& list, const detail::ResolvedState& state) -> void
+    {
+        // The source getter can close the original surface or move it to another window.
+        if (surface->closeRequested)
+        {
+            return;
+        }
+
+        // Snapshotting may grow the stack through a new-handler.
+        const auto base = state;
+        auto snapshot = list.snapshot();
+        auto views = list.schedule(base);
+        surface->pending.append(std::move(snapshot), base.transform, base.clip, std::move(views));
+    }
+
+    auto Window::validate(const detail::ResolvedState& state, bool retained) -> bool
+    {
+        if (state.clip && !detail::IsFinite(*state.clip))
+        {
+            rejectState(retained, ErrorCode::InvalidClip);
+            return false;
+        }
+
+        if (!detail::IsFinite(state.transform))
+        {
+            rejectState(retained, ErrorCode::InvalidTransform);
+            return false;
+        }
+
+        return true;
+    }
+
+    auto Window::rejectState(bool retained, ErrorCode code) -> void
     {
         // Both the message and its deferred error record can allocate.
         const auto surface = surface_;
         auto previous = surface->pending.immediate.error_;
-        surface->pending.immediate.recordError({.code = ErrorCode::InvalidTransform, .message = "Draw transform must be finite"});
+        const auto* message = code == ErrorCode::InvalidClip ? "Viewport edges must be finite" : "Draw transform must be finite";
+        surface->pending.immediate.recordError({.code = code, .message = message});
 
         if (retained)
         {
@@ -432,14 +577,13 @@ namespace fungl
     {
         if (isOpen())
         {
-            if (!detail::IsFinite(state.transform))
-            {
-                rejectTransform(true);
-                return;
-            }
+            const auto resolved = resolve(state);
 
-            const auto surface = surface_;
-            surface->pending.append(list.snapshot(), state);
+            if (validate(resolved, true))
+            {
+                const auto surface = surface_;
+                appendRetained(surface, list, resolved);
+            }
         }
     }
 
@@ -454,7 +598,7 @@ namespace fungl
         // may close or replace the window while we consume the original frame.
         const auto surface = surface_;
 
-        if (auto result = surface->pending.status(); !result)
+        if (auto result = surface->pending.status(surface->target); !result)
         {
             surface->pending.clear();
             return result;

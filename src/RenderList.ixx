@@ -7,12 +7,19 @@ import :drawable;
 import :error;
 import :rectangle;
 import :render_id;
+import :resolved_state;
 import :transform_2d;
 export import :render_geometry;
 
 namespace fungl::detail
 {
     struct RenderSnapshot;
+    struct ViewSchedule;
+}
+
+export namespace fungl::detail
+{
+    class SceneViews;
 }
 
 export namespace fungl
@@ -56,6 +63,7 @@ export namespace fungl
 
     private:
         friend class Window;
+        friend class detail::SceneViews;
         struct State;
 
         // The template wins for derived types and wrappers. Only exact built-ins
@@ -76,6 +84,7 @@ export namespace fungl
         [[nodiscard]] auto takeCapture() noexcept -> DrawList;
         [[nodiscard]] auto replace(RenderId id, detail::RenderGeometry geometry) -> std::expected<void, Error>;
         [[nodiscard]] auto snapshot() const -> std::shared_ptr<const detail::RenderSnapshot>;
+        [[nodiscard]] auto schedule(const detail::ResolvedState& base) const -> std::shared_ptr<const detail::ViewSchedule>;
 
         std::unique_ptr<State> state_;
     };

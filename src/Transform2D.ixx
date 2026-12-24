@@ -33,6 +33,12 @@ export namespace fungl
             return {.xx = cosine, .xy = -sine, .yx = sine, .yy = cosine};
         }
 
+        [[nodiscard]] constexpr auto apply(Point point) const noexcept -> Point
+        {
+            return {.x = (xx * point.x) + (xy * point.y) + tx, .y = (yx * point.x) + (yy * point.y) + ty};
+        }
+
+        [[nodiscard]] auto inverse() const noexcept -> std::optional<Transform2D>;
         [[nodiscard]] auto operator==(const Transform2D&) const noexcept -> bool = default;
     };
 

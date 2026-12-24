@@ -141,7 +141,15 @@ namespace fungl
                     enqueue(event.window.windowID, EventWindow{EventWindow::Type::Closed});
                     break;
                 case SDL_EVENT_WINDOW_RESIZED:
-                    enqueue(event.window.windowID, EventWindow{EventWindow::Type::Resized});
+                    if (auto* target = findWindow(event.window.windowID))
+                    {
+                        if (auto dimensions = target->size(); !dimensions)
+                        {
+                            return std::unexpected{std::move(dimensions.error())};
+                        }
+
+                        target->events.emplace_back(EventWindow{EventWindow::Type::Resized});
+                    }
                     break;
                 case SDL_EVENT_WINDOW_FOCUS_GAINED:
                     // Track focus in queue order, even if several switches happened before polling.

@@ -31,6 +31,9 @@ namespace fungl::detail
             -> std::expected<void, Error>
         {
             const auto ranges = changedRanges(next, residentRevision);
+#ifdef FUNGL_RENDER_STATS
+            uploads_ = 0;
+#endif
 
             if (std::empty(ranges))
             {
@@ -63,7 +66,17 @@ namespace fungl::detail
             SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
         }
 
+#ifdef FUNGL_RENDER_STATS
+        [[nodiscard]] auto uploads() const noexcept -> std::size_t
+        {
+            return uploads_;
+        }
+#endif
+
     private:
+#ifdef FUNGL_RENDER_STATS
+        std::size_t uploads_{};
+#endif
         struct Range
         {
             std::size_t first;
@@ -156,6 +169,10 @@ namespace fungl::detail
 
             // Partial writes must preserve the untouched vertices in the resident buffer.
             const bool replace = std::size(ranges) == 1 && ranges.front().first == 0 && ranges.front().end == count;
+
+#ifdef FUNGL_RENDER_STATS
+            uploads_ = std::size(ranges);
+#endif
 
             for (const auto& range : ranges)
             {

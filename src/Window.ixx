@@ -6,6 +6,8 @@ export module fungl:window;
 
 import std;
 import :circle;
+import :clip_rect;
+import :clip_run;
 import :draw_list;
 import :drawable;
 import :ellipse;
@@ -19,8 +21,12 @@ import :rectangle;
 import :render_list;
 import :render_list_source;
 import :render_state;
+import :resolved_state;
+import :shader_binding;
 import :transform_2d;
 import :triangle;
+import :view_mapping;
+import :window_options;
 
 namespace fungl::detail
 {
@@ -29,10 +35,13 @@ namespace fungl::detail
 
 export namespace fungl
 {
+    class RenderScope;
+
     class Window
     {
     public:
         [[nodiscard]] static auto create() -> std::expected<Window, Error>;
+        [[nodiscard]] static auto create(WindowOptions options) -> std::expected<Window, Error>;
 
         ~Window() = default;
         Window(const Window&) = delete;
@@ -77,7 +86,92 @@ export namespace fungl
 
         auto clear(Color color = {}) noexcept -> void;
 
+        auto statePush(const RenderState& state) -> void;
+        auto statePop() noexcept -> void;
+        [[nodiscard]] auto viewMapping() const -> std::expected<ViewMapping, Error>;
+
         auto draw(const Drawable auto& object) -> void
+        {
+            if (const auto* state = activeState())
+            {
+                drawResolved(object, *state);
+                return;
+            }
+
+            drawPlain(object);
+        }
+
+        auto draw(const Drawable auto& object, RenderState state) -> void
+        {
+            drawResolved(object, resolve(state));
+        }
+
+        auto draw(const RenderList& list) -> void;
+        auto draw(const RenderList& list, RenderState state) -> void;
+
+        auto draw(const RenderListSource auto& source) -> void
+        {
+            drawSource(source, currentState());
+        }
+
+        auto draw(const RenderListSource auto& source, RenderState state) -> void
+        {
+            drawSource(source, resolve(state));
+        }
+
+        [[nodiscard]] auto display() -> std::expected<void, Error>;
+
+    private:
+        friend class RenderScope;
+        friend class Texture;
+        friend class Shader;
+        friend struct detail::WindowTestAccess;
+
+        struct Context;
+        struct Surface;
+
+        [[nodiscard]] auto activeState() const noexcept -> const detail::ResolvedState*;
+        [[nodiscard]] auto currentState() const noexcept -> const detail::ResolvedState&;
+        [[nodiscard]] auto resolve(const RenderState& state) const noexcept -> detail::ResolvedState;
+        [[nodiscard]] auto validate(const detail::ResolvedState& state, bool retained) -> bool;
+        static auto appendRetained(const std::shared_ptr<Surface>& surface, const RenderList& list, const detail::ResolvedState& state) -> void;
+
+        auto drawSource(const RenderListSource auto& source, detail::ResolvedState state) -> void
+        {
+            if (!isOpen() || !validate(state, true))
+            {
+                return;
+            }
+
+            // The getter can change the stack or replace the window.
+            const auto surface = surface_;
+            appendRetained(surface, source.renderList(), state);
+        }
+
+        auto drawResolved(const Drawable auto& object, const detail::ResolvedState& state) -> void
+        {
+            // A callback may invalidate every stack reference, even on a nested draw.
+            const auto transform = state.transform;
+
+            if (state.clip || !state.shader.isBuiltin())
+            {
+                if (auto list = pendingDrawList(); list && validate(state, false))
+                {
+                    const detail::ClipRun run{.clip = state.clip, .shader = state.shader};
+                    list->submit(object, &transform, &run);
+                }
+            }
+            else if (transform == Transform2D{})
+            {
+                drawPlain(object);
+            }
+            else
+            {
+                drawWithState(object, transform);
+            }
+        }
+
+        auto drawPlain(const Drawable auto& object) -> void
         {
             // Only exact synchronous shapes can bypass the callback lifetime guard.
             using T = std::remove_cvref_t<decltype(object)>;
@@ -104,48 +198,6 @@ export namespace fungl
                 list->draw(object);
             }
         }
-
-        auto draw(const Drawable auto& object, RenderState state) -> void
-        {
-            if (state.transform == Transform2D{})
-            {
-                draw(object);
-                return;
-            }
-
-            drawWithState(object, state.transform);
-        }
-
-        auto draw(const RenderList& list) -> void;
-        auto draw(const RenderList& list, RenderState state) -> void;
-
-        auto draw(const RenderListSource auto& source) -> void
-        {
-            if (isOpen())
-            {
-                draw(source.renderList());
-            }
-        }
-
-        auto draw(const RenderListSource auto& source, RenderState state) -> void
-        {
-            if (isOpen())
-            {
-                if (!detail::IsFinite(state.transform))
-                {
-                    rejectTransform(true);
-                    return;
-                }
-
-                draw(source.renderList(), state);
-            }
-        }
-
-        [[nodiscard]] auto display() -> std::expected<void, Error>;
-
-    private:
-        friend class Texture;
-        friend struct detail::WindowTestAccess;
 
         [[nodiscard]] auto borrowForShape() noexcept -> DrawList*;
 
@@ -195,7 +247,7 @@ export namespace fungl
             {
                 if (!detail::IsFinite(transform))
                 {
-                    rejectTransform(false);
+                    rejectState(false, ErrorCode::InvalidTransform);
                     return;
                 }
 
@@ -210,10 +262,8 @@ export namespace fungl
         auto drawWithState(const Triangle& object, const Transform2D& transform) -> void;
         auto drawShape(const auto& object, const Transform2D& transform) -> void;
         static auto emitProjected(DrawList& list, const auto& object, const Transform2D& transform) -> void;
-        auto rejectTransform(bool retained) -> void;
+        auto rejectState(bool retained, ErrorCode code) -> void;
 
-        struct Context;
-        struct Surface;
 #ifndef __cpp_lib_move_only_function
         using EventHandler = std::function<std::expected<bool, Error>(const Event&)>;
 #else

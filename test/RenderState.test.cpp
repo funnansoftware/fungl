@@ -329,7 +329,7 @@ GPU_TEST_F(RenderState, SourceCapturesOneRevisionAndClosedWindowsIgnoreEveryOver
     window().close();
     std::vector<std::size_t> counts;
 
-    for (const auto value : {Pose, Invalid})
+    for (const auto& value : {Pose, Invalid})
     {
         window().draw(test::RecordCount{counts}, value);
         window().draw(source, value);

@@ -1,6 +1,9 @@
 export module fungl;
 
+export import :camera;
 export import :circle;
+export import :clip_rect;
+export import :clip_run;
 export import :draw_list;
 export import :drawable;
 export import :ellipse;
@@ -19,11 +22,18 @@ export import :rectangle;
 export import :render_id;
 export import :render_list;
 export import :render_list_source;
+export import :render_scope;
 export import :render_state;
+export import :resolved_state;
+export import :scene_views;
+export import :shader;
 export import :sprite;
 export import :text;
 export import :texture;
 export import :texture_rect;
 export import :transform_2d;
 export import :triangle;
+export import :view_mapping;
+export import :viewport;
 export import :window;
+export import :window_options;

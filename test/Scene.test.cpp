@@ -6,9 +6,13 @@ import fungl.scene;
 
 namespace
 {
+    using fungl::Camera;
     using fungl::ErrorCode;
+    using fungl::ShaderBinding;
     using fungl::Transform2D;
+    using fungl::Viewport;
     using fungl::scene::NodeId;
+    using fungl::scene::RenderOrder;
     using fungl::scene::Scene;
 
     static_assert(std::copyable<NodeId> && std::equality_comparable<NodeId>);
@@ -17,6 +21,8 @@ namespace
     static_assert(fungl::RenderListSource<Scene> && !fungl::Drawable<Scene>);
 
     constexpr fungl::Rectangle Box{.size = {.width = 20, .height = 10}};
+    constexpr Viewport Inset{.position = {31, -8}, .size = {121, 73}};
+    constexpr Camera Follow{.position = fungl::Point{17, 31}, .rotation = 45, .zoom = 2};
 
     template <typename F>
     struct Capture
@@ -67,6 +73,23 @@ namespace
         EXPECT_EQ(node->effectivelyVisible, effective);
     }
 
+    auto ExpectLocalView(const Scene& scene, NodeId id, std::optional<Viewport> viewport, std::optional<Camera> camera,
+                         const std::optional<ShaderBinding>& shader = {}) -> void
+    {
+        const auto node = scene.node(id);
+        ASSERT_TRUE(node);
+        EXPECT_EQ(node->viewport, viewport);
+        EXPECT_EQ(node->camera, camera);
+        EXPECT_EQ(node->shader, shader);
+    }
+
+    auto ExpectRenderOrder(const Scene& scene, NodeId id, RenderOrder expected) -> void
+    {
+        const auto node = scene.node(id);
+        ASSERT_TRUE(node);
+        EXPECT_EQ(node->renderOrder, expected);
+    }
+
     auto ExpectReusable(Scene& scene, NodeId oldRoot) -> void
     {
         EXPECT_TRUE(std::empty(scene));
@@ -75,6 +98,8 @@ namespace
         EXPECT_FALSE(scene.contains(oldRoot));
         const auto freshRoot = scene.root();
         EXPECT_NE(freshRoot, oldRoot);
+        ExpectLocalView(scene, freshRoot, {}, {});
+        ExpectRenderOrder(scene, freshRoot, RenderOrder::Painter);
         ASSERT_TRUE(scene.add(freshRoot, Box));
         EXPECT_EQ(std::size(scene.renderList()), 1U);
     }
@@ -96,8 +121,13 @@ UNIT_TEST(Scene, KeepsTheRootAndResetsItsPropertiesOnClear)
     ExpectPlacement(scene, root, {}, {}, true, true);
 
     constexpr Transform2D offset{.tx = 30};
+    ASSERT_TRUE(scene.setRenderOrder(root, RenderOrder::Optimized));
+    ASSERT_TRUE(scene.setShader(root, ShaderBinding{}));
+    ASSERT_TRUE(scene.setViewport(root, Inset));
+    ASSERT_TRUE(scene.setCamera(root, Follow));
     ASSERT_TRUE(scene.setTransform(root, offset));
     ASSERT_TRUE(scene.setVisible(root, false));
+    ExpectLocalView(scene, root, Inset, Follow, ShaderBinding{});
     const auto group = scene.addGroup(root);
     ASSERT_TRUE(group);
     const auto leaf = scene.add(*group, fungl::Rectangle{});
@@ -115,6 +145,8 @@ UNIT_TEST(Scene, KeepsTheRootAndResetsItsPropertiesOnClear)
     EXPECT_TRUE(std::empty(*list));
     ExpectChildren(scene, root, {});
     ExpectPlacement(scene, root, {}, {}, true, true);
+    ExpectLocalView(scene, root, {}, {});
+    ExpectRenderOrder(scene, root, RenderOrder::Painter);
     ASSERT_TRUE(scene.add(root, Box));
 }
 
@@ -122,10 +154,17 @@ UNIT_TEST(Scene, MovesTransferAllIdsAndReplaceTheDestinationTree)
 {
     Scene source;
     const auto root = source.root();
+    ASSERT_TRUE(source.setRenderOrder(root, RenderOrder::Optimized));
+    ASSERT_TRUE(source.setCamera(root, Follow));
+    ASSERT_TRUE(source.setViewport(root, Inset));
     const auto leaf = source.add(root, Box);
     ASSERT_TRUE(leaf);
+    ASSERT_TRUE(source.setShader(*leaf, ShaderBinding{}));
     auto moved = std::move(source);
     EXPECT_EQ(moved.root(), root);
+    ExpectRenderOrder(moved, root, RenderOrder::Optimized);
+    ExpectLocalView(moved, root, Inset, Follow);
+    ExpectLocalView(moved, *leaf, {}, {}, ShaderBinding{});
     ExpectChildren(moved, root, {*leaf});
     ExpectReusable(source, root);
 
@@ -136,6 +175,9 @@ UNIT_TEST(Scene, MovesTransferAllIdsAndReplaceTheDestinationTree)
     EXPECT_FALSE(source.contains(replacedRoot));
     EXPECT_FALSE(source.contains(*replacedLeaf));
     EXPECT_EQ(source.root(), root);
+    ExpectRenderOrder(source, root, RenderOrder::Optimized);
+    ExpectLocalView(source, root, Inset, Follow);
+    ExpectLocalView(source, *leaf, {}, {}, ShaderBinding{});
     EXPECT_EQ(std::size(source.renderList()), 1U);
     ExpectChildren(source, root, {*leaf});
     EXPECT_TRUE(source.update(*leaf, Box));
@@ -196,9 +238,15 @@ UNIT_TEST(Scene, RejectsInvalidIdsBeforeCaptureEvenAfterSlotReuse)
     const auto root = scene.root();
     const auto stale = scene.addGroup(root);
     ASSERT_TRUE(stale);
+    ASSERT_TRUE(scene.setCamera(*stale, Follow));
+    ASSERT_TRUE(scene.setViewport(*stale, Inset));
+    ASSERT_TRUE(scene.setShader(*stale, ShaderBinding{}));
+    ASSERT_TRUE(scene.setRenderOrder(*stale, RenderOrder::Optimized));
     ASSERT_TRUE(scene.remove(*stale));
     const auto valid = scene.add(root, Box);
     ASSERT_TRUE(valid);
+    ExpectLocalView(scene, *valid, {}, {});
+    ExpectRenderOrder(scene, *valid, RenderOrder::Painter);
     const Capture unexpected{[](fungl::DrawList&) { ADD_FAILURE() << "Captured a drawable with an invalid target"; }};
 
     for (const auto bad : {NodeId{}, *stale, other.root()})
@@ -210,6 +258,11 @@ UNIT_TEST(Scene, RejectsInvalidIdsBeforeCaptureEvenAfterSlotReuse)
         ExpectError(scene.add(bad, unexpected), ErrorCode::InvalidNodeId);
         ExpectError(scene.update(bad, unexpected), ErrorCode::InvalidNodeId);
         ExpectError(scene.setTransform(bad, {}), ErrorCode::InvalidNodeId);
+        ExpectError(scene.setViewport(bad, Inset), ErrorCode::InvalidNodeId);
+        ExpectError(scene.setCamera(bad, Follow), ErrorCode::InvalidNodeId);
+        ExpectError(scene.setShader(bad, ShaderBinding{}), ErrorCode::InvalidNodeId);
+        ExpectError(scene.setShader(bad, std::nullopt), ErrorCode::InvalidNodeId);
+        ExpectError(scene.setRenderOrder(bad, RenderOrder::Optimized), ErrorCode::InvalidNodeId);
         ExpectError(scene.setVisible(bad, false), ErrorCode::InvalidNodeId);
         ExpectError(scene.moveBefore(bad, *valid), ErrorCode::InvalidNodeId);
         ExpectError(scene.moveBefore(*valid, bad), ErrorCode::InvalidNodeId);
@@ -240,6 +293,12 @@ UNIT_TEST(Scene, RejectsRootEditsWrongKindsCyclesAndNonSiblingTargets)
     ExpectError(scene.update(*group, unexpected), ErrorCode::InvalidOperation);
     ExpectError(scene.add(*leaf, unexpected), ErrorCode::InvalidOperation);
     ExpectError(scene.addGroup(*leaf), ErrorCode::InvalidOperation);
+    ExpectError(scene.setViewport(*leaf, Inset), ErrorCode::InvalidOperation);
+    ExpectError(scene.setCamera(*leaf, Follow), ErrorCode::InvalidOperation);
+    ExpectError(scene.setViewport(*leaf, std::nullopt), ErrorCode::InvalidOperation);
+    ExpectError(scene.setCamera(*leaf, std::nullopt), ErrorCode::InvalidOperation);
+    ExpectError(scene.setRenderOrder(*leaf, RenderOrder::Painter), ErrorCode::InvalidOperation);
+    ExpectError(scene.setRenderOrder(*leaf, RenderOrder::Optimized), ErrorCode::InvalidOperation);
     ExpectError(scene.reparent(*child, *leaf), ErrorCode::InvalidOperation);
     ExpectError(scene.reparent(*group, *group), ErrorCode::InvalidOperation);
     ExpectError(scene.reparent(*group, *child), ErrorCode::InvalidOperation);
@@ -286,6 +345,183 @@ UNIT_TEST(Scene, PropagatesPlacementAndVisibilityWithoutRecapturing)
     ExpectPlacement(scene, *leaf, shifted, world, false, false);
     ASSERT_TRUE(scene.setVisible(*leaf, true));
     ExpectPlacement(scene, *leaf, shifted, world, true, true);
+}
+
+UNIT_TEST(Scene, RenderOrderIsLocalAndPreservesCapturesAndPainterOrder)
+{
+    Scene scene;
+    const auto root = scene.root();
+    ExpectRenderOrder(scene, root, RenderOrder::Painter);
+    ASSERT_TRUE(scene.setRenderOrder(root, RenderOrder::Optimized));
+    const auto group = scene.addGroup(root);
+    ASSERT_TRUE(group);
+    ExpectRenderOrder(scene, *group, RenderOrder::Painter);
+    int captures{};
+    const Capture shape{[&](fungl::DrawList& list)
+                        {
+                            ++captures;
+                            list.draw(Box);
+                        }};
+    const auto first = scene.add(*group, shape);
+    const auto second = scene.add(*group, shape);
+    const auto other = scene.addGroup(root);
+    ASSERT_TRUE(first && second && other);
+    ASSERT_TRUE(scene.setCamera(*group, Follow));
+    ASSERT_TRUE(scene.setRenderOrder(*group, RenderOrder::Optimized));
+    ASSERT_TRUE(scene.setRenderOrder(*group, RenderOrder::Optimized));
+    ASSERT_TRUE(scene.setRenderOrder(root, RenderOrder::Painter));
+    ExpectError(scene.setRenderOrder(*group, static_cast<RenderOrder>(2)), ErrorCode::InvalidOperation);
+    ExpectRenderOrder(scene, *group, RenderOrder::Optimized);
+    ExpectRenderOrder(scene, *first, RenderOrder::Painter);
+    ExpectLocalView(scene, *group, {}, Follow);
+    ExpectChildren(scene, root, {*group, *other});
+    ExpectChildren(scene, *group, {*first, *second});
+
+    ASSERT_TRUE(scene.moveBefore(*second, *first));
+    ASSERT_TRUE(scene.reparent(*group, *other));
+    ExpectRenderOrder(scene, *group, RenderOrder::Optimized);
+    ExpectRenderOrder(scene, *other, RenderOrder::Painter);
+    ASSERT_TRUE(scene.setRenderOrder(*group, RenderOrder::Painter));
+    ExpectChildren(scene, *group, {*second, *first});
+    ExpectRenderOrder(scene, *group, RenderOrder::Painter);
+    EXPECT_EQ(captures, 2);
+}
+
+UNIT_TEST(Scene, ShaderResetsAreLocalToGroupsAndLeavesAndSurviveReparenting)
+{
+    Scene scene;
+    const auto root = scene.root();
+    const auto group = scene.addGroup(root);
+    ASSERT_TRUE(group);
+    const auto leaf = scene.add(*group, Box);
+    ASSERT_TRUE(leaf);
+    ASSERT_TRUE(scene.setCamera(*group, Follow));
+    ASSERT_TRUE(scene.setShader(*group, ShaderBinding{}));
+    ExpectLocalView(scene, *group, {}, Follow, ShaderBinding{});
+    ExpectLocalView(scene, *leaf, {}, {});
+    const auto inherited = scene.node(*leaf);
+    ASSERT_TRUE(inherited);
+
+    ASSERT_TRUE(scene.setShader(*leaf, ShaderBinding{}));
+    ASSERT_TRUE(scene.setShader(*group, std::nullopt));
+    ExpectLocalView(scene, *group, {}, Follow);
+    EXPECT_FALSE(inherited->shader);
+    ASSERT_TRUE(scene.reparent(*leaf, root));
+    ExpectLocalView(scene, *leaf, {}, {}, ShaderBinding{});
+    ASSERT_TRUE(scene.setShader(*leaf, std::nullopt));
+    ExpectLocalView(scene, *leaf, {}, {});
+    ExpectChildren(scene, root, {*group, *leaf});
+}
+
+UNIT_TEST(Scene, ViewportsRestartPlacementWhileCameraAndVisibilityEditsPreserveIt)
+{
+    Scene scene;
+    const auto root = scene.root();
+    const auto pane = scene.addGroup(root);
+    const auto destination = scene.addGroup(root);
+    ASSERT_TRUE(pane && destination);
+    int captures{};
+    const auto leaf = scene.add(*pane, Capture{[&](fungl::DrawList& list)
+                                               {
+                                                   ++captures;
+                                                   list.draw(Box);
+                                               }});
+    ASSERT_TRUE(leaf);
+    constexpr Transform2D outer{.xx = 2, .yy = 3};
+    constexpr Transform2D group{.tx = 5, .ty = 6};
+    constexpr Transform2D local{.tx = -2, .ty = 1};
+    ASSERT_TRUE(scene.setTransform(root, outer));
+    ASSERT_TRUE(scene.setTransform(*pane, group));
+    ASSERT_TRUE(scene.setTransform(*leaf, local));
+    ASSERT_TRUE(scene.setCamera(root, Follow));
+    ASSERT_TRUE(scene.setCamera(*pane, Camera{}));
+    ExpectLocalView(scene, *pane, {}, Camera{});
+    ExpectPlacement(scene, *leaf, local, outer * group * local, true, true);
+
+    ASSERT_TRUE(scene.setViewport(*pane, Inset));
+    ASSERT_TRUE(scene.setVisible(root, false));
+    ExpectLocalView(scene, *pane, Inset, Camera{});
+    ExpectLocalView(scene, *leaf, {}, {});
+    ExpectPlacement(scene, *pane, group, group, true, false);
+    ExpectPlacement(scene, *leaf, local, group * local, true, false);
+
+    constexpr Transform2D offset{.tx = 30};
+    ASSERT_TRUE(scene.setTransform(*destination, offset));
+    ASSERT_TRUE(scene.reparent(*pane, *destination));
+    ASSERT_TRUE(scene.setVisible(root, true));
+    ASSERT_TRUE(scene.setCamera(*pane, std::nullopt));
+    ExpectLocalView(scene, *pane, Inset, {});
+    ExpectPlacement(scene, *leaf, local, group * local, true, true);
+    ASSERT_TRUE(scene.setViewport(*pane, std::nullopt));
+    ExpectLocalView(scene, *pane, {}, {});
+    ExpectPlacement(scene, *leaf, local, outer * offset * group * local, true, true);
+    EXPECT_EQ(captures, 1);
+}
+
+UNIT_TEST(Scene, InvalidViewEditsPreserveThePreviousOverridesAndEmptyPanesAreValid)
+{
+    Scene scene;
+    const auto root = scene.root();
+    ASSERT_TRUE(scene.setViewport(root, Inset));
+    ASSERT_TRUE(scene.setCamera(root, Follow));
+    constexpr auto infinity = std::numeric_limits<float>::infinity();
+    constexpr auto nan = std::numeric_limits<float>::quiet_NaN();
+
+    for (const auto& pose : {Camera{.zoom = 0}, Camera{.zoom = -1}, Camera{.zoom = nan}, Camera{.zoom = infinity}, Camera{.rotation = -infinity},
+                             Camera{.position = fungl::Point{nan, 0}}, Camera{.position = fungl::Point{0, infinity}}})
+    {
+        ExpectError(scene.setCamera(root, pose), ErrorCode::InvalidTransform);
+        ExpectLocalView(scene, root, Inset, Follow);
+    }
+
+    for (const auto& pane : {Viewport{.position = {nan, 0}}, Viewport{.position = {0, infinity}, .size = {10, 10}}})
+    {
+        ExpectError(scene.setViewport(root, pane), ErrorCode::InvalidClip);
+        ExpectLocalView(scene, root, Inset, Follow);
+    }
+
+    for (const auto& pane : {Viewport{}, Viewport{.position = {-1.5F, 2.5F}, .size = {10, -5}}})
+    {
+        ASSERT_TRUE(scene.setViewport(root, pane));
+        ExpectLocalView(scene, root, pane, Follow);
+    }
+}
+
+UNIT_TEST(Scene, AViewportChangeThatOverflowsAHiddenDescendantRollsBackTheWholeBranch)
+{
+    Scene scene;
+    const auto root = scene.root();
+    const auto pane = scene.addGroup(root);
+    ASSERT_TRUE(pane);
+    const auto first = scene.add(*pane, Box);
+    const auto last = scene.add(*pane, Box);
+    ASSERT_TRUE(first && last);
+    constexpr Transform2D twice{.xx = 2};
+    constexpr Transform2D huge{.tx = std::numeric_limits<float>::max()};
+    ASSERT_TRUE(scene.setCamera(*pane, Follow));
+    ASSERT_TRUE(scene.setViewport(*pane, Inset));
+    ASSERT_TRUE(scene.setVisible(*last, false));
+    ASSERT_TRUE(scene.setTransform(*last, huge));
+    ASSERT_TRUE(scene.setTransform(root, twice));
+    ExpectError(scene.setViewport(*pane, std::nullopt), ErrorCode::InvalidTransform);
+    ExpectLocalView(scene, *pane, Inset, Follow);
+    ExpectPlacement(scene, *pane, {}, {}, true, true);
+    ExpectPlacement(scene, *first, {}, {}, true, true);
+    ExpectPlacement(scene, *last, huge, huge, false, false);
+
+    // The parent now masks the scale. Entering a viewport would expose it again.
+    constexpr Transform2D flattened{.xx = 0};
+    ASSERT_TRUE(scene.setTransform(root, flattened));
+    ASSERT_TRUE(scene.setViewport(*pane, std::nullopt));
+    ASSERT_TRUE(scene.setTransform(*pane, twice));
+    ExpectError(scene.setViewport(*pane, Inset), ErrorCode::InvalidTransform);
+    ExpectLocalView(scene, *pane, {}, Follow);
+    ExpectPlacement(scene, *pane, twice, flattened, true, true);
+    ExpectPlacement(scene, *first, {}, flattened, true, true);
+    ExpectPlacement(scene, *last, huge, flattened, false, false);
+    ASSERT_TRUE(scene.setTransform(*last, {}));
+    ASSERT_TRUE(scene.setViewport(*pane, Inset));
+    ExpectPlacement(scene, *last, {}, twice, false, false);
 }
 
 UNIT_TEST(Scene, RejectsNonfiniteInputAndOverflowInHiddenDescendantsAtomically)

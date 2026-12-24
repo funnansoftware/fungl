@@ -24,6 +24,8 @@ module;
 
 module fungl:renderer;
 import std;
+import :clip_rect;
+import :clip_run;
 import :draw_list;
 import :error;
 import :frame;
@@ -32,15 +34,18 @@ import :render_snapshot;
 import :gpu_deleter;
 import :graphics;
 import :sdl_deleter;
+import :shader_binding;
+import :shader_program;
 import :sdl_error;
 import :texture_bindings;
 import :texture_run;
 import :vertex_buffer;
+import :view_mapping;
+import :view_schedule;
 
 namespace fungl::detail
 {
-    using Shader = std::unique_ptr<SDL_GPUShader, GPUDeleter<SDL_GPUShader, SDL_ReleaseGPUShader>>;
-    using Pipeline = std::unique_ptr<SDL_GPUGraphicsPipeline, GPUDeleter<SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>>;
+    using GPUShader = std::unique_ptr<SDL_GPUShader, GPUDeleter<SDL_GPUShader, SDL_ReleaseGPUShader>>;
     using CommandBuffer = std::unique_ptr<SDL_GPUCommandBuffer, decltype(&SDL_CancelGPUCommandBuffer)>;
     using RenderPass = std::unique_ptr<SDL_GPURenderPass, SDLDeleter<SDL_EndGPURenderPass>>;
 
@@ -64,7 +69,7 @@ namespace fungl::detail
             Mask
         };
 
-        [[nodiscard]] auto CreateShader(SDL_GPUDevice* device, ShaderEntry entry) -> std::expected<Shader, Error>
+        [[nodiscard]] auto CreateShader(SDL_GPUDevice* device, ShaderEntry entry) -> std::expected<GPUShader, Error>
         {
             // Each table follows the order of ShaderEntry.
             const auto index = std::to_underlying(entry);
@@ -101,7 +106,7 @@ namespace fungl::detail
             info.num_uniform_buffers = vertex ? 1 : 0;
             info.num_samplers = entry == ShaderEntry::Textured || entry == ShaderEntry::Mask ? 1 : 0;
 
-            Shader shader{SDL_CreateGPUShader(device, &info), {device}};
+            GPUShader shader{SDL_CreateGPUShader(device, &info), {device}};
 
             if (!shader)
             {
@@ -111,20 +116,13 @@ namespace fungl::detail
             return shader;
         }
 
-        [[nodiscard]] auto CreatePipeline(SDL_GPUDevice* device, SDL_Window* window, ShaderEntry fragmentEntry) -> std::expected<Pipeline, Error>
+        [[nodiscard]] auto CreatePipeline(SDL_GPUDevice* device, SDL_Window* window, const GPUShader& fragment) -> std::expected<Pipeline, Error>
         {
             auto vertex = CreateShader(device, ShaderEntry::Vertex);
 
             if (!vertex)
             {
                 return std::unexpected{std::move(vertex.error())};
-            }
-
-            auto fragment = CreateShader(device, fragmentEntry);
-
-            if (!fragment)
-            {
-                return std::unexpected{std::move(fragment.error())};
             }
 
             SDL_GPUColorTargetDescription target{};
@@ -162,7 +160,7 @@ namespace fungl::detail
                                        .vertex_attributes = std::data(attributes),
                                        .num_vertex_attributes = std::size(attributes)};
             info.vertex_shader = vertex->get();
-            info.fragment_shader = fragment->get();
+            info.fragment_shader = fragment.get();
             info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
             info.target_info.color_target_descriptions = &target;
             info.target_info.num_color_targets = 1;
@@ -177,10 +175,35 @@ namespace fungl::detail
             return pipeline;
         }
 
+        [[nodiscard]] auto CreatePipeline(SDL_GPUDevice* device, SDL_Window* window, ShaderEntry entry) -> std::expected<Pipeline, Error>
+        {
+            auto fragment = CreateShader(device, entry);
+
+            if (!fragment)
+            {
+                return std::unexpected{std::move(fragment.error())};
+            }
+
+            return CreatePipeline(device, window, *fragment);
+        }
+
         [[nodiscard]] auto IsMask(const TextureRun& run) noexcept -> bool
         {
             return std::holds_alternative<std::shared_ptr<const TextMask>>(run.source);
         }
+    }
+
+    [[nodiscard]] extern auto CreateFragmentPipeline(SDL_GPUDevice* device, SDL_Window* window, const SDL_GPUShaderCreateInfo& info)
+        -> std::expected<Pipeline, Error>
+    {
+        GPUShader fragment{SDL_CreateGPUShader(device, &info), {device}};
+
+        if (!fragment)
+        {
+            return SDLError(ErrorCode::ShaderCreationFailed, "SDL_CreateGPUShader");
+        }
+
+        return CreatePipeline(device, window, fragment);
     }
 
     [[nodiscard]] extern auto CreateFillPipeline(SDL_GPUDevice* device, SDL_Window* window) -> std::expected<Pipeline, Error>
@@ -246,7 +269,8 @@ namespace fungl::detail
             needsUpload_ = !frame_.empty();
         }
 
-        [[nodiscard]] auto present(SDL_GPUDevice* device, SDL_Window* window, Size size) -> std::expected<void, Error>
+        [[nodiscard]] auto present(SDL_GPUDevice* device, SDL_Window* window, Size size, std::optional<Size> logicalSize)
+            -> std::expected<void, Error>
         {
             CommandBuffer commands{SDL_AcquireGPUCommandBuffer(device), SDL_CancelGPUCommandBuffer};
 
@@ -256,16 +280,20 @@ namespace fungl::detail
             }
 
             SDL_GPUColorTargetInfo target{};
+            Uint32 width{};
+            Uint32 height{};
 
-            if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands.get(), window, &target.texture, nullptr, nullptr))
+            if (!SDL_WaitAndAcquireGPUSwapchainTexture(commands.get(), window, &target.texture, &width, &height))
             {
                 return SDLError(ErrorCode::PresentationFailed, "SDL_WaitAndAcquireGPUSwapchainTexture");
             }
 
             // After acquisition SDL requires submission even if recording fails.
             commands.get_deleter() = SDL_SubmitGPUCommandBuffer;
-            const bool drawable = target.texture != nullptr && size.width > 0 && size.height > 0;
-            const auto recorded = drawable ? recordFrame(device, window, commands.get(), target, size) : std::expected<void, Error>{};
+            const bool drawable = target.texture != nullptr && size.width > 0 && size.height > 0 && width > 0 && height > 0;
+            const Size pixels{static_cast<int>(width), static_cast<int>(height)};
+            const auto recorded =
+                drawable ? recordFrame(device, window, commands.get(), target, size, pixels, logicalSize) : std::expected<void, Error>{};
 
             if (!SDL_SubmitGPUCommandBuffer(commands.release()))
             {
@@ -309,8 +337,12 @@ namespace fungl::detail
         friend struct WindowTestAccess;
 
         [[nodiscard]] auto recordFrame(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands, SDL_GPUColorTargetInfo& target,
-                                       Size size) -> std::expected<void, Error>
+                                       Size size, Size pixels, std::optional<Size> logicalSize) -> std::expected<void, Error>
         {
+#ifdef FUNGL_RENDER_STATS
+            stats_ = {};
+#endif
+
             if (needsUpload_)
             {
                 if (auto uploaded = uploadFrame(device, window, commands); !uploaded)
@@ -329,13 +361,52 @@ namespace fungl::detail
                 return SDLError(ErrorCode::PresentationFailed, "SDL_BeginGPURenderPass");
             }
 
+#ifdef FUNGL_RENDER_STATS
+            ++stats_.passes;
+#endif
+
             // Batch transform changes independently of the texture pipeline. Skip empty
             // immediate segments between retained lists with matching transforms.
-            Frame::ViewBinding binding;
-            const auto apply = [&](const Transform2D& t)
+            const RootMapping root{size, logicalSize};
+            const auto fit = root.transform();
+            std::array current{0, 0, pixels.width, pixels.height};
+            std::optional<ClipRect> previousClip;
+            bool initialized = false;
+            bool visible = true;
+            const auto selectClip = [&](const std::optional<ClipRect>& clip)
             {
-                if (binding.change(t))
+                if (initialized && previousClip == clip)
                 {
+                    return visible;
+                }
+
+                initialized = true;
+                previousClip = clip;
+                const auto next = root.scissor(clip, pixels);
+                const auto [x, y, width, height] = next;
+                visible = width > 0 && height > 0;
+
+                if (!visible)
+                {
+                    return false;
+                }
+
+                if (current != next)
+                {
+                    const SDL_Rect rect{x, y, width, height};
+                    SDL_SetGPUScissor(pass.get(), &rect);
+                    current = next;
+                }
+
+                return true;
+            };
+
+            Frame::ViewBinding binding;
+            const auto apply = [&](const Transform2D& view)
+            {
+                if (binding.change(view))
+                {
+                    const auto t = logicalSize ? fit * view : view;
                     const std::array transform{2.0F / static_cast<float>(size.width),
                                                -2.0F / static_cast<float>(size.height),
                                                -1.0F,
@@ -349,7 +420,63 @@ namespace fungl::detail
                                                0.0F,
                                                0.0F};
                     SDL_PushGPUVertexUniformData(commands, 0, std::data(transform), static_cast<Uint32>(std::span{transform}.size_bytes()));
+#ifdef FUNGL_RENDER_STATS
+                    ++stats_.vertexPushes;
+#endif
                 }
+            };
+
+            // Pipeline and uniform bindings live for the pass, independently
+            // of which layer owns the vertex buffer.
+            SDL_GPUGraphicsPipeline* bound{};
+            const TextureRun* boundTexture{};
+            Frame::FragmentBinding fragment;
+            const auto drawRange =
+                [&](const std::optional<ClipRect>& clip, const BoundShader* shader, const TextureRun* texture, std::size_t first, std::size_t end)
+            {
+                if (shader && fragment.change(*shader))
+                {
+                    SDL_PushGPUFragmentUniformData(commands, 0, std::data(fragment.current), static_cast<Uint32>(std::size(fragment.current)));
+#ifdef FUNGL_RENDER_STATS
+                    ++stats_.fragmentPushes;
+#endif
+                }
+
+                if (!selectClip(clip))
+                {
+                    return;
+                }
+
+                const auto input = texture == nullptr ? ShaderInput::Fill : IsMask(*texture) ? ShaderInput::Text : ShaderInput::Sprite;
+                const auto& builtin = input == ShaderInput::Fill ? pipeline_ : input == ShaderInput::Text ? maskPipeline_ : texturedPipeline_;
+                const auto& pipeline = shader ? shader->program->pipelines[std::to_underlying(input)] : builtin;
+
+                if (bound != pipeline.get())
+                {
+                    bound = pipeline.get();
+                    boundTexture = nullptr;
+                    SDL_BindGPUGraphicsPipeline(pass.get(), bound);
+#ifdef FUNGL_RENDER_STATS
+                    ++stats_.pipelineBinds;
+#endif
+                }
+
+                if (texture != nullptr && (!boundTexture || boundTexture->source != texture->source))
+                {
+                    textures_.bind(pass.get(), *texture);
+                    boundTexture = texture;
+#ifdef FUNGL_RENDER_STATS
+                    ++stats_.textureBinds;
+#endif
+                }
+
+                constexpr Uint32 verticesPerTriangle = std::tuple_size_v<Triangle>;
+                const auto offset = static_cast<Uint32>(first * verticesPerTriangle);
+                const auto count = static_cast<Uint32>((end - first) * verticesPerTriangle);
+                SDL_DrawGPUPrimitives(pass.get(), count, 1, offset, 0);
+#ifdef FUNGL_RENDER_STATS
+                ++stats_.draws;
+#endif
             };
 
             for (auto&& [layer, segment, buffer] : std::views::zip(frame_.submitted(), segments_, retained_))
@@ -357,20 +484,47 @@ namespace fungl::detail
                 if (!std::empty(SubmittedTriangles(layer.before)))
                 {
                     apply(SubmittedTransform(layer.before));
-                    drawBatch(pass.get(), segment, std::size(SubmittedTriangles(layer.before)), TextureRuns(layer.before));
+                    drawBatch(pass.get(), segment, std::size(SubmittedTriangles(layer.before)), TextureRuns(layer.before), ClipRuns(layer.before), {},
+                              {}, apply, drawRange);
                 }
 
                 if (buffer.layout && buffer.layout->count != 0)
                 {
-                    apply(layer.state.transform);
-                    drawBatch(pass.get(), buffer.vertices, buffer.layout->count, buffer.layout->textures);
+                    if (frame_.ordered(layer))
+                    {
+                        buffer.vertices.bind(pass.get());
+
+                        for (const auto& draw : layer.views->draws)
+                        {
+                            const auto& view = layer.views->ranges[draw.view];
+                            const auto* texture = draw.texture == std::dynamic_extent ? nullptr : &buffer.layout->textures[draw.texture];
+                            apply(view.transform);
+                            drawRange(view.clip, ShaderAccess::get(view.shader), texture, draw.first, draw.end);
+                        }
+
+                        continue;
+                    }
+
+                    std::span<const ViewSchedule::Range> views;
+
+                    if (layer.views)
+                    {
+                        views = layer.views->ranges;
+                    }
+                    else
+                    {
+                        apply(layer.transform);
+                    }
+
+                    drawBatch(pass.get(), buffer.vertices, buffer.layout->count, buffer.layout->textures, {}, layer.clip, views, apply, drawRange);
                 }
             }
 
             if (!std::empty(SubmittedTriangles(frame_.immediate)))
             {
                 apply(SubmittedTransform(frame_.immediate));
-                drawBatch(pass.get(), vertices_, std::size(SubmittedTriangles(frame_.immediate)), TextureRuns(frame_.immediate));
+                drawBatch(pass.get(), vertices_, std::size(SubmittedTriangles(frame_.immediate)), TextureRuns(frame_.immediate),
+                          ClipRuns(frame_.immediate), {}, {}, apply, drawRange);
             }
 
             return {};
@@ -460,6 +614,10 @@ namespace fungl::detail
                     return result;
                 }
 
+#ifdef FUNGL_RENDER_STATS
+                stats_.uploads += buffer.vertices.uploads();
+#endif
+
                 if (previous == 0)
                 {
                     if (auto result = prepareTextures(device, window, commands, buffer.layout->textures); !result)
@@ -485,6 +643,9 @@ namespace fungl::detail
                 return result;
             }
 
+#ifdef FUNGL_RENDER_STATS
+            stats_.uploads += buffer.uploads();
+#endif
             return prepareTextures(device, window, commands, TextureRuns(list));
         }
 
@@ -514,51 +675,79 @@ namespace fungl::detail
             return textures_.prepare(device, commands, runs);
         }
 
-        auto drawBatch(SDL_GPURenderPass* pass, const VertexBuffer& buffer, std::size_t triangleCount,
-                       std::span<const TextureRun> runs) const noexcept -> void
+        auto drawBatch(SDL_GPURenderPass* pass, const VertexBuffer& buffer, std::size_t triangleCount, std::span<const TextureRun> runs,
+                       std::span<const ClipRun> clips, std::optional<ClipRect> layerClip, std::span<const ViewSchedule::Range> views,
+                       const auto& apply, const auto& drawRange) const noexcept -> void
         {
             if (triangleCount == 0)
             {
                 return;
             }
 
-            constexpr Uint32 verticesPerTriangle = std::tuple_size_v<Triangle>;
             buffer.bind(pass);
-            SDL_GPUGraphicsPipeline* bound{};
-            const auto bind = [&](const Pipeline& pipeline)
-            {
-                if (bound != pipeline.get())
-                {
-                    bound = pipeline.get();
-                    SDL_BindGPUGraphicsPipeline(pass, bound);
-                }
-            };
+            const BoundShader* layerShader{};
 
-            // Keep each contiguous range of shapes batched, in submission order.
-            Uint32 first{};
-            const auto drawShapes = [&](Uint32 end)
+            // Intersect each texture with the immediate clip runs or the retained
+            // scene's view ranges without splitting or uploading the vertex buffer.
+            for (std::size_t first = 0; first < triangleCount;)
             {
-                if (first < end)
-                {
-                    bind(pipeline_);
-                    SDL_DrawGPUPrimitives(pass, end - first, 1, first, 0);
-                }
-            };
+                auto end = triangleCount;
 
-            for (const auto& run : runs)
-            {
-                const auto offset = static_cast<Uint32>(run.firstTriangle * verticesPerTriangle);
-                drawShapes(offset);
-                const auto count = static_cast<Uint32>(run.triangleCount * verticesPerTriangle);
-                bind(IsMask(run) ? maskPipeline_ : texturedPipeline_);
-                textures_.bind(pass, run);
-                SDL_DrawGPUPrimitives(pass, count, 1, offset, 0);
-                first = offset + count;
+                if (!std::empty(views) && views.front().firstTriangle == first)
+                {
+                    apply(views.front().transform);
+                    layerClip = views.front().clip;
+                    layerShader = ShaderAccess::get(views.front().shader);
+                    views = views.subspan(1);
+                }
+
+                if (!std::empty(views))
+                {
+                    end = views.front().firstTriangle;
+                }
+
+                auto clip = layerClip;
+                const auto* shader = layerShader;
+
+                while (!std::empty(clips) && clips.front().firstTriangle + clips.front().triangleCount <= first)
+                {
+                    clips = clips.subspan(1);
+                }
+
+                if (!std::empty(clips))
+                {
+                    const auto& run = clips.front();
+
+                    if (first < run.firstTriangle)
+                    {
+                        end = run.firstTriangle;
+                    }
+                    else
+                    {
+                        end = run.firstTriangle + run.triangleCount;
+                        clip = run.clip;
+                        shader = ShaderAccess::get(run.shader);
+                    }
+                }
+
+                const auto* texture = NextTexture(runs, first, end);
+                drawRange(clip, shader, texture, first, end);
+                first = end;
             }
-
-            drawShapes(static_cast<Uint32>(triangleCount * verticesPerTriangle));
         }
 
+#ifdef FUNGL_RENDER_STATS
+        struct Statistics
+        {
+            std::size_t draws{};
+            std::size_t pipelineBinds{};
+            std::size_t vertexPushes{};
+            std::size_t fragmentPushes{};
+            std::size_t passes{};
+            std::size_t uploads{};
+            std::size_t textureBinds{};
+        } stats_;
+#endif
         Pipeline pipeline_;
         Pipeline texturedPipeline_;
         Pipeline maskPipeline_;

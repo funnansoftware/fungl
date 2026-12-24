@@ -3,7 +3,8 @@ project(fungl)
 add_library(${PROJECT_NAME})
 set_target_properties(${PROJECT_NAME} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 target_sources(${PROJECT_NAME}
-    PRIVATE EventPump.cpp Font.cpp Image.cpp Outline.cpp RenderGeometry.cpp RenderList.cpp Text.cpp TextRasterization.cpp Texture.cpp Window.cpp
+    PRIVATE EventPump.cpp Font.cpp Image.cpp Outline.cpp RenderGeometry.cpp RenderList.cpp Shader.cpp Text.cpp TextRasterization.cpp Texture.cpp
+        Transform2D.cpp ResolvedState.cpp ViewMapping.cpp Window.cpp
     PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES
         BitmapFont.cpp
         Context.cpp
@@ -15,10 +16,12 @@ target_sources(${PROJECT_NAME}
         KeyboardEvent.cpp
         PointerEvents.cpp
         ReleaseWindow.cpp
+        RenderOrdering.cpp
         RenderSlots.cpp
         RenderSnapshot.cpp
         SDLDeleter.cpp
         SDLError.cpp
+        ShaderProgram.cpp
         Surface.cpp
         TextLayout.cpp
         TextLines.cpp
@@ -28,8 +31,13 @@ target_sources(${PROJECT_NAME}
         TriangleRenderer.cpp
         VertexBuffer.cpp
         Video.cpp
+        ViewSchedule.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+
+if(BUILD_ENABLE_TESTS AND NOT BUILD_SHARED_LIBS AND NOT EMSCRIPTEN)
+    target_compile_definitions(fungl PRIVATE FUNGL_RENDER_STATS)
+endif()
 
 find_program(SLANGC_EXECUTABLE NAMES slangc REQUIRED)
 include(fungl_shader)
@@ -61,7 +69,10 @@ endif()
 
 target_sources(${PROJECT_NAME} PUBLIC
     FILE_SET cxx_modules TYPE CXX_MODULES FILES
+        Camera.ixx
         Circle.ixx
+        ClipRect.ixx
+        ClipRun.ixx
         Color.ixx
         Drawable.ixx
         DrawList.ixx
@@ -89,7 +100,13 @@ target_sources(${PROJECT_NAME} PUBLIC
         RenderId.ixx
         RenderList.ixx
         RenderListSource.ixx
+        RenderScope.ixx
         RenderState.ixx
+        ResolvedState.ixx
+        SceneViews.ixx
+        Shader.ixx
+        ShaderBinding.ixx
+        ShaderCode.ixx
         Size.ixx
         Sprite.ixx
         Text.ixx
@@ -100,7 +117,10 @@ target_sources(${PROJECT_NAME} PUBLIC
         Transform2D.ixx
         Triangle.ixx
         Vertex.ixx
+        ViewMapping.ixx
+        Viewport.ixx
         Window.ixx
+        WindowOptions.ixx
 )
 
 find_package(SDL3_image CONFIG REQUIRED)

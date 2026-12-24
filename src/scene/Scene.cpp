@@ -53,7 +53,7 @@ namespace fungl::scene
         }
     }
 
-    struct Scene::State
+    struct Scene::State final : detail::SceneViews
     {
         static constexpr auto Root = 0UZ;
         static constexpr auto End = std::numeric_limits<std::size_t>::max();
@@ -71,6 +71,15 @@ namespace fungl::scene
             Transform2D world;
             bool visible{true};
             bool effective{true};
+            RenderOrder renderOrder{RenderOrder::Painter};
+            std::optional<Viewport> viewport;
+            std::optional<Camera> camera;
+            std::optional<ShaderBinding> shader;
+
+            [[nodiscard]] auto hasView() const noexcept -> bool
+            {
+                return viewport || camera || shader;
+            }
         };
 
         struct Change
@@ -84,10 +93,118 @@ namespace fungl::scene
         std::vector<Change> changes;
         std::size_t free{End};
         std::size_t count{};
+        std::size_t viewCount{};
+        std::size_t optimizedCount{};
 
         State() : nodes(1)
         {
             nodes[Root].generation = NextGeneration();
+        }
+
+        [[nodiscard]] auto needsDescription() const noexcept -> bool
+        {
+            return viewCount != 0 || optimizedCount != 0;
+        }
+
+        static auto publish(RenderList& list, const std::shared_ptr<State>& state) noexcept -> void
+        {
+            attach(list, state->needsDescription() ? state : nullptr);
+        }
+
+        static auto setView(RenderList& list, const std::shared_ptr<State>& state, std::size_t slot, std::optional<Viewport> viewport,
+                            std::optional<Camera> camera, std::optional<ShaderBinding> shader) noexcept -> void
+        {
+            auto& node = state->nodes[slot];
+            const bool hadView = node.hasView();
+            node.viewport = viewport;
+            node.camera = camera;
+            node.shader = std::move(shader);
+
+            // Replacing an existing override leaves all range boundaries intact.
+            if (hadView && node.hasView())
+            {
+                SceneViews::update(list, slot, viewport, camera, node.shader);
+                return;
+            }
+
+            if (node.hasView())
+            {
+                ++state->viewCount;
+            }
+            else if (hadView)
+            {
+                --state->viewCount;
+            }
+
+            publish(list, state);
+        }
+
+        // Build the visible painter-order ranges only when the list requests them.
+        // Parent links in the description double as the stack of entered views.
+        auto describe(Description& result) const -> void override
+        {
+            auto current = Root;
+            std::size_t group{};
+
+            for (;;)
+            {
+                const auto& node = nodes[current];
+
+                if (node.effective)
+                {
+                    if (node.hasView())
+                    {
+                        // A leaf shader enters and leaves its own scope around this entry alone.
+                        result.groups.push_back(
+                            {.parent = group, .viewport = node.viewport, .camera = node.camera, .shader = node.shader, .slot = current});
+                        group = std::size(result.groups);
+                    }
+
+                    if (node.entry && (std::empty(result.ranges) || result.ranges.back().group != group))
+                    {
+                        result.ranges.push_back({.first = *node.entry, .group = group});
+                    }
+
+                    if (node.entry && optimizedCount != 0 && nodes[node.parent].renderOrder == RenderOrder::Optimized)
+                    {
+                        // Check the actual sibling link. Even an empty or hidden subgroup
+                        // separates runs, as does a hidden leaf between visible siblings.
+                        const auto previous = node.previous;
+                        const bool begins = previous == End || !nodes[previous].entry || !nodes[previous].effective;
+                        result.candidates.push_back({.leaf = *node.entry, .beginsRun = begins});
+                    }
+
+                    if (node.first != End)
+                    {
+                        current = node.first;
+                        continue;
+                    }
+                }
+
+                // Leave this subtree and every completed ancestor before entering a sibling.
+                for (;;)
+                {
+                    const auto& done = nodes[current];
+
+                    if (group != 0 && result.groups[group - 1].slot == current)
+                    {
+                        group = result.groups[group - 1].parent;
+                    }
+
+                    if (done.next != End)
+                    {
+                        current = done.next;
+                        break;
+                    }
+
+                    if (done.parent == End)
+                    {
+                        return;
+                    }
+
+                    current = done.parent;
+                }
+            }
         }
 
         [[nodiscard]] auto id(std::size_t index) const noexcept -> NodeId
@@ -212,10 +329,10 @@ namespace fungl::scene
 
         // Stage in parent-first order. The scratch array is also the work queue,
         // so deep trees need no recursion. Copy a parent before the queue grows.
-        [[nodiscard]] auto stage(std::size_t index, std::size_t parent, const Transform2D& local, bool visible) -> bool
+        [[nodiscard]] auto stage(std::size_t index, std::size_t parent, const Transform2D& local, bool visible, bool startsViewport) -> bool
         {
             changes.clear();
-            const auto world = parent == End ? local : nodes[parent].world * local;
+            const auto world = parent == End || startsViewport ? local : nodes[parent].world * local;
 
             if (!Finite(world))
             {
@@ -231,7 +348,7 @@ namespace fungl::scene
                 for (auto child = nodes[change.index].first; child != End; child = nodes[child].next)
                 {
                     const auto& node = nodes[child];
-                    const auto composed = change.world * node.local;
+                    const auto composed = node.viewport ? node.local : change.world * node.local;
 
                     if (!Finite(composed))
                     {
@@ -255,7 +372,7 @@ namespace fungl::scene
                 return {};
             }
 
-            if (!Finite(local) || !stage(index, parent, local, visible))
+            if (!Finite(local) || !stage(index, parent, local, visible, node.viewport.has_value()))
             {
                 return std::unexpected{Error{.code = ErrorCode::InvalidTransform,
                                              .message = std::format("Scene::{} requires finite local and world transforms", operation)}};
@@ -271,7 +388,12 @@ namespace fungl::scene
             // Keep local edits even when a singular or hidden parent masks them.
             node.local = local;
             node.visible = visible;
+            commit(list);
+            return {};
+        }
 
+        auto commit(RenderList& list) noexcept -> void
+        {
             for (const auto& change : changes)
             {
                 auto& target = nodes[change.index];
@@ -289,8 +411,6 @@ namespace fungl::scene
                 target.world = change.world;
                 target.effective = change.effective;
             }
-
-            return {};
         }
 
         // Detach once, then prune the first remaining branch bottom-up. The
@@ -321,6 +441,16 @@ namespace fungl::scene
                     CheckEntry(list.remove(*node.entry));
                 }
 
+                if (node.hasView())
+                {
+                    --viewCount;
+                }
+
+                if (node.renderOrder == RenderOrder::Optimized)
+                {
+                    --optimizedCount;
+                }
+
                 node = {};
                 node.next = free;
                 free = index;
@@ -340,22 +470,22 @@ namespace fungl::scene
         // A moved-from scene issues its own new root only when needed.
         if (!state_)
         {
-            state_ = std::make_unique<State>();
+            state_ = std::make_shared<State>();
         }
 
         return state_->id(State::Root);
     }
 
-    auto Scene::checkParent(NodeId parent, std::string_view operation) const -> std::expected<void, Error>
+    auto Scene::checkGroup(NodeId group, std::string_view operation) const -> std::expected<void, Error>
     {
-        if (!contains(parent))
+        if (!contains(group))
         {
             return InvalidNode(operation);
         }
 
-        if (state_->nodes[parent.slot_].entry)
+        if (state_->nodes[group.slot_].entry)
         {
-            return InvalidOperation(operation, "requires a group as parent");
+            return InvalidOperation(operation, "requires a group");
         }
 
         return {};
@@ -363,7 +493,7 @@ namespace fungl::scene
 
     auto Scene::addGroup(NodeId parent) -> std::expected<NodeId, Error>
     {
-        if (auto valid = checkParent(parent, "addGroup"); !valid)
+        if (auto valid = checkGroup(parent, "addGroup"); !valid)
         {
             return std::unexpected{std::move(valid.error())};
         }
@@ -401,7 +531,7 @@ namespace fungl::scene
 
         Pending pending{items_, entry};
 
-        if (auto valid = checkParent(parent, "add"); !valid)
+        if (auto valid = checkGroup(parent, "add"); !valid)
         {
             return std::unexpected{std::move(valid.error())};
         }
@@ -421,6 +551,12 @@ namespace fungl::scene
         }
 
         state_->orderSubtree(items_, id.slot_);
+
+        if (state_->needsDescription())
+        {
+            State::publish(items_, state_);
+        }
+
         return id;
     }
 
@@ -462,6 +598,117 @@ namespace fungl::scene
         return state_->edit(items_, "setTransform", id.slot_, node.parent, local, node.visible);
     }
 
+    auto Scene::setViewport(NodeId group, std::optional<Viewport> viewport) -> std::expected<void, Error>
+    {
+        if (auto valid = checkGroup(group, "setViewport"); !valid)
+        {
+            return valid;
+        }
+
+        if (viewport && (!std::isfinite(viewport->position.x) || !std::isfinite(viewport->position.y)))
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidClip, .message = "Scene::setViewport requires a finite position"}};
+        }
+
+        const auto& node = state_->nodes[group.slot_];
+
+        if (node.viewport == viewport)
+        {
+            return {};
+        }
+
+        // Entering or leaving a viewport can expose an overflow anywhere below it.
+        // Stage every affected matrix before publishing either the edit or the view.
+        if (node.viewport.has_value() != viewport.has_value() && node.parent != State::End && state_->nodes[node.parent].world != Transform2D{})
+        {
+            if (!state_->stage(group.slot_, node.parent, node.local, node.visible, viewport.has_value()))
+            {
+                return std::unexpected{Error{.code = ErrorCode::InvalidTransform, .message = "Scene::setViewport requires finite world transforms"}};
+            }
+
+            state_->commit(items_);
+        }
+
+        State::setView(items_, state_, group.slot_, viewport, node.camera, node.shader);
+        return {};
+    }
+
+    auto Scene::setCamera(NodeId group, std::optional<Camera> camera) -> std::expected<void, Error>
+    {
+        if (auto valid = checkGroup(group, "setCamera"); !valid)
+        {
+            return valid;
+        }
+
+        if (camera
+            && (!std::isfinite(camera->zoom) || camera->zoom <= 0 || !std::isfinite(camera->rotation)
+                || (camera->position && (!std::isfinite(camera->position->x) || !std::isfinite(camera->position->y)))))
+        {
+            return std::unexpected{
+                Error{.code = ErrorCode::InvalidTransform, .message = "Scene::setCamera requires a finite pose and positive zoom"}};
+        }
+
+        const auto& node = state_->nodes[group.slot_];
+
+        if (node.camera != camera)
+        {
+            State::setView(items_, state_, group.slot_, node.viewport, camera, node.shader);
+        }
+
+        return {};
+    }
+
+    auto Scene::setShader(NodeId id, std::optional<ShaderBinding> shader) -> std::expected<void, Error>
+    {
+        if (!contains(id))
+        {
+            return InvalidNode("setShader");
+        }
+
+        const auto& node = state_->nodes[id.slot_];
+
+        if (node.shader != shader)
+        {
+            State::setView(items_, state_, id.slot_, node.viewport, node.camera, std::move(shader));
+        }
+
+        return {};
+    }
+
+    auto Scene::setRenderOrder(NodeId group, RenderOrder order) -> std::expected<void, Error>
+    {
+        if (auto valid = checkGroup(group, "setRenderOrder"); !valid)
+        {
+            return valid;
+        }
+
+        if (order != RenderOrder::Painter && order != RenderOrder::Optimized)
+        {
+            return InvalidOperation("setRenderOrder", "requires a recognized render order");
+        }
+
+        auto& node = state_->nodes[group.slot_];
+
+        if (node.renderOrder == order)
+        {
+            return {};
+        }
+
+        node.renderOrder = order;
+
+        if (order == RenderOrder::Optimized)
+        {
+            ++state_->optimizedCount;
+        }
+        else
+        {
+            --state_->optimizedCount;
+        }
+
+        State::publish(items_, state_);
+        return {};
+    }
+
     auto Scene::setVisible(NodeId id, bool visible) -> std::expected<void, Error>
     {
         if (!contains(id))
@@ -470,7 +717,20 @@ namespace fungl::scene
         }
 
         const auto& node = state_->nodes[id.slot_];
-        return state_->edit(items_, "setVisible", id.slot_, node.parent, node.local, visible);
+
+        if (node.visible == visible)
+        {
+            return {};
+        }
+
+        auto result = state_->edit(items_, "setVisible", id.slot_, node.parent, node.local, visible);
+
+        if (result && state_->needsDescription())
+        {
+            State::publish(items_, state_);
+        }
+
+        return result;
     }
 
     auto Scene::moveBefore(NodeId id, std::optional<NodeId> before) -> std::expected<void, Error>
@@ -495,6 +755,11 @@ namespace fungl::scene
             state_->unlink(id.slot_);
             state_->link(id.slot_, parent, target);
             state_->orderSubtree(items_, id.slot_);
+
+            if (state_->needsDescription())
+            {
+                State::publish(items_, state_);
+            }
         }
 
         return {};
@@ -507,7 +772,7 @@ namespace fungl::scene
             return InvalidNode("reparent");
         }
 
-        if (auto valid = checkParent(parent, "reparent"); !valid)
+        if (auto valid = checkGroup(parent, "reparent"); !valid)
         {
             return valid;
         }
@@ -532,7 +797,14 @@ namespace fungl::scene
             }
         }
 
-        return state_->edit(items_, "reparent", id.slot_, parent.slot_, node.local, node.visible);
+        auto result = state_->edit(items_, "reparent", id.slot_, parent.slot_, node.local, node.visible);
+
+        if (result && state_->needsDescription())
+        {
+            State::publish(items_, state_);
+        }
+
+        return result;
     }
 
     auto Scene::remove(NodeId id) -> std::expected<void, Error>
@@ -547,7 +819,14 @@ namespace fungl::scene
             return InvalidOperation("remove", "cannot remove the root");
         }
 
+        const bool hadDescription = state_->needsDescription();
         state_->remove(items_, id.slot_);
+
+        if (hadDescription)
+        {
+            State::publish(items_, state_);
+        }
+
         return {};
     }
 
@@ -564,6 +843,8 @@ namespace fungl::scene
             state_->changes.clear();
             state_->free = State::End;
             state_->count = 0;
+            state_->viewCount = 0;
+            state_->optimizedCount = 0;
         }
     }
 
@@ -582,7 +863,11 @@ namespace fungl::scene
                         .localTransform = node.local,
                         .worldTransform = node.world,
                         .visible = node.visible,
-                        .effectivelyVisible = node.effective};
+                        .effectivelyVisible = node.effective,
+                        .viewport = node.viewport,
+                        .camera = node.camera,
+                        .shader = node.shader,
+                        .renderOrder = node.renderOrder};
     }
 
     auto Scene::children(NodeId parent) const -> std::expected<std::vector<NodeId>, Error>

@@ -1,9 +1,16 @@
 module fungl;
 
 import std;
+import :clip_rect;
+import :render_ordering;
 import :render_slots;
 import :render_snapshot;
+import :resolved_state;
+import :scene_views;
+import :shader_binding;
+import :texture_run;
 import :transform_2d;
+import :view_schedule;
 
 namespace fungl
 {
@@ -17,8 +24,56 @@ namespace fungl
             std::size_t offset{};
             bool visible{true};
             bool dirty{};
+            bool afterError{};
         };
 
+        // Scene overrides and non-default shaders need a schedule. A description
+        // follows the scene's structure, while a schedule also depends on the window state.
+        struct ViewCache
+        {
+            struct Plan
+            {
+                std::optional<detail::ResolvedState> base;
+                std::shared_ptr<detail::ViewSchedule> schedule;
+            };
+
+            detail::SceneViews::Description description;
+            detail::RenderOrdering ordering;
+            std::vector<detail::ResolvedState> resolved;
+            // Reuse the two most recent submissions for split views and alternate
+            // buffers when the previous frame still owns its schedule for replay.
+            std::array<Plan, 2> plans;
+            std::size_t next{};
+            bool described{};
+
+            auto invalidate() noexcept -> void
+            {
+                // Drop obsolete bindings while keeping scratch capacity. Submitted
+                // frames still own their schedules until presentation and replay finish.
+                resolved.clear();
+
+                if (!described)
+                {
+                    description.groups.clear();
+                    description.ranges.clear();
+                    description.candidates.clear();
+                }
+
+                for (auto& plan : plans)
+                {
+                    plan.base.reset();
+
+                    if (plan.schedule.use_count() == 1)
+                    {
+                        plan.schedule->ranges.clear();
+                        plan.schedule->draws.clear();
+                    }
+                }
+            }
+        };
+
+        std::shared_ptr<const detail::SceneViews> views;
+        std::shared_ptr<ViewCache> viewCache;
         std::vector<Entry> entries;
         detail::RenderSlots slots;
         std::shared_ptr<detail::RenderSnapshot> current;
@@ -59,6 +114,15 @@ namespace fungl
 
         auto invalidateLayout() noexcept -> void
         {
+            if (viewCache.use_count() > 1)
+            {
+                viewCache.reset();
+            }
+            else if (viewCache)
+            {
+                viewCache->invalidate();
+            }
+
             // A frame still waiting for upload needs its snapshot intact.
             if (current.use_count() == 1)
             {
@@ -111,6 +175,9 @@ namespace fungl
                     if (entry.visible)
                     {
                         dirty.push_back(position);
+                        // Several empty or failed captures can share one offset.
+                        // Remember the order relative to the first geometry error.
+                        entry.afterError = !layout->status;
                         entry.offset = layout->count;
                         layout->append(entry.geometry);
                     }
@@ -211,6 +278,60 @@ namespace fungl
             return current;
         }
     };
+
+    auto detail::SceneViews::attach(RenderList& list, std::shared_ptr<const SceneViews> views) noexcept -> void
+    {
+        if (auto* state = list.state_.get())
+        {
+            state->views = std::move(views);
+
+            if (!state->views || state->viewCache.use_count() > 1)
+            {
+                state->viewCache.reset();
+            }
+            else if (state->viewCache)
+            {
+                state->viewCache->described = false;
+                state->viewCache->invalidate();
+            }
+        }
+    }
+
+    auto detail::SceneViews::update(RenderList& list, std::size_t slot, std::optional<Viewport> viewport, std::optional<Camera> camera,
+                                    const std::optional<ShaderBinding>& shader) noexcept -> void
+    {
+        if (!list.state_ || !list.state_->viewCache)
+        {
+            return;
+        }
+
+        // An allocation handler can edit a pose during a cache miss. Detach
+        // instead of changing storage still in use by the earlier submission.
+        if (list.state_->viewCache.use_count() > 1)
+        {
+            list.state_->viewCache.reset();
+            return;
+        }
+
+        // Changing a binding, pose or pane does not require walking every leaf again.
+        auto& cache = *list.state_->viewCache;
+
+        if (!cache.described)
+        {
+            return;
+        }
+
+        auto& groups = cache.description.groups;
+        const auto group = std::ranges::find(groups, slot, &Group::slot);
+
+        if (group != std::end(groups))
+        {
+            group->viewport = viewport;
+            group->camera = camera;
+            group->shader = shader;
+            cache.invalidate();
+        }
+    }
 
     RenderList::RenderList() = default;
     RenderList::~RenderList() = default;
@@ -445,6 +566,168 @@ namespace fungl
     auto RenderList::clear() noexcept -> void
     {
         state_.reset();
+    }
+
+    auto RenderList::schedule(const detail::ResolvedState& base) const -> std::shared_ptr<const detail::ViewSchedule>
+    {
+        if (!state_ || (!state_->views && base.shader.isBuiltin()))
+        {
+            return {};
+        }
+
+        if (state_->viewCache)
+        {
+            for (const auto& plan : state_->viewCache->plans)
+            {
+                if (plan.base == base)
+                {
+                    return plan.schedule;
+                }
+            }
+        }
+
+        const auto source = state_->views;
+        const auto layout = state_->current->layout;
+
+        if (!state_->viewCache)
+        {
+            state_->viewCache = std::make_shared<State::ViewCache>();
+        }
+
+        const auto owner = state_->viewCache;
+        auto& cache = *owner;
+        auto& [groups, ranges, candidates] = cache.description;
+
+        if (source && !cache.described)
+        {
+            groups.clear();
+            ranges.clear();
+            candidates.clear();
+            source->describe(cache.description);
+            cache.described = true;
+        }
+
+        auto& resolved = cache.resolved;
+
+        if (source)
+        {
+            resolved.clear();
+            resolved.reserve(std::size(groups) + 1);
+            resolved.push_back(base);
+
+            for (const auto& group : groups)
+            {
+                if (group.parent >= std::size(resolved))
+                {
+                    throw std::logic_error{"Invalid scene view parent"};
+                }
+
+                resolved.push_back(
+                    detail::ResolveState(resolved[group.parent], {.viewport = group.viewport, .camera = group.camera, .shader = group.shader}));
+            }
+        }
+
+        // Publish the key last. On allocation failure neither an earlier submission
+        // nor a retry can see a partially built schedule.
+        auto& plan = cache.plans[cache.next];
+        plan.base.reset();
+
+        if (plan.schedule.use_count() != 1)
+        {
+            plan.schedule = std::make_shared<detail::ViewSchedule>();
+        }
+
+        auto& schedule = *plan.schedule;
+        schedule.ranges.clear();
+        schedule.draws.clear();
+        schedule.finalOnly = false;
+        schedule.error.reset();
+        schedule.ranges.reserve(std::size(ranges));
+        std::span<const detail::TextureRun> textures{layout->textures};
+        const auto limit = std::min(layout->count, layout->errorTriangle);
+
+        if (!source)
+        {
+            // An ordinary list inherits one binding for all of its geometry.
+            schedule.append(base, 0, limit, textures);
+        }
+
+        const auto boundary = [&](const detail::SceneViews::Range& range) -> const State::Entry&
+        {
+            const auto position = find(range.first);
+
+            if (position == detail::RenderSlots::End || range.group >= std::size(resolved) || !state_->entries[position].visible)
+            {
+                throw std::logic_error{"Invalid scene view boundary"};
+            }
+
+            return state_->entries[position];
+        };
+
+        for (const auto i : std::views::iota(0UZ, std::size(ranges)))
+        {
+            const auto& range = ranges[i];
+            const auto& first = boundary(range);
+            const auto& view = resolved[range.group];
+
+            if (first.afterError)
+            {
+                break;
+            }
+
+            if (view.clip && !detail::IsFinite(*view.clip))
+            {
+                schedule.error = Error{.code = ErrorCode::InvalidClip, .message = "Scene viewport edges must be finite"};
+                break;
+            }
+
+            if (!detail::IsFinite(view.transform))
+            {
+                schedule.error = Error{.code = ErrorCode::InvalidTransform, .message = "Scene view must be finite"};
+                break;
+            }
+
+            const auto end = i + 1 < std::size(ranges) ? boundary(ranges[i + 1]).offset : layout->count;
+
+            if (first.offset > end)
+            {
+                throw std::logic_error{"Scene views must follow painter order"};
+            }
+
+            schedule.append(view, first.offset, std::min(end, limit), textures);
+
+            if (schedule.error)
+            {
+                break;
+            }
+        }
+
+        // First errors are defined in painter order. Only a valid submission
+        // may choose another encoding of those same vertex intervals.
+        if (!schedule.error && layout->status && !std::empty(candidates))
+        {
+            auto& ordering = cache.ordering;
+            ordering.reset();
+
+            for (const auto& candidate : candidates)
+            {
+                const auto position = find(candidate.leaf);
+
+                if (position == detail::RenderSlots::End || !state_->entries[position].visible)
+                {
+                    throw std::logic_error{"Invalid scene ordering candidate"};
+                }
+
+                const auto& entry = state_->entries[position];
+                ordering.add(entry.offset, entry.geometry.count(), entry.geometry.textures(), candidate.beginsRun);
+            }
+
+            ordering.apply(schedule, layout->count, layout->textures);
+        }
+
+        plan.base = base;
+        cache.next = (cache.next + 1) % std::size(cache.plans);
+        return plan.schedule;
     }
 
     auto RenderList::snapshot() const -> std::shared_ptr<const detail::RenderSnapshot>

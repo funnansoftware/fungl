@@ -4,6 +4,7 @@ import std;
 import fungl;
 import fungl.scene;
 
+#include "support/Effect.h"
 #include "support/TestFont.h"
 #include "support/TriangleWithBase.h"
 
@@ -248,6 +249,68 @@ namespace
 
     protected:
 #ifdef __EMSCRIPTEN__
+        auto checkFragmentBudget() -> void
+        {
+            const auto shader = test::CreateEffect(*window_, true, 16, true);
+            ASSERT_TRUE(shader) << shader.error().message;
+            constexpr std::array red{1.0F, 0.0F, 0.0F, 1.0F};
+            constexpr std::array green{0.0F, 1.0F, 0.0F, 1.0F};
+            const auto firstRed = shader->bind(std::as_bytes(std::span{red}));
+            const auto firstGreen = shader->bind(std::as_bytes(std::span{green}));
+            ASSERT_TRUE(firstRed && firstGreen);
+
+            // With 256-byte offsets, the last 32 KiB binding fits at push 3,969.
+            constexpr auto capacity = 3969UZ;
+            const auto fill = [&](std::size_t count)
+            {
+                constexpr fungl::Rectangle box{.size = {8, 8}};
+
+                for (const auto i : std::views::iota(0UZ, count))
+                {
+                    window_->draw(box, {.shader = i % 2 == 0 ? *firstGreen : *firstRed});
+                }
+            };
+
+            fill(capacity + 1);
+            const auto result = window_->display();
+            ASSERT_FALSE(result);
+            EXPECT_EQ(result.error().code, fungl::ErrorCode::PresentationFailed);
+
+            // Leave exactly two pushes for the scene. The webview samples
+            // all six disjoint boxes on both sides of the ordering decision.
+            const auto presentRow = [&](const std::array<fungl::ShaderBinding, 6>& bindings)
+            {
+                fungl::scene::Scene scene;
+                const auto root = scene.root();
+                ASSERT_TRUE(scene.setRenderOrder(root, fungl::scene::RenderOrder::Optimized));
+
+                for (const auto& [i, binding] : std::views::zip(std::views::iota(0), bindings))
+                {
+                    const float x = 16 * static_cast<float>(i);
+                    const auto leaf = scene.add(root, fungl::Rectangle{.position = {x, 0}, .size = {16, 16}});
+                    ASSERT_TRUE(leaf);
+                    ASSERT_TRUE(scene.setShader(*leaf, binding));
+                }
+
+                window_->clear({.b = 1});
+                fill(capacity - 2);
+                window_->draw(scene, {.viewport = fungl::Viewport{.position = {16, 16}, .size = {96, 16}}});
+                const auto presented = window_->display();
+                ASSERT_TRUE(presented) << presented.error().message;
+            };
+
+            // Alternating parameters fit only after grouping by color.
+            ASSERT_NO_FATAL_FAILURE(presentRow({*firstRed, *firstGreen, *firstRed, *firstGreen, *firstRed, *firstGreen}));
+
+            // Grouping by program would push both colors twice. Only painter order fits.
+            const auto other = test::CreateEffect(*window_, true, 16, true);
+            ASSERT_TRUE(other) << other.error().message;
+            const auto secondRed = other->bind(std::as_bytes(std::span{red}));
+            const auto secondGreen = other->bind(std::as_bytes(std::span{green}));
+            ASSERT_TRUE(secondRed && secondGreen);
+            ASSERT_NO_FATAL_FAILURE(presentRow({*firstRed, *secondRed, *firstRed, *secondRed, *firstGreen, *secondGreen}));
+        }
+
         auto rejectTooManyViews() -> void
         {
             // Exceed the last valid dynamic offset by one push. Reject before
@@ -297,9 +360,18 @@ namespace
 
         auto prepareLayers() -> void
         {
+            // The browser samples both white boxes as magenta only if the
+            // popup keeps this binding after the local shader goes away.
+            const auto shader = test::CreateEffect(*window_, true);
+            ASSERT_TRUE(shader) << shader.error().message;
+            constexpr std::array magenta{1.0F, 0.0F, 1.0F, 1.0F};
+            const auto binding = shader->bind(std::as_bytes(std::span{magenta}));
+            ASSERT_TRUE(binding) << binding.error().message;
+            ASSERT_TRUE(popup_.setShader(popup_.root(), *binding));
+
             // The level covers the left half of the popup's first box.
             constexpr fungl::Rectangle player{.position = {.x = 8, .y = 8}, .size = {.width = 16, .height = 16}, .color = {.r = 0, .g = 1, .b = 1}};
-            constexpr fungl::Rectangle title{.size = {.width = 16, .height = 16}, .color = {.r = 1, .g = 0, .b = 1}};
+            constexpr fungl::Rectangle title{.size = {.width = 16, .height = 16}};
             std::ignore = level_.add(player);
             ASSERT_TRUE(popup_.add(popup_.root(), title));
             const auto button = popup_.add(popup_.root(), title);
@@ -337,6 +409,7 @@ GPU_TEST_F(Triangle, PresentsColoredTriangle)
 {
 #ifdef __EMSCRIPTEN__
     ASSERT_NO_FATAL_FAILURE(rejectTooManyViews());
+    ASSERT_NO_FATAL_FAILURE(checkFragmentBudget());
 #endif
 
     // Grow the batch to 1,026 triangles, clear without drawing, switch textures 5,000 times, then reuse the buffer.
