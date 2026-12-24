@@ -238,7 +238,8 @@ namespace fungl::detail
 
                 return true;
             };
-            const auto check = [&](const auto& run) { return fits(run.shader); };
+            // Keep budget for clips that a resize could reveal on replay.
+            const auto check = [&](const auto& run) { return (run.clip && run.clip->empty()) || fits(run.shader); };
 
             for (const auto& layer : submitted())
             {
@@ -251,7 +252,7 @@ namespace fungl::detail
                 {
                     for (const auto& draw : layer.views->draws)
                     {
-                        if (!fits(layer.views->ranges[draw.view].shader))
+                        if (!check(layer.views->ranges[draw.view]))
                         {
                             return false;
                         }

@@ -1,6 +1,7 @@
 module fungl:render_ordering;
 
 import std;
+import :clip_rect;
 import :shader_program;
 import :texture_run;
 import :view_schedule;
@@ -64,12 +65,11 @@ namespace fungl::detail
                 }
             }
 
-            auto visit(Key next) noexcept -> void
+            auto bind(Key next) noexcept -> void
             {
-                const bool bind = !last.samePipeline(next);
-                pipelines += bind;
-                bindings += next.texture && (bind || !last.sameTexture(next));
-                push(next.parameters());
+                const bool changed = !last.samePipeline(next);
+                pipelines += changed;
+                bindings += next.texture && (changed || !last.sameTexture(next));
                 last = next;
             }
 
@@ -161,7 +161,8 @@ namespace fungl::detail
             return true;
         }
 
-        [[nodiscard]] auto optimize(std::span<Draw> draws, std::size_t first, std::size_t end, const auto& keyOf, bool& finalOnly) -> bool
+        [[nodiscard]] auto optimize(std::span<Draw> draws, std::size_t first, std::size_t end, const auto& keyOf, const auto& canDraw,
+                                    bool& finalOnly) -> bool
         {
             const auto run = draws.subspan(first, end - first);
 
@@ -170,9 +171,11 @@ namespace fungl::detail
                 return false;
             }
 
-            // Both orders start with the first key. Include the adjacent draws
-            // and the closest parameter pushes, which can span built-in draws.
-            const auto previous = first == 0 ? keyOf(run.front()) : keyOf(draws[first - 1]);
+            // Both orders start with the same key. Find the next visible bind
+            // and the nearest pushes, which can span several built-in draws.
+            const auto initial = keyOf(run.front());
+            const auto tail = draws.subspan(end);
+            const auto next = std::ranges::find_if(tail, canDraw);
             const BoundShader* before{};
             const BoundShader* after{};
 
@@ -180,27 +183,35 @@ namespace fungl::detail
             {
                 for (auto i = first; i != 0 && !before; --i)
                 {
-                    before = keyOf(draws[i - 1]).parameters();
+                    if (canDraw(draws[i - 1]))
+                    {
+                        before = keyOf(draws[i - 1]).parameters();
+                    }
                 }
 
-                for (auto i = end; i < std::size(draws) && !after; ++i)
+                for (auto i = next; i != std::end(tail) && !after; ++i)
                 {
-                    after = keyOf(draws[i]).parameters();
+                    if (canDraw(*i))
+                    {
+                        after = keyOf(*i).parameters();
+                    }
                 }
             }
 
             const auto cost = [&](std::span<const Draw> order)
             {
-                Cost result{.last = previous, .uniform = before};
+                Cost result{.last = initial, .uniform = before};
 
                 for (const auto& draw : order)
                 {
-                    result.visit(keyOf(draw));
+                    const auto key = keyOf(draw);
+                    result.bind(key);
+                    result.push(key.parameters());
                 }
 
-                if (end < std::size(draws))
+                if (next != std::end(tail))
                 {
-                    result.visit(keyOf(draws[end]));
+                    result.bind(keyOf(*next));
                 }
 
                 result.push(after);
@@ -217,9 +228,9 @@ namespace fungl::detail
 
             // A later submission might reuse the painter tail exactly. Keep
             // borderline savings only when this list finishes the frame.
-            if (end == std::size(draws))
+            if (next == std::end(tail))
             {
-                grouped.visit(original.last);
+                grouped.bind(original.last);
             }
 
             grouped.push(original.uniform);
@@ -290,10 +301,15 @@ namespace fungl::detail
                 return {.shader = ShaderAccess::get(views[draw.view].shader),
                         .texture = draw.texture == std::dynamic_extent ? nullptr : &textures[draw.texture]};
             };
+            const auto canDraw = [&](const Draw& draw)
+            {
+                const auto& clip = views[draw.view].clip;
+                return !clip || !clip->empty();
+            };
             const auto eligible = [&](const Draw& draw)
             {
                 const auto* shader = keyOf(draw).shader;
-                return !shader || shader->program->reorderable;
+                return canDraw(draw) && (!shader || shader->program->reorderable);
             };
             auto cursor = 0UZ;
             bool changed{};
@@ -325,7 +341,7 @@ namespace fungl::detail
                         ++cursor;
                     }
 
-                    changed |= optimize(draws, first, cursor, keyOf, schedule.finalOnly);
+                    changed |= optimize(draws, first, cursor, keyOf, canDraw, schedule.finalOnly);
                 }
             }
 

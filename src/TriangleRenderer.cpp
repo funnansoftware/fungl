@@ -434,17 +434,17 @@ namespace fungl::detail
             const auto drawRange =
                 [&](const std::optional<ClipRect>& clip, const BoundShader* shader, const TextureRun* texture, std::size_t first, std::size_t end)
             {
+                if (!selectClip(clip))
+                {
+                    return;
+                }
+
                 if (shader && fragment.change(*shader))
                 {
                     SDL_PushGPUFragmentUniformData(commands, 0, std::data(fragment.current), static_cast<Uint32>(std::size(fragment.current)));
 #ifdef FUNGL_RENDER_STATS
                     ++stats_.fragmentPushes;
 #endif
-                }
-
-                if (!selectClip(clip))
-                {
-                    return;
                 }
 
                 const auto input = texture == nullptr ? ShaderInput::Fill : IsMask(*texture) ? ShaderInput::Text : ShaderInput::Sprite;

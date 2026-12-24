@@ -95,6 +95,29 @@ namespace
     {
         return fungl::Image::create({1, 1}, pixel).and_then([](const fungl::Image& image) { return fungl::Texture::create(image); });
     }
+
+    auto AddAlternatingPrograms(fungl::scene::Scene& scene, const fungl::Window& window) -> void
+    {
+        const auto first = test::CreateEffect(window, true, 16, true);
+        const auto second = test::CreateEffect(window, true, 16, true);
+        ASSERT_TRUE(first && second);
+        constexpr std::array red{1.0F, 0.0F, 0.0F, 1.0F};
+        constexpr std::array green{0.0F, 1.0F, 0.0F, 1.0F};
+        const auto root = scene.root();
+        ASSERT_TRUE(scene.setRenderOrder(root, fungl::scene::RenderOrder::Optimized));
+
+        // Alternating programs share red for the first four leaves and green
+        // for the last two. Grouping them doubles the number of uniform pushes.
+        for (const auto i : std::views::iota(0, 6))
+        {
+            const auto& program = i % 2 == 0 ? *first : *second;
+            const auto binding = program.bind(std::as_bytes(std::span{i < 4 ? red : green}));
+            ASSERT_TRUE(binding);
+            const auto leaf = scene.add(root, Star(8 + 24.0F * static_cast<float>(i), 8, {.r = 1, .g = 1, .b = 1}));
+            ASSERT_TRUE(leaf);
+            ASSERT_TRUE(scene.setShader(*leaf, *binding));
+        }
+    }
 }
 
 GPU_TEST(Shader, NestedDrawsAndAQueuedSceneMatchTheFlatFrame)
@@ -470,27 +493,8 @@ GPU_TEST(Scene, OptimizedProgramsFallBackToPainterWhenUniformSpaceIsTight)
 {
     auto window = fungl::Window::create();
     ASSERT_TRUE(window);
-    const auto first = test::CreateEffect(*window, true, 16, true);
-    const auto second = test::CreateEffect(*window, true, 16, true);
-    ASSERT_TRUE(first && second);
-    constexpr std::array red{1.0F, 0.0F, 0.0F, 1.0F};
-    constexpr std::array green{0.0F, 1.0F, 0.0F, 1.0F};
     fungl::scene::Scene scene;
-    const auto root = scene.root();
-    ASSERT_TRUE(scene.setRenderOrder(root, fungl::scene::RenderOrder::Optimized));
-
-    // Alternating programs share red for the first four leaves and green
-    // for the last two. Grouping them doubles the number of uniform pushes.
-    for (const auto i : std::views::iota(0, 6))
-    {
-        const auto& program = i % 2 == 0 ? *first : *second;
-        const auto binding = program.bind(std::as_bytes(std::span{i < 4 ? red : green}));
-        ASSERT_TRUE(binding);
-        const auto leaf = scene.add(root, Star(8 + 24.0F * static_cast<float>(i), 8, {.r = 1, .g = 1, .b = 1}));
-        ASSERT_TRUE(leaf);
-        ASSERT_TRUE(scene.setShader(*leaf, *binding));
-    }
-
+    ASSERT_NO_FATAL_FAILURE(AddAlternatingPrograms(scene, *window));
     window->draw(scene);
     ASSERT_TRUE(window->display());
     const auto optimized = test::LastRenderStats(*window);
@@ -510,6 +514,55 @@ GPU_TEST(Scene, OptimizedProgramsFallBackToPainterWhenUniformSpaceIsTight)
     const auto replay = test::CaptureFrame(*window);
     ASSERT_TRUE(replay);
     EXPECT_TRUE(std::ranges::equal(pixels->pixels(), replay->pixels()));
+}
+
+GPU_TEST(Scene, EmptyClipsSkipFragmentPushesAndDoNotHideTheNextVisibleBinding)
+{
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window);
+    fungl::scene::Scene scene;
+    ASSERT_NO_FATAL_FAILURE(AddAlternatingPrograms(scene, *window));
+    const auto root = scene.root();
+
+    const auto checkClipped = [&](fungl::Viewport pane, bool alwaysEmpty = true)
+    {
+        window->draw(scene, {.viewport = pane});
+        // A pane outside the current window can become visible on replay.
+        EXPECT_EQ(test::SelectFragmentOrder(*window, 0), alwaysEmpty);
+        ASSERT_TRUE(window->display());
+        const auto clipped = test::LastRenderStats(*window);
+        EXPECT_EQ(clipped.draws, 0UZ);
+        EXPECT_EQ(clipped.pipelineBinds, 0UZ);
+        EXPECT_EQ(clipped.fragmentPushes, 0UZ);
+    };
+    const auto size = window->size();
+    ASSERT_TRUE(size);
+    const float right = static_cast<float>(size->width);
+    ASSERT_NO_FATAL_FAILURE(checkClipped({.position = {right, 0}, .size = {160, 32}}, false));
+    ASSERT_NO_FATAL_FAILURE(checkClipped({.size = {0, 32}}));
+    ASSERT_NO_FATAL_FAILURE(checkClipped({.size = {160, -1}}));
+    ASSERT_TRUE(scene.setViewport(root, fungl::Viewport{.position = {0, 40}, .size = {160, 32}}));
+    ASSERT_NO_FATAL_FAILURE(checkClipped({.size = {160, 32}}));
+
+    // Clip just the sixth leaf (B green), then draw another A green. The
+    // visible neighbor reuses A. Saving two binds would cost two pushes.
+    ASSERT_TRUE(scene.setViewport(root, std::nullopt));
+    const auto leaves = scene.children(root);
+    ASSERT_TRUE(leaves && std::size(*leaves) == 6);
+    const auto hidden = scene.addGroup(root);
+    ASSERT_TRUE(hidden);
+    ASSERT_TRUE(scene.setViewport(*hidden, fungl::Viewport{}));
+    ASSERT_TRUE(scene.reparent(leaves->back(), *hidden));
+    const auto next = scene.add(root, Star(152, 8, {.r = 1, .g = 1, .b = 1}));
+    const auto previous = scene.node((*leaves)[4]);
+    ASSERT_TRUE(next && previous && previous->shader);
+    ASSERT_TRUE(scene.setShader(*next, previous->shader));
+    window->draw(scene);
+    ASSERT_TRUE(window->display());
+    const auto tied = test::LastRenderStats(*window);
+    EXPECT_EQ(tied.draws, 6UZ);
+    EXPECT_EQ(tied.pipelineBinds, 5UZ);
+    EXPECT_EQ(tied.fragmentPushes, 2UZ);
 }
 
 GPU_TEST(Scene, MatchesFlatPixelsAcrossOrderingEditsViewsAndRevisions)

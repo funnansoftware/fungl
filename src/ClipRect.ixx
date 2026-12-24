@@ -13,6 +13,13 @@ namespace fungl::detail
         double right{};
         double bottom{};
 
+        // Replay can grow the root to the right and down. Only these clips
+        // are guaranteed to stay empty at every window size and pixel density.
+        [[nodiscard]] constexpr auto empty() const noexcept -> bool
+        {
+            return right <= left || bottom <= top || right <= 0 || bottom <= 0;
+        }
+
         constexpr auto operator==(const ClipRect&) const noexcept -> bool = default;
     };
 
