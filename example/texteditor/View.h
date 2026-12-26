@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_TEXTEDITOR_VIEW_H
-#define FUNGL_EXAMPLE_TEXTEDITOR_VIEW_H
+#pragma once
 
 import std;
 import fungl;
@@ -18,7 +17,10 @@ public:
     [[nodiscard]] auto drag(const Document& document, float y) -> bool;
     auto release() -> void;
     [[nodiscard]] auto page() const -> std::size_t;
-    auto draw(fungl::Window& window, const Document& document, std::string_view timing, int fps) -> void;
+    auto draw(fungl::Window& window, const Document& document) -> void;
+
+    // Count a displayed frame. Keep the timings in milliseconds for the last frame with input.
+    auto report(std::string_view operation, double cpu, double elapsed) -> void;
 
 private:
     struct Thumb
@@ -44,10 +46,11 @@ private:
     fungl::Text position_;
     fungl::Text timing_;
     std::chrono::steady_clock::time_point blink_;
+    std::chrono::steady_clock::time_point sampleStart_;
+    int frames_{};
+    int fps_{};
 
     [[nodiscard]] auto lastTop(const Document& document) const -> std::size_t;
     [[nodiscard]] auto thumb(const Document& document) const -> Thumb;
-    auto drawBars(fungl::Window& window, const Document& document, std::string_view timing, int fps) -> void;
+    auto drawBars(fungl::Window& window, const Document& document) -> void;
 };
-
-#endif

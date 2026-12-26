@@ -1,5 +1,4 @@
-#ifndef FUNGL_TEST_SUPPORT_WINDOW_TEST_ACCESS_H
-#define FUNGL_TEST_SUPPORT_WINDOW_TEST_ACCESS_H
+#pragma once
 
 // Both callers have imported std and fungl. Give the test bridge global
 // module linkage even when it is defined in a fungl implementation unit.
@@ -41,5 +40,3 @@ namespace test
                                             std::optional<fungl::Viewport> viewport = {}) noexcept
         -> std::pair<fungl::Transform2D, std::array<int, 4>>;
 }
-
-#endif

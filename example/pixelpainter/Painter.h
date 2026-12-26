@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_PIXELPAINTER_PAINTER_H
-#define FUNGL_EXAMPLE_PIXELPAINTER_PAINTER_H
+#pragma once
 
 import std;
 import fungl;
@@ -33,5 +32,3 @@ struct Painter
 private:
     auto remember() -> void;
 };
-
-#endif

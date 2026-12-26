@@ -1,5 +1,4 @@
-#ifndef FUNGL_TEST_H
-#define FUNGL_TEST_H
+#pragma once
 
 #include <gtest/gtest.h>
 
@@ -14,5 +13,3 @@
 #define GPU_TEST_F(fixture, name)  \
     using GPU_##fixture = fixture; \
     TEST_F(GPU_##fixture, name)
-
-#endif

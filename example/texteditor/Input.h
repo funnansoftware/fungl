@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_TEXTEDITOR_INPUT_H
-#define FUNGL_EXAMPLE_TEXTEDITOR_INPUT_H
+#pragma once
 
 #include <SDL3/SDL.h>
 
@@ -38,5 +37,3 @@ private:
     std::vector<Action> actions_;
     std::exception_ptr failure_;
 };
-
-#endif

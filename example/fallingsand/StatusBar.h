@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_FALLINGSAND_STATUS_BAR_H
-#define FUNGL_EXAMPLE_FALLINGSAND_STATUS_BAR_H
+#pragma once
 
 import fungl;
 
@@ -9,5 +8,3 @@ struct StatusBar
     fungl::Text title;
     fungl::Text controls;
 };
-
-#endif

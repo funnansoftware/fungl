@@ -1,5 +1,4 @@
-#ifndef FUNGL_TEST_SUPPORT_ALLOCATION_FAILURE_H
-#define FUNGL_TEST_SUPPORT_ALLOCATION_FAILURE_H
+#pragma once
 
 import std;
 
@@ -13,5 +12,3 @@ namespace test
     [[nodiscard]] auto ThrowsBadAlloc(const std::function<void()>& operation, std::size_t failAt = 1, const std::function<void()>& handler = {})
         -> bool;
 }
-
-#endif

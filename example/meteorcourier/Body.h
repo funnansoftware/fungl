@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_METEORCOURIER_BODY_H
-#define FUNGL_EXAMPLE_METEORCOURIER_BODY_H
+#pragma once
 
 import fungl;
 
@@ -11,5 +10,3 @@ struct Body
     float spin{};
     bool crystal{};
 };
-
-#endif

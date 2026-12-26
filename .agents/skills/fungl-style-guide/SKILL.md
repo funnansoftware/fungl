@@ -18,6 +18,9 @@ use `src/<Name>.ixx`.
 Register new partitions in `src/CMakeLists.txt` and re-export public ones
 through `src/Module.ixx` so callers can continue to use `import fungl;`.
 
+Start every header with `#pragma once` followed by a blank line. Do not
+wrap the file in a macro include guard.
+
 Keep headers focused on declarations and type definitions, including in
 `example/` and `test/`. Put function bodies, private helpers, and data tables
 in the corresponding `.cpp` file. Keep definitions in headers when callers
@@ -186,6 +189,7 @@ Include the file before calling the function from `CMakeLists.txt`.
 ## Review checklist
 
 - [ ] Check that each class, struct, and concept has its own matching file.
+- [ ] Check that each header starts with `#pragma once`.
 - [ ] Move implementation details out of headers wherever possible.
 - [ ] Separate scopes from surrounding statements and declarations with one blank line.
 - [ ] Use a single-step factory for fallible construction and test ownership transfers.

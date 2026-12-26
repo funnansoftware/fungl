@@ -1,5 +1,4 @@
-#ifndef FUNGL_TEST_SUPPORT_NON_VOID_DRAW_H
-#define FUNGL_TEST_SUPPORT_NON_VOID_DRAW_H
+#pragma once
 
 import fungl;
 
@@ -10,5 +9,3 @@ namespace test
         auto draw(fungl::DrawList&) const -> bool;
     };
 }
-
-#endif

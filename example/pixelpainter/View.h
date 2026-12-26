@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_PIXELPAINTER_VIEW_H
-#define FUNGL_EXAMPLE_PIXELPAINTER_VIEW_H
+#pragma once
 
 import fungl;
 
@@ -24,5 +23,3 @@ private:
     fungl::Text pencil_;
     fungl::Text eraser_;
 };
-
-#endif

@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_METEORCOURIER_VIEW_H
-#define FUNGL_EXAMPLE_METEORCOURIER_VIEW_H
+#pragma once
 
 import std;
 import fungl;
@@ -47,5 +46,3 @@ private:
     auto flight(const Flight& state) -> void;
     auto result(const Flight& state) -> void;
 };
-
-#endif

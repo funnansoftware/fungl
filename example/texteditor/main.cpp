@@ -171,106 +171,33 @@ namespace
         return operation;
     }
 
-    [[nodiscard]] auto Run(fungl::Window& window, Document& document, View& view, bool benchmark) -> std::expected<void, fungl::Error>
+    [[nodiscard]] auto FileName(const std::filesystem::path& path) -> std::string
     {
-        Input input;
-
-        if (auto started = input.start(); !started)
+        if (std::empty(path))
         {
-            return started;
+            return "observations.txt";
         }
 
-        auto paste = Observations(PasteLines);
-        std::string alternate;
-        std::string timing = "Type, paste or scroll to measure";
-        auto sampleStart = Clock::now();
-        int frames{};
-        int fps{};
-        Benchmark run;
+        const auto name = path.filename().u8string();
+        return {std::begin(name), std::end(name)};
+    }
 
-        if (benchmark)
+    // Report the last action that edited the document or moved the view.
+    [[nodiscard]] auto ApplyAll(Document& document, View& view, std::span<const Input::Action> actions, std::string_view paste) -> std::string_view
+    {
+        std::string_view operation;
+
+        for (const auto& action : actions)
         {
-            alternate = Observations(PasteLines, PasteLines);
-            document.moveTo({.row = document.lineCount() / 2, .column = 0});
-            std::cout << std::format("Text Editor | {} initial lines | median / p95 per frame\n", document.lineCount());
-        }
+            const auto name = Apply(document, view, action, paste);
 
-        while (window.isOpen())
-        {
-            if (auto processed = window.processEvents(); !processed)
+            if (!std::empty(name))
             {
-                return processed;
-            }
-
-            if (!window.isOpen())
-            {
-                break;
-            }
-
-            const auto size = window.size();
-
-            if (!size)
-            {
-                return std::unexpected{size.error()};
-            }
-
-            view.resize(*size, document);
-            auto actions = input.take();
-
-            if (benchmark)
-            {
-                run.script(actions);
-                // Identical pastes would leave the same text in the visible rows.
-                paste.swap(alternate);
-            }
-
-            std::string_view operation;
-            const auto start = Clock::now();
-
-            for (const auto& action : actions)
-            {
-                const auto name = Apply(document, view, action, paste);
-
-                if (!std::empty(name))
-                {
-                    operation = name;
-                }
-            }
-
-            view.draw(window, document, timing, fps);
-            const double cpu = Milliseconds{Clock::now() - start}.count();
-
-            if (auto displayed = window.display(); !displayed)
-            {
-                return displayed;
-            }
-
-            const auto end = Clock::now();
-            const double elapsed = Milliseconds{end - start}.count();
-
-            if (benchmark && run.record(operation, {.cpu = cpu, .elapsed = elapsed}))
-            {
-                return {};
-            }
-
-            if (!std::empty(operation))
-            {
-                timing = std::format("{}   {:.3f} ms CPU   {:.2f} ms incl. display", operation, cpu, elapsed);
-            }
-
-            ++frames;
-            constexpr double interval = 0.5;
-            const double seconds = std::chrono::duration<double>{end - sampleStart}.count();
-
-            if (seconds >= interval)
-            {
-                fps = static_cast<int>(std::lround(frames / seconds));
-                frames = 0;
-                sampleStart = end;
+                operation = name;
             }
         }
 
-        return {};
+        return operation;
     }
 }
 
@@ -308,13 +235,76 @@ try
         return 1;
     }
 
-    const auto name = path.filename().u8string();
-    View view{std::empty(path) ? "observations.txt" : std::string{std::begin(name), std::end(name)}};
+    View view{FileName(path)};
+    Input input;
 
-    if (auto result = Run(*window, *document, view, benchmark); !result)
+    if (auto started = input.start(); !started)
     {
-        std::cerr << result.error().message << '\n';
+        std::cerr << started.error().message << '\n';
         return 1;
+    }
+
+    auto paste = Observations(PasteLines);
+    std::string alternate;
+    Benchmark run;
+
+    if (benchmark)
+    {
+        alternate = Observations(PasteLines, PasteLines);
+        document->moveTo({.row = document->lineCount() / 2, .column = 0});
+        std::cout << std::format("Text Editor | {} initial lines | median / p95 per frame\n", document->lineCount());
+    }
+
+    while (window->isOpen())
+    {
+        if (auto processed = window->processEvents(); !processed)
+        {
+            std::cerr << processed.error().message << '\n';
+            return 1;
+        }
+
+        if (!window->isOpen())
+        {
+            break;
+        }
+
+        const auto size = window->size();
+
+        if (!size)
+        {
+            std::cerr << size.error().message << '\n';
+            return 1;
+        }
+
+        view.resize(*size, *document);
+        auto actions = input.take();
+
+        if (benchmark)
+        {
+            run.script(actions);
+            // Identical pastes would leave the same text in the visible rows.
+            paste.swap(alternate);
+        }
+
+        const auto start = Clock::now();
+        const auto operation = ApplyAll(*document, view, actions, paste);
+        view.draw(*window, *document);
+        const double cpu = Milliseconds{Clock::now() - start}.count();
+
+        if (auto displayed = window->display(); !displayed)
+        {
+            std::cerr << displayed.error().message << '\n';
+            return 1;
+        }
+
+        const double elapsed = Milliseconds{Clock::now() - start}.count();
+
+        if (benchmark && run.record(operation, {.cpu = cpu, .elapsed = elapsed}))
+        {
+            return 0;
+        }
+
+        view.report(operation, cpu, elapsed);
     }
 
     return 0;

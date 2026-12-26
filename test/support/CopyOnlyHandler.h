@@ -1,5 +1,4 @@
-#ifndef FUNGL_TEST_SUPPORT_COPY_ONLY_HANDLER_H
-#define FUNGL_TEST_SUPPORT_COPY_ONLY_HANDLER_H
+#pragma once
 
 import fungl;
 
@@ -17,5 +16,3 @@ namespace test
         auto operator()(fungl::EventWindow event) const -> void;
     };
 }
-
-#endif

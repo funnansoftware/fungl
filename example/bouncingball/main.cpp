@@ -44,6 +44,7 @@ try
     constexpr float fade = 0.7F;
     constexpr int trailLength = 10;
     constexpr auto sampleInterval = std::chrono::milliseconds{50};
+    constexpr float maxTimeStep = 0.05F;
     std::size_t color = 0;
     fungl::Circle ball{.center = start, .color = colors.front()};
     auto velocity = initialVelocity;
@@ -65,7 +66,7 @@ try
             break;
         }
 
-        auto size = window->size();
+        const auto size = window->size();
 
         if (!size)
         {
@@ -75,7 +76,7 @@ try
 
         // Cap the time step so a pause during a resize won't send the ball across the window.
         const auto now = Clock::now();
-        const float seconds = std::min(0.05F, std::chrono::duration<float>{now - previous}.count());
+        const float seconds = std::min(maxTimeStep, std::chrono::duration<float>{now - previous}.count());
         previous = now;
 
         // Leave room to bounce even when the window is very small.

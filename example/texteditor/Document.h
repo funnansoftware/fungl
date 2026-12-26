@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_TEXTEDITOR_DOCUMENT_H
-#define FUNGL_EXAMPLE_TEXTEDITOR_DOCUMENT_H
+#pragma once
 
 import std;
 
@@ -31,5 +30,3 @@ private:
     Position caret_;
     std::size_t byte_{};
 };
-
-#endif
