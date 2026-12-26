@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_FALLINGSAND_SAND_H
-#define FUNGL_EXAMPLE_FALLINGSAND_SAND_H
+#pragma once
 
 import std;
 import fungl;
@@ -26,5 +25,3 @@ private:
     bool moving_{true};
     bool changed_{true};
 };
-
-#endif

@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_FALLINGSAND_BRUSH_H
-#define FUNGL_EXAMPLE_FALLINGSAND_BRUSH_H
+#pragma once
 
 import std;
 import fungl;
@@ -23,5 +22,3 @@ private:
     bool held_{};
     bool pressed_{};
 };
-
-#endif

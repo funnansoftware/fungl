@@ -184,9 +184,10 @@ Press Ctrl+C in the terminal to stop the server.
   It uses elapsed seconds to move the ball, checks the window size each frame
   and draws smaller, more transparent copies at earlier positions.
 - **Fireworks** passes [mouse and touch callbacks](fireworks/main.cpp) to a single `handleEvent()` call.
-  Each [`Spark`](fireworks/Spark.cpp) is a custom drawable. Its `draw` method
-  traces the last part of the spark's flight with short lines and layers
-  translucent circles around the tip.
+  [`Fireworks::update`](fireworks/Fireworks.cpp) advances the sparks and launches
+  new bursts. `window->draw(fireworks)` draws the stars and each [`Spark`](fireworks/Spark.cpp).
+  Each spark draws its trail with short lines and layers translucent circles
+  around the tip.
 - **Falling Sand** uses a [pixel grid](fallingsand/Sand.cpp) as both the
   simulation state and the image for a single sprite. The [main loop](fallingsand/main.cpp)
   advances gravity in fixed steps and reuses the texture once the grains settle.

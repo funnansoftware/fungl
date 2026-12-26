@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_METEORCOURIER_CONTROLS_H
-#define FUNGL_EXAMPLE_METEORCOURIER_CONTROLS_H
+#pragma once
 
 import std;
 import fungl;
@@ -29,5 +28,3 @@ private:
 
     auto selectGamepad(std::optional<std::uint32_t> id) -> void;
 };
-
-#endif

@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_TEXTEDITOR_BENCHMARK_H
-#define FUNGL_EXAMPLE_TEXTEDITOR_BENCHMARK_H
+#pragma once
 
 #include "Input.h"
 
@@ -25,5 +24,3 @@ private:
     std::array<double, Samples> elapsed_{};
     std::array<Input::Action, Operations> actions_;
 };
-
-#endif

@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_METEORCOURIER_GAME_H
-#define FUNGL_EXAMPLE_METEORCOURIER_GAME_H
+#pragma once
 
 import std;
 import fungl;
@@ -31,5 +30,3 @@ private:
     auto spawn(float seconds) -> void;
     [[nodiscard]] auto remove(const Body& body) -> bool;
 };
-
-#endif

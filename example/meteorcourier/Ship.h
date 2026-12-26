@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_METEORCOURIER_SHIP_H
-#define FUNGL_EXAMPLE_METEORCOURIER_SHIP_H
+#pragma once
 
 import std;
 import fungl;
@@ -24,5 +23,3 @@ private:
     fungl::Sprite exhaust_;
     bool custom_;
 };
-
-#endif

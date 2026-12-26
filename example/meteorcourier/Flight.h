@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_METEORCOURIER_FLIGHT_H
-#define FUNGL_EXAMPLE_METEORCOURIER_FLIGHT_H
+#pragma once
 
 import std;
 import fungl;
@@ -28,5 +27,3 @@ struct Flight
     float flash{};
     std::vector<Body> bodies;
 };
-
-#endif

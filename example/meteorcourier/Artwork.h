@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_METEORCOURIER_ARTWORK_H
-#define FUNGL_EXAMPLE_METEORCOURIER_ARTWORK_H
+#pragma once
 
 import std;
 import fungl;
@@ -11,5 +10,3 @@ namespace art
     [[nodiscard]] auto SpriteSheet() -> std::expected<fungl::Texture, fungl::Error>;
     [[nodiscard]] auto Rocket() -> std::expected<fungl::Image, fungl::Error>;
 }
-
-#endif

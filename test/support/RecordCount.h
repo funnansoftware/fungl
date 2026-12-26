@@ -1,5 +1,4 @@
-#ifndef FUNGL_TEST_SUPPORT_RECORD_COUNT_H
-#define FUNGL_TEST_SUPPORT_RECORD_COUNT_H
+#pragma once
 
 import std;
 import fungl;
@@ -13,5 +12,3 @@ namespace test
         auto draw(fungl::DrawList& list) const -> void;
     };
 }
-
-#endif

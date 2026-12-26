@@ -48,10 +48,11 @@ namespace
     }
 }
 
-View::View(std::string name) : name_{std::move(name)}
+View::View(std::string name) : name_{std::move(name)}, sampleStart_{std::chrono::steady_clock::now()}
 {
     title_.text = "TEXT EDITOR";
     controls_.text = "F2  Paste 1,000 lines";
+    timing_.text = "Type, paste or scroll to measure";
 }
 
 auto View::page() const -> std::size_t
@@ -211,7 +212,7 @@ auto View::release() -> void
     grabOffset_.reset();
 }
 
-auto View::drawBars(fungl::Window& window, const Document& document, std::string_view timing, int fps) -> void
+auto View::drawBars(fungl::Window& window, const Document& document) -> void
 {
     constexpr int titleY = 21;
     constexpr int edge = 24;
@@ -252,13 +253,12 @@ auto View::drawBars(fungl::Window& window, const Document& document, std::string
 
     if (size_.width >= fileX + fpsSpace)
     {
-        rate_.text = fps == 0 ? "-- FPS" : std::format("{} FPS", fps);
+        rate_.text = fps_ == 0 ? "-- FPS" : std::format("{} FPS", fps_);
         Label(window, rate_, Right(right, rate_), titleY, Mint);
     }
 
     position_.text = std::format("Ln {}   Col {}   View {}-{}", document.caret().row + 1, document.caret().column + 1, top_ + 1,
                                  std::min(top_ + page(), document.lineCount()));
-    timing_.text = timing;
     const int timingX = Right(right, timing_);
 
     if (timingX > edge + (static_cast<int>(std::size(position_.text)) * Cell) + edge)
@@ -269,7 +269,7 @@ auto View::drawBars(fungl::Window& window, const Document& document, std::string
     Label(window, timing_, std::max(edge, timingX), statusY, Mint);
 }
 
-auto View::draw(fungl::Window& window, const Document& document, std::string_view timing, int fps) -> void
+auto View::draw(fungl::Window& window, const Document& document) -> void
 {
     window.clear(Paper);
     const int height = static_cast<int>(page()) * Pitch;
@@ -311,5 +311,26 @@ auto View::draw(fungl::Window& window, const Document& document, std::string_vie
         }
     }
 
-    drawBars(window, document, timing, fps);
+    drawBars(window, document);
+}
+
+auto View::report(std::string_view operation, double cpu, double elapsed) -> void
+{
+    if (!std::empty(operation))
+    {
+        timing_.text = std::format("{}   {:.3f} ms CPU   {:.2f} ms incl. display", operation, cpu, elapsed);
+    }
+
+    // Measure completed frames over real time.
+    ++frames_;
+    constexpr double interval = 0.5;
+    const auto now = std::chrono::steady_clock::now();
+    const double seconds = std::chrono::duration<double>{now - sampleStart_}.count();
+
+    if (seconds >= interval)
+    {
+        fps_ = static_cast<int>(std::lround(frames_ / seconds));
+        frames_ = 0;
+        sampleStart_ = now;
+    }
 }

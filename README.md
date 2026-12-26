@@ -16,13 +16,14 @@ an open window ready for drawing.
 import std;
 import fungl;
 
-auto run() -> std::expected<void, fungl::Error>
+auto main() -> int
 {
     auto window = fungl::Window::create();
 
     if (!window)
     {
-        return std::unexpected{std::move(window.error())};
+        std::cerr << window.error().message << '\n';
+        return 1;
     }
 
     constexpr fungl::Rectangle panel{
@@ -35,7 +36,8 @@ auto run() -> std::expected<void, fungl::Error>
     {
         if (auto processed = window->processEvents(); !processed)
         {
-            return processed;
+            std::cerr << processed.error().message << '\n';
+            return 1;
         }
 
         if (!window->isOpen())
@@ -48,11 +50,12 @@ auto run() -> std::expected<void, fungl::Error>
 
         if (auto presented = window->display(); !presented)
         {
-            return presented;
+            std::cerr << presented.error().message << '\n';
+            return 1;
         }
     }
 
-    return {};
+    return 0;
 }
 ```
 
@@ -438,7 +441,8 @@ assumes `window` was created successfully and `x` and `y` are floats.
 ```cpp
 if (auto moved = world.setTransform(player, {.tx = x, .ty = y}); !moved)
 {
-    return moved;
+    std::cerr << moved.error().message << '\n';
+    return 1;
 }
 
 window->clear();
@@ -448,7 +452,8 @@ window->draw(score);
 
 if (auto presented = window->display(); !presented)
 {
-    return presented;
+    std::cerr << presented.error().message << '\n';
+    return 1;
 }
 ```
 

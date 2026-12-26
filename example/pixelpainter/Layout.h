@@ -1,5 +1,4 @@
-#ifndef FUNGL_EXAMPLE_PIXELPAINTER_LAYOUT_H
-#define FUNGL_EXAMPLE_PIXELPAINTER_LAYOUT_H
+#pragma once
 
 import std;
 import fungl;
@@ -27,5 +26,3 @@ struct Layout
     [[nodiscard]] static auto contains(const fungl::Rectangle& area, fungl::Point point) -> bool;
     [[nodiscard]] auto cell(fungl::Point point) const -> std::optional<int>;
 };
-
-#endif

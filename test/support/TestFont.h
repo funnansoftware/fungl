@@ -1,5 +1,4 @@
-#ifndef FUNGL_TEST_SUPPORT_TEST_FONT_H
-#define FUNGL_TEST_SUPPORT_TEST_FONT_H
+#pragma once
 
 import std;
 
@@ -10,5 +9,3 @@ namespace test
 #endif
     [[nodiscard]] auto FontData() noexcept -> std::span<const std::byte>;
 }
-
-#endif
