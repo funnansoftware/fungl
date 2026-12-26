@@ -16,6 +16,6 @@ The Context7 skill comes from Upstash's Codex plugin and needs the Context7 MCP 
 
 ## Updates
 
-Keep project-specific conventions in the [fungl style guide](fungl-style-guide/SKILL.md) so upstream skills can be refreshed unchanged.
+Keep project-specific conventions in the [fungl style guide](fungl-style-guide/SKILL.md) and [fungl CMake style](fungl-cmake-style/SKILL.md) so upstream skills can be refreshed unchanged.
 
 These snapshots stay pinned until updated. To update a skill, compare its linked directory with the current upstream version, review new instructions and any executable files, and replace the directory and its license together. Update the pinned link and revision in this table. The commit dates reflect repository activity, and individual skills may change less often.

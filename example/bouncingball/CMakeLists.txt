@@ -1,2 +1,11 @@
-add_executable(bouncingball main.cpp)
-target_link_libraries(bouncingball PRIVATE fungl)
+project(bouncingball)
+
+add_executable(${PROJECT_NAME})
+
+target_sources(${PROJECT_NAME} PRIVATE
+    main.cpp
+)
+
+target_link_libraries(${PROJECT_NAME} PRIVATE
+    fungl
+)

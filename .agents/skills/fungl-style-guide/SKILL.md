@@ -1,6 +1,6 @@
 ---
 name: fungl-style-guide
-description: Apply fungl's conventions for C++ file organization, error handling, ignored return values, filesystem paths, STL free functions, element access and loops, test filenames, example names, and CMake function definitions when writing or reviewing C++ or CMake code.
+description: Apply fungl's conventions for C++ file organization, error handling, ignored return values, filesystem paths, STL free functions, element access and loops, test filenames, and example names when modifying the project.
 ---
 
 # fungl style guide
@@ -174,17 +174,13 @@ When renaming a test file, update its CMake source entries and documentation lin
 
 ## Example names
 
-Use the same lowercase name for an example's folder, CMake target, and
-executable. For example, define `add_executable(pixelpainter main.cpp)` in
-`example/pixelpainter/CMakeLists.txt`. Use `pixelpainter`, `pixelpainter.exe`,
+Use the same lowercase name for an example's folder, CMake project, target,
+and executable. Use `pixelpainter`, `pixelpainter.exe`,
 or `pixelpainter.html` in commands and links for the corresponding platform.
 Keep the display name **Pixel Painter** in headings and the UI.
 
-## CMake functions
-
-Define each project function in its own file under `cmake/`, named after the
-function. For example, define `fungl_shader` in `cmake/fungl_shader.cmake`.
-Include the file before calling the function from `CMakeLists.txt`.
+See [fungl CMake style](../fungl-cmake-style/SKILL.md) for example targets
+and CMake functions.
 
 ## Review checklist
 

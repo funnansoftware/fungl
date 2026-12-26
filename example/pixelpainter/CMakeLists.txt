@@ -1,4 +1,8 @@
-add_executable(pixelpainter
+project(pixelpainter)
+
+add_executable(${PROJECT_NAME})
+
+target_sources(${PROJECT_NAME} PRIVATE
     main.cpp
     Artwork.cpp
     Layout.cpp
@@ -6,4 +10,7 @@ add_executable(pixelpainter
     View.cpp
     exportPng.cpp
 )
-target_link_libraries(pixelpainter PRIVATE fungl)
+
+target_link_libraries(${PROJECT_NAME} PRIVATE
+    fungl
+)

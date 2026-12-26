@@ -9,4 +9,9 @@ export namespace fungl
 
         constexpr auto operator==(const Size&) const noexcept -> bool = default;
     };
+
+    [[nodiscard]] constexpr auto operator/(const Size& lhs, int rhs) noexcept -> Size
+    {
+        return Size{.width = lhs.width / rhs, .height = lhs.height / rhs};
+    }
 }

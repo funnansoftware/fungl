@@ -1,4 +1,8 @@
-add_executable(meteorcourier
+project(meteorcourier)
+
+add_executable(${PROJECT_NAME})
+
+target_sources(${PROJECT_NAME} PRIVATE
     main.cpp
     Artwork.cpp
     Controls.cpp
@@ -7,10 +11,13 @@ add_executable(meteorcourier
     View.cpp
     sky.cpp
 )
-target_link_libraries(meteorcourier PRIVATE fungl::scene)
+
+target_link_libraries(${PROJECT_NAME} PRIVATE
+    fungl::scene
+)
 
 if(EMSCRIPTEN)
     set(courier_shell "${CMAKE_CURRENT_SOURCE_DIR}/shell.html")
-    target_link_options(meteorcourier PRIVATE --shell-file "${courier_shell}")
-    set_property(TARGET meteorcourier APPEND PROPERTY LINK_DEPENDS "${courier_shell}")
+    target_link_options(${PROJECT_NAME} PRIVATE --shell-file "${courier_shell}")
+    set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${courier_shell}")
 endif()

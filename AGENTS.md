@@ -3,6 +3,7 @@
 ## Skills
 
 - Always apply `fungl-style-guide` when modifying this project.
+- Apply `fungl-cmake-style` when writing or reviewing CMake files.
 - Apply `cpp-coding-standards` when writing or reviewing C++.
 - Apply `cpp-testing` when writing or modifying tests.
 - Apply `vcpkg` when managing dependencies.

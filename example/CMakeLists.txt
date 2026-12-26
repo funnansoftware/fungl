@@ -8,7 +8,16 @@ endif()
 add_custom_target(examples)
 
 # Keep build directories separate from the same-named executables on Unix.
-set(example_targets bouncingball fireworks fallingsand pixelpainter meteorcourier texteditor)
+set(example_targets
+    bouncingball
+    fireworks
+    fallingsand
+    pixelpainter
+    meteorcourier
+    texteditor
+    experiment
+)
+
 foreach(example IN LISTS example_targets)
     add_subdirectory(${example} targets/${example})
     add_dependencies(examples ${example})

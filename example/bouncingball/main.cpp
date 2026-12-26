@@ -54,14 +54,13 @@ try
     auto previous = Clock::now();
     auto lastSample = previous;
 
-    const auto drawBall = [&]
+    const auto drawBall = [&] [[nodiscard]] -> std::expected<void, fungl::Error>
     {
-        const auto size = window->size();
+        auto size = window->size();
 
         if (!size)
         {
-            std::cerr << size.error().message << '\n';
-            return;
+            return std::unexpected{std::move(size.error())};
         }
 
         // Cap the time step so a pause during a resize won't send the ball across the window.
@@ -107,20 +106,23 @@ try
         window->draw(ball);
         window->draw(fungl::Circle{
             .center = {.x = ball.center.x - offset, .y = ball.center.y - offset}, .radius = ball.radius * highlightRatio, .color = highlight});
+        return window->display();
     };
 
     window->handleEvent(
-        [&window, &drawBall](const fungl::EventWindow& event)
+        [&window, &drawBall](const fungl::EventWindow& event) -> std::expected<void, fungl::Error>
         {
             if (event.type == fungl::EventWindow::Type::Closed)
             {
                 window->close();
             }
-
-            if (event.type == fungl::EventWindow::Type::Resized)
+            else if (event.type == fungl::EventWindow::Type::RedrawRequested)
             {
-                drawBall();
+                // The OS can pause the main loop while the user drags the window border.
+                return drawBall();
             }
+
+            return {};
         });
 
     while (window->isOpen())
@@ -136,11 +138,9 @@ try
             break;
         }
 
-        drawBall();
-
-        if (auto presented = window->display(); !presented)
+        if (auto drawn = drawBall(); !drawn)
         {
-            std::cerr << presented.error().message << '\n';
+            std::cerr << drawn.error().message << '\n';
             return 1;
         }
     }
