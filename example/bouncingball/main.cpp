@@ -40,6 +40,7 @@ try
     constexpr fungl::Color highlight{.r = 1, .g = 1, .b = 1, .a = 0.8F};
     constexpr fungl::Point start{.x = 100, .y = 100};
     constexpr fungl::Point initialVelocity{.x = 420, .y = 270};
+    constexpr float highlightRatio = 0.2F;
     constexpr float maxRadius = 40;
     constexpr float fade = 0.7F;
     constexpr int trailLength = 10;
@@ -53,25 +54,14 @@ try
     auto previous = Clock::now();
     auto lastSample = previous;
 
-    while (window->isOpen())
+    const auto drawBall = [&]
     {
-        if (auto processed = window->processEvents(); !processed)
-        {
-            std::cerr << processed.error().message << '\n';
-            return 1;
-        }
-
-        if (!window->isOpen())
-        {
-            break;
-        }
-
         const auto size = window->size();
 
         if (!size)
         {
             std::cerr << size.error().message << '\n';
-            return 1;
+            return;
         }
 
         // Cap the time step so a pause during a resize won't send the ball across the window.
@@ -113,11 +103,40 @@ try
             scale *= falloff;
         }
 
-        window->draw(ball);
         const float offset = ball.radius / 3;
-        constexpr float highlightRatio = 0.2F;
+        window->draw(ball);
         window->draw(fungl::Circle{
             .center = {.x = ball.center.x - offset, .y = ball.center.y - offset}, .radius = ball.radius * highlightRatio, .color = highlight});
+    };
+
+    window->handleEvent(
+        [&window, &drawBall](const fungl::EventWindow& event)
+        {
+            if (event.type == fungl::EventWindow::Type::Closed)
+            {
+                window->close();
+            }
+
+            if (event.type == fungl::EventWindow::Type::Resized)
+            {
+                drawBall();
+            }
+        });
+
+    while (window->isOpen())
+    {
+        if (auto processed = window->processEvents(); !processed)
+        {
+            std::cerr << processed.error().message << '\n';
+            return 1;
+        }
+
+        if (!window->isOpen())
+        {
+            break;
+        }
+
+        drawBall();
 
         if (auto presented = window->display(); !presented)
         {
