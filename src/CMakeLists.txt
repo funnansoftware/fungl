@@ -83,6 +83,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         EventKeyboard.ixx
         EventMouse.ixx
         Events.ixx
+        EventText.ixx
         EventTouch.ixx
         EventWindow.ixx
         Font.ixx
@@ -120,6 +121,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         ViewMapping.ixx
         Viewport.ixx
         Window.ixx
+        WindowFlags.ixx
         WindowOptions.ixx
 )
 

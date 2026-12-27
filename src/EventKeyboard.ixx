@@ -158,6 +158,9 @@ export namespace fungl
 
         Type type{Type::Pressed};
         Key key{Key::Unknown};
+        // The key's unshifted character under the active layout, or zero if it produces none.
+        // Non-Latin layouts report Latin letters. Browsers report the modified character.
+        char32_t character{};
         std::uint32_t device{};
         bool repeat{};
         bool shift{};

@@ -155,6 +155,16 @@ namespace fungl::detail
         return keys;
     }();
 
+    namespace
+    {
+        // Masked keycodes name keys without a character. Those below space and Delete are control codes.
+        [[nodiscard]] constexpr auto KeyCharacter(SDL_Keycode key) noexcept -> char32_t
+        {
+            const bool printable = (key & (SDLK_SCANCODE_MASK | SDLK_EXTENDED_MASK)) == 0 && key >= SDLK_SPACE && key != SDLK_DELETE;
+            return printable ? static_cast<char32_t>(key) : U'\0';
+        }
+    }
+
     [[nodiscard]] extern auto KeyboardEvent(const SDL_KeyboardEvent& event) noexcept -> EventKeyboard
     {
         const bool pressed = event.type == SDL_EVENT_KEY_DOWN;
@@ -162,6 +172,7 @@ namespace fungl::detail
         return {
             .type = pressed ? EventKeyboard::Type::Pressed : EventKeyboard::Type::Released,
             .key = index < std::size(KeyboardKeys) ? KeyboardKeys[index] : EventKeyboard::Key::Unknown,
+            .character = KeyCharacter(event.key),
             .device = event.which,
             .repeat = pressed && event.repeat,
             .shift = (event.mod & SDL_KMOD_SHIFT) != 0,

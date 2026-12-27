@@ -36,4 +36,5 @@ export import :triangle;
 export import :view_mapping;
 export import :viewport;
 export import :window;
+export import :window_flags;
 export import :window_options;

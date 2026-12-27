@@ -73,6 +73,7 @@ GPU_TEST_F(EventKeyboard, PreservesPhysicalKeysRepeatAndModifierSnapshots)
     for (const auto& key : events())
     {
         EXPECT_EQ(key.key, fungl::EventKeyboard::Key::A);
+        EXPECT_EQ(key.character, U'q');
     }
 
     const auto& pressed = events().front();
@@ -123,5 +124,41 @@ GPU_TEST_F(EventKeyboard, DistinguishesNavigationFunctionAndKeypadKeys)
     for (auto&& [event, key] : std::views::zip(events(), keys))
     {
         EXPECT_EQ(event.key, key.second);
+    }
+}
+
+GPU_TEST_F(EventKeyboard, LeavesTheCharacterEmptyWithoutAKeycode)
+{
+    auto event = press(SDL_SCANCODE_A);
+    ASSERT_TRUE(SDL_PushEvent(&event)) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_EQ(std::size(events()), 1U);
+    EXPECT_EQ(events().front().character, U'\0');
+}
+
+GPU_TEST_F(EventKeyboard, ReportsTheCharacterOfTheKeycode)
+{
+    constexpr SDL_Keycode eAcute = 0xE9;
+    constexpr std::array keys{
+        std::pair{SDL_Keycode{SDLK_V}, U'v'},          std::pair{SDL_Keycode{SDLK_SPACE}, U' '},     std::pair{eAcute, U'\u00e9'},
+        std::pair{SDL_Keycode{SDLK_F2}, U'\0'},        std::pair{SDL_Keycode{SDLK_LEFT}, U'\0'},     std::pair{SDL_Keycode{SDLK_RETURN}, U'\0'},
+        std::pair{SDL_Keycode{SDLK_BACKSPACE}, U'\0'}, std::pair{SDL_Keycode{SDLK_TAB}, U'\0'},      std::pair{SDL_Keycode{SDLK_DELETE}, U'\0'},
+        std::pair{SDL_Keycode{SDLK_ESCAPE}, U'\0'},    std::pair{SDL_Keycode{SDLK_KP_ENTER}, U'\0'},
+    };
+
+    for (const auto& key : keys)
+    {
+        auto event = press(SDL_SCANCODE_A);
+        event.key.key = key.first;
+        ASSERT_TRUE(SDL_PushEvent(&event)) << SDL_GetError();
+    }
+
+    const auto result = window().processEvents();
+    ASSERT_TRUE(result) << result.error().message;
+    ASSERT_EQ(std::size(events()), std::size(keys));
+
+    for (auto&& [event, key] : std::views::zip(events(), keys))
+    {
+        EXPECT_EQ(event.character, key.second);
     }
 }

@@ -114,6 +114,29 @@ namespace
         ASSERT_TRUE(window.display());
     }
 
+    // Put back the user's clipboard text, even when an assertion returns early.
+    class ClipboardGuard
+    {
+    public:
+        ClipboardGuard() = default;
+
+        ~ClipboardGuard()
+        {
+            if (previous_)
+            {
+                SDL_SetClipboardText(previous_.get());
+            }
+        }
+
+        ClipboardGuard(const ClipboardGuard&) = delete;
+        ClipboardGuard(ClipboardGuard&&) = delete;
+        auto operator=(const ClipboardGuard&) -> ClipboardGuard& = delete;
+        auto operator=(ClipboardGuard&&) -> ClipboardGuard& = delete;
+
+    private:
+        std::unique_ptr<char, decltype(&SDL_free)> previous_{SDL_GetClipboardText(), SDL_free};
+    };
+
     class Window : public test::InputWindow
     {
     protected:
@@ -155,6 +178,159 @@ UNIT_TEST(Window, ReportsVideoInitializationFailureWithoutOpeningAWindow)
     EXPECT_EQ(failed.error().code, fungl::ErrorCode::InitializationFailed);
     EXPECT_FALSE(std::empty(failed.error().message));
     EXPECT_FALSE(SDL_WasInit(SDL_INIT_VIDEO));
+}
+
+UNIT_TEST(Window, RejectsNonPositiveSizeBeforeInitializingVideo)
+{
+    ASSERT_FALSE(SDL_WasInit(SDL_INIT_VIDEO));
+
+    for (const auto invalid : {fungl::Size{.width = 0, .height = 360}, fungl::Size{.width = 640, .height = -1}})
+    {
+        const auto failed = fungl::Window::create({.size = invalid});
+        ASSERT_FALSE(failed);
+        EXPECT_EQ(failed.error().code, fungl::ErrorCode::WindowCreationFailed);
+        EXPECT_FALSE(std::empty(failed.error().message));
+    }
+
+    EXPECT_FALSE(SDL_WasInit(SDL_INIT_VIDEO));
+}
+
+UNIT_TEST(Window, RejectsATitleWithAnEmbeddedNullBeforeInitializingVideo)
+{
+    ASSERT_FALSE(SDL_WasInit(SDL_INIT_VIDEO));
+    const auto failed = fungl::Window::create({.title = std::string{"a\0b", 3}});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, fungl::ErrorCode::WindowCreationFailed);
+    EXPECT_FALSE(std::empty(failed.error().message));
+    EXPECT_FALSE(SDL_WasInit(SDL_INIT_VIDEO));
+}
+
+GPU_TEST_F(Window, OpensWithDefaultOptions)
+{
+    auto* const handle = SDL_GetWindowFromID(windowId());
+    ASSERT_NE(handle, nullptr);
+    EXPECT_STREQ(SDL_GetWindowTitle(handle), "fungl");
+    const auto size = window().size();
+    ASSERT_TRUE(size) << size.error().message;
+    EXPECT_EQ(*size, (fungl::Size{.width = 1280, .height = 720}));
+    EXPECT_NE(SDL_GetWindowFlags(handle) & SDL_WINDOW_RESIZABLE, 0U);
+}
+
+GPU_TEST_F(Window, AppliesCreationOptions)
+{
+    constexpr fungl::Size requested{.width = 640, .height = 360};
+    auto other = fungl::Window::create({.title = "Options", .size = requested, .flags = fungl::WindowFlags::None});
+    ASSERT_TRUE(other) << other.error().message;
+    int count{};
+    const WindowList windows{SDL_GetWindows(&count), SDL_free};
+    ASSERT_TRUE(windows) << SDL_GetError();
+    ASSERT_EQ(count, 2);
+    const std::span handles{windows.get(), 2};
+    auto* const fixture = SDL_GetWindowFromID(windowId());
+    auto* const handle = handles.front() == fixture ? handles.back() : handles.front();
+    ASSERT_NE(handle, nullptr);
+    EXPECT_STREQ(SDL_GetWindowTitle(handle), "Options");
+    const auto size = other->size();
+    ASSERT_TRUE(size) << size.error().message;
+    EXPECT_EQ(*size, requested);
+    EXPECT_EQ(SDL_GetWindowFlags(handle) & SDL_WINDOW_RESIZABLE, 0U);
+}
+
+GPU_TEST_F(Window, ChangesTheTitle)
+{
+    auto* const handle = SDL_GetWindowFromID(windowId());
+    ASSERT_NE(handle, nullptr);
+    ASSERT_TRUE(window().setTitle("Renamed"));
+    EXPECT_STREQ(SDL_GetWindowTitle(handle), "Renamed");
+
+    const auto failed = window().setTitle(std::string_view{"a\0b", 3});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, fungl::ErrorCode::WindowOperationFailed);
+    EXPECT_STREQ(SDL_GetWindowTitle(handle), "Renamed");
+}
+
+GPU_TEST_F(Window, IgnoresSettersOnAClosedWindow)
+{
+    // Keep SDL running so the live window can show that nothing changed.
+    auto moved = std::move(window());
+    auto* const handle = SDL_GetWindowFromID(windowId());
+    ASSERT_NE(handle, nullptr);
+    const bool cursorVisible = SDL_CursorVisible();
+
+    EXPECT_TRUE(window().setTitle("Ignored"));
+    EXPECT_TRUE(window().setTitle(std::string_view{"a\0b", 3}));
+    EXPECT_TRUE(window().setFullscreen(true));
+    EXPECT_TRUE(window().setCursorVisible(!cursorVisible));
+    EXPECT_TRUE(window().setRelativeMouse(true));
+    EXPECT_TRUE(window().setTextInput(true));
+
+    EXPECT_STREQ(SDL_GetWindowTitle(handle), "fungl");
+    EXPECT_EQ(SDL_GetWindowFlags(handle) & SDL_WINDOW_FULLSCREEN, 0U);
+    EXPECT_EQ(SDL_CursorVisible(), cursorVisible);
+    EXPECT_FALSE(SDL_GetWindowRelativeMouseMode(handle));
+    EXPECT_FALSE(SDL_TextInputActive(handle));
+
+    moved.close();
+    EXPECT_TRUE(moved.setTitle("Ignored"));
+    EXPECT_TRUE(moved.setFullscreen(true));
+    EXPECT_TRUE(moved.setCursorVisible(false));
+    EXPECT_TRUE(moved.setRelativeMouse(true));
+    EXPECT_TRUE(moved.setTextInput(true));
+}
+
+GPU_TEST_F(Window, RoundTripsClipboardText)
+{
+    // The fixture window keeps SDL video running until the guard restores the text.
+    const ClipboardGuard guard;
+    ASSERT_TRUE(window().setClipboardText("fungl \xC3\xA9"));
+    auto text = window().getClipboardText();
+    ASSERT_TRUE(text) << text.error().message;
+    EXPECT_EQ(*text, "fungl \xC3\xA9");
+
+    const auto failed = window().setClipboardText(std::string_view{"a\0b", 3});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, fungl::ErrorCode::WindowOperationFailed);
+
+    auto closed = fungl::Window::create();
+    ASSERT_TRUE(closed) << closed.error().message;
+    closed->close();
+    EXPECT_TRUE(closed->setClipboardText("ignored"));
+    const auto ignored = closed->getClipboardText();
+    ASSERT_TRUE(ignored) << ignored.error().message;
+    EXPECT_TRUE(std::empty(*ignored));
+
+    text = window().getClipboardText();
+    ASSERT_TRUE(text) << text.error().message;
+    EXPECT_EQ(*text, "fungl \xC3\xA9");
+
+    ASSERT_TRUE(window().setClipboardText(""));
+    text = window().getClipboardText();
+    ASSERT_TRUE(text) << text.error().message;
+    EXPECT_TRUE(std::empty(*text));
+}
+
+GPU_TEST_F(Window, KeepsAWindowedWindowWindowed)
+{
+    // Entering fullscreen is asynchronous and depends on the window manager.
+    EXPECT_TRUE(window().setFullscreen(false));
+}
+
+GPU_TEST_F(Window, TogglesCursorVisibility)
+{
+    EXPECT_TRUE(window().setCursorVisible(false));
+    EXPECT_FALSE(SDL_CursorVisible());
+    EXPECT_TRUE(window().setCursorVisible(true));
+    EXPECT_TRUE(SDL_CursorVisible());
+}
+
+GPU_TEST_F(Window, TogglesRelativeMouseMode)
+{
+    auto* const handle = SDL_GetWindowFromID(windowId());
+    ASSERT_NE(handle, nullptr);
+    EXPECT_TRUE(window().setRelativeMouse(true));
+    EXPECT_TRUE(SDL_GetWindowRelativeMouseMode(handle));
+    EXPECT_TRUE(window().setRelativeMouse(false));
+    EXPECT_FALSE(SDL_GetWindowRelativeMouseMode(handle));
 }
 
 GPU_TEST_F(Window, CreatesAnOpenWindowAndClosesIdempotently)

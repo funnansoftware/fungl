@@ -65,6 +65,7 @@ else()
         EventGamepad.test.cpp
         EventKeyboard.test.cpp
         EventMouse.test.cpp
+        EventText.test.cpp
         EventTouch.test.cpp
         RenderScope.test.cpp
         RenderState.test.cpp
@@ -117,6 +118,7 @@ target_sources(${discovery_target} PRIVATE
     Text.test.cpp
     Texture.test.cpp
     Transform2D.test.cpp
+    WindowFlags.test.cpp
     support/ExpectVertex.cpp
     support/House.cpp
 )

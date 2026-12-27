@@ -30,12 +30,22 @@ namespace fungl
 
         namespace
         {
-            [[nodiscard]] auto CreateClaimedWindow(SDL_GPUDevice* device) -> std::expected<ClaimedWindow, Error>
+            [[nodiscard]] auto CreateClaimedWindow(SDL_GPUDevice* device, const WindowOptions& options) -> std::expected<ClaimedWindow, Error>
             {
-                constexpr Size initialSize{.width = 1280, .height = 720};
-                constexpr auto flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+                SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
+
+                if ((options.flags & WindowFlags::Resizable) != WindowFlags::None)
+                {
+                    flags |= SDL_WINDOW_RESIZABLE;
+                }
+
+                if ((options.flags & WindowFlags::Fullscreen) != WindowFlags::None)
+                {
+                    flags |= SDL_WINDOW_FULLSCREEN;
+                }
+
                 std::unique_ptr<SDL_Window, SDLDeleter<SDL_DestroyWindow>> window{
-                    SDL_CreateWindow("fungl", initialSize.width, initialSize.height, flags)};
+                    SDL_CreateWindow(options.title.c_str(), options.size.width, options.size.height, flags)};
 
                 if (!window)
                 {
@@ -63,9 +73,19 @@ namespace fungl
 
     auto Window::create(WindowOptions options) -> std::expected<Window, Error>
     {
+        if (options.size.width <= 0 || options.size.height <= 0)
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = "Window dimensions must be positive"}};
+        }
+
         if (options.logicalSize && (options.logicalSize->width <= 0 || options.logicalSize->height <= 0))
         {
             return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = "Logical dimensions must be positive"}};
+        }
+
+        if (options.title.contains('\0'))
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = "Window title must not contain a null byte"}};
         }
 
         auto context = Context::acquire();
@@ -76,7 +96,7 @@ namespace fungl
         }
 
         auto* const device = (*context)->device.get();
-        auto window = detail::CreateClaimedWindow(device);
+        auto window = detail::CreateClaimedWindow(device, options);
 
         if (!window)
         {
@@ -149,6 +169,116 @@ namespace fungl
         }
 
         return surface_->size();
+    }
+
+    auto Window::setTitle(std::string_view title) -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        if (title.contains('\0'))
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "Window title must not contain a null byte"}};
+        }
+
+        if (!SDL_SetWindowTitle(surface_->window.get(), std::string{title}.c_str()))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetWindowTitle");
+        }
+
+        return {};
+    }
+
+    auto Window::setFullscreen(bool fullscreen) -> std::expected<void, Error>
+    {
+        if (isOpen() && !SDL_SetWindowFullscreen(surface_->window.get(), fullscreen))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetWindowFullscreen");
+        }
+
+        return {};
+    }
+
+    auto Window::setCursorVisible(bool visible) const -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        if (!(visible ? SDL_ShowCursor() : SDL_HideCursor()))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, visible ? "SDL_ShowCursor" : "SDL_HideCursor");
+        }
+
+        return {};
+    }
+
+    auto Window::setRelativeMouse(bool enabled) -> std::expected<void, Error>
+    {
+        if (isOpen() && !SDL_SetWindowRelativeMouseMode(surface_->window.get(), enabled))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetWindowRelativeMouseMode");
+        }
+
+        return {};
+    }
+
+    auto Window::setTextInput(bool enabled) -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        auto* const window = surface_->window.get();
+
+        if (!(enabled ? SDL_StartTextInput(window) : SDL_StopTextInput(window)))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, enabled ? "SDL_StartTextInput" : "SDL_StopTextInput");
+        }
+
+        return {};
+    }
+
+    auto Window::getClipboardText() const -> std::expected<std::string, Error>
+    {
+        if (!isOpen())
+        {
+            return std::string{};
+        }
+
+        // SDL also returns an empty string when it cannot read the clipboard.
+        const std::unique_ptr<char, detail::SDLDeleter<SDL_free>> text{SDL_GetClipboardText()};
+
+        if (!text)
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_GetClipboardText");
+        }
+
+        return std::string{text.get()};
+    }
+
+    auto Window::setClipboardText(std::string_view text) const -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        if (text.contains('\0'))
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "Clipboard text must not contain a null byte"}};
+        }
+
+        if (!SDL_SetClipboardText(std::string{text}.c_str()))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetClipboardText");
+        }
+
+        return {};
     }
 
     auto Window::handleEvent(std::nullptr_t) noexcept -> void

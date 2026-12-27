@@ -2,16 +2,11 @@
 
 Benchmark::Benchmark()
 {
-    SDL_KeyboardEvent backspace{};
-    backspace.key = SDLK_BACKSPACE;
-    SDL_KeyboardEvent erase{};
-    erase.key = SDLK_DELETE;
-    SDL_KeyboardEvent paste{};
-    paste.key = SDLK_F2;
-    SDL_MouseWheelEvent scroll{};
+    using Key = fungl::EventKeyboard::Key;
     // Scroll up through the pasted rows even if the input file was empty.
-    scroll.y = 1;
-    actions_ = {std::string{"x"}, backspace, erase, paste, scroll};
+    const fungl::EventMouse scroll{.type = fungl::EventMouse::Type::WheelScrolled, .delta = {.y = 1}};
+    actions_ = {std::string{"x"}, fungl::EventKeyboard{.key = Key::Backspace}, fungl::EventKeyboard{.key = Key::Delete},
+                fungl::EventKeyboard{.key = Key::F2}, scroll};
 }
 
 auto Benchmark::script(std::vector<Input::Action>& actions) const -> void
