@@ -34,12 +34,12 @@ namespace fungl
             {
                 SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
 
-                if ((options.flags & WindowFlags::Resizable) != WindowFlags::None)
+                if (options.flags.test(WindowFlags::Resizable))
                 {
                     flags |= SDL_WINDOW_RESIZABLE;
                 }
 
-                if ((options.flags & WindowFlags::Fullscreen) != WindowFlags::None)
+                if (options.flags.test(WindowFlags::Fullscreen))
                 {
                     flags |= SDL_WINDOW_FULLSCREEN;
                 }

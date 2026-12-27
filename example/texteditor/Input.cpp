@@ -109,12 +109,15 @@ auto Input::take([[maybe_unused]] const fungl::Window& window) -> std::vector<Ac
     drainPastes();
     auto actions = std::exchange(actions_, {});
 #ifndef __EMSCRIPTEN__
+    using enum fungl::EventKeyboard::Modifiers;
+
     // Read the clipboard once per paste, outside event dispatch. AltGr can also set Ctrl.
     for (auto& action : actions)
     {
         const auto* pressed = std::get_if<fungl::EventKeyboard>(&action);
 
-        if (pressed != nullptr && pressed->character == U'v' && (pressed->control || pressed->super) && !pressed->alt && !pressed->altGr)
+        if (pressed != nullptr && pressed->character == U'v' && pressed->modifiers.test({Control, Super}, fungl::FlagMatch::Any)
+            && !pressed->modifiers.test({Alt, AltGr}, fungl::FlagMatch::Any))
         {
             action = Paste{.text = window.getClipboardText().value_or("")};
         }

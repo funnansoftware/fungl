@@ -86,11 +86,20 @@ auto window = fungl::Window::create({
 - `title` is UTF-8 and defaults to `"fungl"`.
 - `size` is the initial size in window units and defaults to 1280 × 720.
 - `logicalSize` fits a [fixed layout](#moving-the-view).
-- `flags` defaults to `WindowFlags::Resizable`. Combine flags with `|`.
+- `flags` defaults to `WindowFlags::Resizable`.
   `WindowFlags::None` gives a fixed-size window and `WindowFlags::Fullscreen`
   opens a borderless desktop fullscreen window. Setting `flags` replaces the
-  default, so write `WindowFlags::Resizable | WindowFlags::Fullscreen` to keep
-  both.
+  default. To keep both flags, use
+  `.flags = {WindowFlags::Resizable, WindowFlags::Fullscreen}` or call
+  `options.flags.set(WindowFlags::Fullscreen)` on the default options.
+
+Window options and keyboard modifiers use [`EnumFlags<T>`](src/EnumFlags.ixx).
+You can use it with any scoped enum whose individual flags each occupy one
+bit. Pass a single flag or a braced list to `set()`, `reset()` or `test()`.
+Calling `reset()` without arguments clears every flag.
+By default, `test()` requires all the requested flags (`fungl::FlagMatch::All`).
+Pass `fungl::FlagMatch::Any` as the second argument to match at least one.
+An empty query always returns false. Use `empty()` to check for no flags.
 
 A nonpositive `size` or `logicalSize`, or a title containing a null byte,
 fails with `WindowCreationFailed`.
@@ -175,11 +184,16 @@ Events queued by a handler wait until the next poll.
   scrolls right and positive `delta.y` scrolls up.
 - [EventKeyboard](src/EventKeyboard.ixx) reports physical key positions
   named for a US keyboard, with `Pressed` and `Released` events. Repeated
-  presses have `repeat` set. Each event carries the modifier and lock state
-  at the time of the event. `character` holds the key's unshifted character
-  under the active layout, or zero if it produces none. Use it for shortcuts
-  and key labels. Non-Latin layouts report Latin letters, a French number row
-  reports digits, and browsers report the modified character.
+  presses have `repeat` set. Each event captures the active modifiers and
+  locks in `modifiers`, an `EnumFlags<EventKeyboard::Modifiers>`. With
+  `using enum fungl::EventKeyboard::Modifiers;`, the check
+  `key.modifiers.test({Control, Super}, fungl::FlagMatch::Any)` matches
+  either key, even when other modifiers are active. Left and right keys
+  share a flag.
+  `character` holds the key's unshifted character under the active layout,
+  or zero if it produces none. Use it for shortcuts and key labels.
+  Non-Latin layouts report Latin letters, a French number row reports
+  digits, and browsers report the modified character.
 - [EventText](src/EventText.ixx) carries committed UTF-8 `text` with the
   keyboard layout and any input method applied. It is off by default. Call
   `setTextInput(true)` to receive it, which shows the on-screen keyboard on

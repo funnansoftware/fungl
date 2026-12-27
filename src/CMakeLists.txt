@@ -77,6 +77,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         Drawable.ixx
         DrawList.ixx
         Ellipse.ixx
+        EnumFlags.ixx
         Error.ixx
         EventGamepad.ixx
         EventHandler.ixx

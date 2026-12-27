@@ -1,6 +1,7 @@
 export module fungl:event_keyboard;
 
 import std;
+export import :enum_flags;
 
 export namespace fungl
 {
@@ -156,20 +157,27 @@ export namespace fungl
             MediaPreviousTrack,
         };
 
-        Type type{Type::Pressed};
-        Key key{Key::Unknown};
+        // Either side of a modifier key sets the same flag.
+        enum class Modifiers : std::uint8_t
+        {
+            None = 0b00000000,
+            Shift = 0b00000001,
+            Control = 0b00000010,
+            Alt = 0b00000100,
+            Super = 0b00001000,
+            CapsLock = 0b00010000,
+            NumLock = 0b00100000,
+            ScrollLock = 0b01000000,
+            AltGr = 0b10000000
+        };
+
         // The key's unshifted character under the active layout, or zero if it produces none.
         // Non-Latin layouts report Latin letters. Browsers report the modified character.
         char32_t character{};
         std::uint32_t device{};
+        Type type{Type::Pressed};
+        Key key{Key::Unknown};
+        EnumFlags<Modifiers> modifiers{};
         bool repeat{};
-        bool shift{};
-        bool control{};
-        bool alt{};
-        bool super{};
-        bool capsLock{};
-        bool numLock{};
-        bool scrollLock{};
-        bool altGr{};
     };
 }

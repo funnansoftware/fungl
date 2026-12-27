@@ -7,23 +7,19 @@ namespace
 {
     using fungl::WindowFlags;
 
-    constexpr auto Both = WindowFlags::Resizable | WindowFlags::Fullscreen;
-
-    static_assert((Both & WindowFlags::Resizable) == WindowFlags::Resizable);
-    static_assert((Both & WindowFlags::Fullscreen) == WindowFlags::Fullscreen);
-    static_assert((WindowFlags::Resizable & WindowFlags::Fullscreen) == WindowFlags::None);
-    static_assert((Both & ~WindowFlags::Resizable) == WindowFlags::Fullscreen);
+    static_assert(!std::invocable<std::bit_or<>, WindowFlags, WindowFlags>);
     static_assert(fungl::WindowOptions{}.flags == WindowFlags::Resizable);
 }
 
-UNIT_TEST(WindowFlags, CompoundAssignmentAddsAndRemovesFlags)
+UNIT_TEST(WindowFlags, ExplicitFlagsReplaceTheDefault)
 {
-    auto flags = WindowFlags::None;
+    const fungl::WindowOptions fixed{.flags = WindowFlags::None};
+    EXPECT_TRUE(std::empty(fixed.flags));
 
-    flags |= WindowFlags::Resizable;
-    EXPECT_EQ(flags, WindowFlags::Resizable);
-    flags |= WindowFlags::Fullscreen;
-    EXPECT_EQ(flags, Both);
-    flags &= ~WindowFlags::Resizable;
-    EXPECT_EQ(flags, WindowFlags::Fullscreen);
+    const fungl::WindowOptions fullscreen{.flags = WindowFlags::Fullscreen};
+    EXPECT_TRUE(fullscreen.flags.test(WindowFlags::Fullscreen));
+    EXPECT_FALSE(fullscreen.flags.test(WindowFlags::Resizable));
+
+    const fungl::WindowOptions both{.flags = {WindowFlags::Resizable, WindowFlags::Fullscreen}};
+    EXPECT_TRUE(both.flags.test({WindowFlags::Resizable, WindowFlags::Fullscreen}));
 }

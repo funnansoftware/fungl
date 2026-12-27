@@ -107,6 +107,7 @@ target_sources(${discovery_target} PRIVATE
     Circle.test.cpp
     DrawList.test.cpp
     Ellipse.test.cpp
+    EnumFlags.test.cpp
     Font.test.cpp
     Image.test.cpp
     Line.test.cpp

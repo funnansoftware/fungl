@@ -65,8 +65,9 @@ namespace
     [[nodiscard]] auto Key(Document& document, View& view, const fungl::EventKeyboard& key, std::string_view paste) -> std::string_view
     {
         using Keys = fungl::EventKeyboard::Key;
+        using enum fungl::EventKeyboard::Modifiers;
         const auto [row, column] = document.caret();
-        const bool shortcut = key.control || key.super;
+        const bool shortcut = key.modifiers.test({Control, Super}, fungl::FlagMatch::Any);
         constexpr auto end = std::string_view::npos;
 
         switch (key.key)

@@ -163,6 +163,27 @@ namespace fungl::detail
             const bool printable = (key & (SDLK_SCANCODE_MASK | SDLK_EXTENDED_MASK)) == 0 && key >= SDLK_SPACE && key != SDLK_DELETE;
             return printable ? static_cast<char32_t>(key) : U'\0';
         }
+
+        [[nodiscard]] constexpr auto KeyModifiers(SDL_Keymod state) noexcept -> EnumFlags<EventKeyboard::Modifiers>
+        {
+            using enum EventKeyboard::Modifiers;
+            constexpr std::array mappings{
+                std::pair{SDL_KMOD_SHIFT, Shift},       std::pair{SDL_KMOD_CTRL, Control},  std::pair{SDL_KMOD_ALT, Alt},
+                std::pair{SDL_KMOD_GUI, Super},         std::pair{SDL_KMOD_CAPS, CapsLock}, std::pair{SDL_KMOD_NUM, NumLock},
+                std::pair{SDL_KMOD_SCROLL, ScrollLock}, std::pair{SDL_KMOD_MODE, AltGr},
+            };
+            EnumFlags<EventKeyboard::Modifiers> modifiers;
+
+            for (const auto& [mask, modifier] : mappings)
+            {
+                if ((state & mask) != 0)
+                {
+                    modifiers.set(modifier);
+                }
+            }
+
+            return modifiers;
+        }
     }
 
     [[nodiscard]] extern auto KeyboardEvent(const SDL_KeyboardEvent& event) noexcept -> EventKeyboard
@@ -170,19 +191,12 @@ namespace fungl::detail
         const bool pressed = event.type == SDL_EVENT_KEY_DOWN;
         const auto index = static_cast<std::size_t>(event.scancode);
         return {
-            .type = pressed ? EventKeyboard::Type::Pressed : EventKeyboard::Type::Released,
-            .key = index < std::size(KeyboardKeys) ? KeyboardKeys[index] : EventKeyboard::Key::Unknown,
             .character = KeyCharacter(event.key),
             .device = event.which,
+            .type = pressed ? EventKeyboard::Type::Pressed : EventKeyboard::Type::Released,
+            .key = index < std::size(KeyboardKeys) ? KeyboardKeys[index] : EventKeyboard::Key::Unknown,
+            .modifiers = KeyModifiers(event.mod),
             .repeat = pressed && event.repeat,
-            .shift = (event.mod & SDL_KMOD_SHIFT) != 0,
-            .control = (event.mod & SDL_KMOD_CTRL) != 0,
-            .alt = (event.mod & SDL_KMOD_ALT) != 0,
-            .super = (event.mod & SDL_KMOD_GUI) != 0,
-            .capsLock = (event.mod & SDL_KMOD_CAPS) != 0,
-            .numLock = (event.mod & SDL_KMOD_NUM) != 0,
-            .scrollLock = (event.mod & SDL_KMOD_SCROLL) != 0,
-            .altGr = (event.mod & SDL_KMOD_MODE) != 0,
         };
     }
 }

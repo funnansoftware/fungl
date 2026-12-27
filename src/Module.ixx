@@ -7,6 +7,7 @@ export import :clip_run;
 export import :draw_list;
 export import :drawable;
 export import :ellipse;
+export import :enum_flags;
 export import :error;
 export import :events;
 export import :font;

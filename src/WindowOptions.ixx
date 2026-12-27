@@ -1,6 +1,7 @@
 export module fungl:window_options;
 
 import std;
+export import :enum_flags;
 import :size;
 export import :window_flags;
 
@@ -19,6 +20,6 @@ export namespace fungl
         // Fit and center a fixed layout. Unset keeps one logical unit per window unit.
         std::optional<Size> logicalSize = std::nullopt;
         // Setting this replaces the default, so include Resizable to keep it.
-        WindowFlags flags{WindowFlags::Resizable};
+        EnumFlags<WindowFlags> flags{WindowFlags::Resizable};
     };
 }
