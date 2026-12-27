@@ -177,7 +177,7 @@ export namespace fungl
         std::uint32_t device{};
         Type type{Type::Pressed};
         Key key{Key::Unknown};
-        EnumFlags<Modifiers> modifiers{};
+        EnumFlags<Modifiers> modifiers{Modifiers::None};
         bool repeat{};
     };
 }
