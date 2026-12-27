@@ -207,13 +207,20 @@ UNIT_TEST(Window, RejectsATitleWithAnEmbeddedNullBeforeInitializingVideo)
 
 GPU_TEST_F(Window, OpensWithDefaultOptions)
 {
+    constexpr fungl::Size requested{.width = 1280, .height = 720};
+    static_assert(fungl::WindowOptions{}.size == requested);
+
     auto* const handle = SDL_GetWindowFromID(windowId());
     ASSERT_NE(handle, nullptr);
     EXPECT_STREQ(SDL_GetWindowTitle(handle), "fungl");
+    EXPECT_NE(SDL_GetWindowFlags(handle) & SDL_WINDOW_RESIZABLE, 0U);
+
+    // The window manager may shrink the requested size to fit the display.
+    fungl::Size actual{};
+    ASSERT_TRUE(SDL_GetWindowSize(handle, &actual.width, &actual.height)) << SDL_GetError();
     const auto size = window().size();
     ASSERT_TRUE(size) << size.error().message;
-    EXPECT_EQ(*size, (fungl::Size{.width = 1280, .height = 720}));
-    EXPECT_NE(SDL_GetWindowFlags(handle) & SDL_WINDOW_RESIZABLE, 0U);
+    EXPECT_EQ(*size, actual);
 }
 
 GPU_TEST_F(Window, AppliesCreationOptions)
