@@ -70,6 +70,64 @@ and drawing state. The source behaves like a closed window. Move assignment
 releases the destination's previous window. If a handler captures a window by
 reference, register it after moving the window into its final location.
 
+## Window options
+
+Pass `WindowOptions` to choose the window's title and initial state. Unset
+fields keep their defaults.
+
+```cpp
+auto window = fungl::Window::create({
+    .title = "Meteor Courier",
+    .size = {960, 540},
+    .flags = fungl::WindowFlags::None,
+});
+```
+
+- `title` is UTF-8 and defaults to `"fungl"`.
+- `size` is the initial size in window units and defaults to 1280 × 720.
+- `logicalSize` fits a [fixed layout](#moving-the-view).
+- `flags` defaults to `WindowFlags::Resizable`.
+  `WindowFlags::None` gives a fixed-size window and `WindowFlags::Fullscreen`
+  opens a borderless desktop fullscreen window. Setting `flags` replaces the
+  default. To keep both flags, use
+  `.flags = {WindowFlags::Resizable, WindowFlags::Fullscreen}` or call
+  `options.flags.set(WindowFlags::Fullscreen)` on the default options.
+
+Window options and keyboard modifiers use [`EnumFlags<T>`](src/EnumFlags.ixx).
+You can use it with any scoped enum whose individual flags each occupy one
+bit. Pass a single flag or a braced list to `set()`, `reset()` or `test()`.
+Calling `reset()` without arguments clears every flag.
+By default, `test()` requires all the requested flags (`fungl::FlagMatch::All`).
+Pass `fungl::FlagMatch::Any` as the second argument to match at least one.
+An empty query always returns false. Use `empty()` to check for no flags.
+
+A nonpositive `size` or `logicalSize`, or a title containing a null byte,
+fails with `WindowCreationFailed`.
+
+Change an open window with `setTitle()`, `setFullscreen()`,
+`setCursorVisible()`, `setRelativeMouse()`, `setTextInput()` and
+`setClipboardText()`. Each returns `std::expected<void, fungl::Error>`.
+
+```cpp
+if (auto changed = window->setFullscreen(true); !changed)
+{
+    std::cerr << changed.error().message << '\n';
+}
+```
+
+The window system applies a fullscreen request asynchronously and can deny it.
+SDL shares one cursor across all of the application's windows. Relative mouse
+mode hides the cursor and reports unbounded motion through `EventMouse::delta`.
+`setTextInput(true)` starts delivering [text events](#input-events) and shows
+the on-screen keyboard on touch devices. `setTextInput(false)` stops both.
+
+`getClipboardText()` returns the clipboard as UTF-8 in
+`std::expected<std::string, fungl::Error>`, or an empty string when it holds no
+text. `setClipboardText()` replaces it and rejects a null byte.
+
+A closed window ignores these calls and returns success. Its clipboard text is
+empty.
+
 ## Input events
 
 Pass one or more lambdas to `window.handleEvent()`. Each lambda declares
@@ -126,8 +184,20 @@ Events queued by a handler wait until the next poll.
   scrolls right and positive `delta.y` scrolls up.
 - [EventKeyboard](src/EventKeyboard.ixx) reports physical key positions
   named for a US keyboard, with `Pressed` and `Released` events. Repeated
-  presses have `repeat` set. Each event carries the modifier and lock state
-  at the time of the event. Text input is outside this API.
+  presses have `repeat` set. Each event captures the active modifiers and
+  locks in `modifiers`, an `EnumFlags<EventKeyboard::Modifiers>`. With
+  `using enum fungl::EventKeyboard::Modifiers;`, the check
+  `key.modifiers.test({Control, Super}, fungl::FlagMatch::Any)` matches
+  either key, even when other modifiers are active. Left and right keys
+  share a flag.
+  `character` holds the key's unshifted character under the active layout,
+  or zero if it produces none. Use it for shortcuts and key labels.
+  Non-Latin layouts report Latin letters, a French number row reports
+  digits, and browsers report the modified character.
+- [EventText](src/EventText.ixx) carries committed UTF-8 `text` with the
+  keyboard layout and any input method applied. It is off by default. Call
+  `setTextInput(true)` to receive it, which shows the on-screen keyboard on
+  touch devices. Text still being composed by an input method is not reported.
 - [EventGamepad](src/EventGamepad.ixx) identifies a controller by `device`.
   Every open window receives connections, disconnections and remappings.
   New windows also receive a connection for each already open controller.

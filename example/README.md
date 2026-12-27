@@ -213,5 +213,6 @@ Press Ctrl+C in the terminal to stop the server.
   of lines. Its [view](texteditor/View.cpp) reuses one `fungl::Text` per
   visible row and assigns the visible columns directly to `line.text`.
   Inserting or removing lines can shift the rest of the vector. The
-  [input adapter](texteditor/Input.cpp) uses SDL for committed text and
-  editing commands in arrival order, with a browser handler for paste.
+  [input adapter](texteditor/Input.cpp) collects committed text and
+  editing commands from fungl's events in arrival order, with a browser handler
+  for paste.

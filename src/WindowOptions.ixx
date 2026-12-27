@@ -1,13 +1,25 @@
 export module fungl:window_options;
 
 import std;
+export import :enum_flags;
 import :size;
+export import :window_flags;
+
+namespace fungl::detail
+{
+    inline constexpr Size DefaultWindowSize{.width = 1280, .height = 720};
+}
 
 export namespace fungl
 {
     struct WindowOptions
     {
+        std::string title{"fungl"};
+        // Initial size in window units.
+        Size size{detail::DefaultWindowSize};
         // Fit and center a fixed layout. Unset keeps one logical unit per window unit.
         std::optional<Size> logicalSize = std::nullopt;
+        // Setting this replaces the default, so include Resizable to keep it.
+        EnumFlags<WindowFlags> flags{WindowFlags::Resizable};
     };
 }

@@ -77,12 +77,14 @@ target_sources(${PROJECT_NAME} PUBLIC
         Drawable.ixx
         DrawList.ixx
         Ellipse.ixx
+        EnumFlags.ixx
         Error.ixx
         EventGamepad.ixx
         EventHandler.ixx
         EventKeyboard.ixx
         EventMouse.ixx
         Events.ixx
+        EventText.ixx
         EventTouch.ixx
         EventWindow.ixx
         Font.ixx
@@ -120,6 +122,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         ViewMapping.ixx
         Viewport.ixx
         Window.ixx
+        WindowFlags.ixx
         WindowOptions.ixx
 )
 

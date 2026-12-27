@@ -62,28 +62,30 @@ namespace
         return Document{std::string_view{text}.substr(text.starts_with(bom) ? std::size(bom) : 0)};
     }
 
-    [[nodiscard]] auto Key(Document& document, View& view, const SDL_KeyboardEvent& key, std::string_view paste) -> std::string_view
+    [[nodiscard]] auto Key(Document& document, View& view, const fungl::EventKeyboard& key, std::string_view paste) -> std::string_view
     {
+        using Keys = fungl::EventKeyboard::Key;
+        using enum fungl::EventKeyboard::Modifiers;
         const auto [row, column] = document.caret();
-        const bool shortcut = (key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0;
+        const bool shortcut = key.modifiers.test({Control, Super}, fungl::FlagMatch::Any);
         constexpr auto end = std::string_view::npos;
 
         switch (key.key)
         {
-            case SDLK_BACKSPACE:
+            case Keys::Backspace:
                 document.backspace();
                 return "Backspace";
-            case SDLK_DELETE:
+            case Keys::Delete:
                 document.erase();
                 return "Delete";
-            case SDLK_RETURN:
-            case SDLK_KP_ENTER:
+            case Keys::Enter:
+            case Keys::NumpadEnter:
                 document.insert("\n");
                 return "New line";
-            case SDLK_TAB:
+            case Keys::Tab:
                 document.insert("\t");
                 return "Tab";
-            case SDLK_F2:
+            case Keys::F2:
                 if (key.repeat)
                 {
                     return {};
@@ -91,26 +93,26 @@ namespace
 
                 document.insert(paste);
                 return "Paste 1k";
-            case SDLK_LEFT:
+            case Keys::Left:
                 document.left();
                 break;
-            case SDLK_RIGHT:
+            case Keys::Right:
                 document.right();
                 break;
-            case SDLK_UP:
+            case Keys::Up:
                 document.moveTo({.row = row == 0 ? 0 : row - 1, .column = column});
                 break;
-            case SDLK_DOWN:
+            case Keys::Down:
                 document.moveTo({.row = row + 1, .column = column});
                 break;
-            case SDLK_PAGEUP:
-            case SDLK_PAGEDOWN:
-                view.movePage(document, key.key == SDLK_PAGEDOWN);
+            case Keys::PageUp:
+            case Keys::PageDown:
+                view.movePage(document, key.key == Keys::PageDown);
                 break;
-            case SDLK_HOME:
+            case Keys::Home:
                 document.moveTo({.row = shortcut ? 0 : row, .column = 0});
                 break;
-            case SDLK_END:
+            case Keys::End:
                 document.moveTo({.row = shortcut ? end : row, .column = end});
                 break;
             default:
@@ -120,24 +122,30 @@ namespace
         return "Move";
     }
 
-    [[nodiscard]] auto Apply(Document& document, View& view, const Input::Action& action, std::string_view paste) -> std::string_view
+    // The input adapter passes on wheel motion, left presses and drags.
+    [[nodiscard]] auto Mouse(Document& document, View& view, const fungl::EventMouse& mouse) -> std::string_view
     {
-        if (const auto* wheel = std::get_if<SDL_MouseWheelEvent>(&action))
+        if (mouse.type == fungl::EventMouse::Type::WheelScrolled)
         {
-            const auto direction = wheel->direction == SDL_MOUSEWHEEL_FLIPPED ? 1.0F : -1.0F;
-            view.scroll(document, direction * wheel->y * WheelLines);
+            // Positive wheel motion is up, toward the first line.
+            view.scroll(document, -mouse.delta.y * WheelLines);
             return "Scroll";
         }
 
-        if (const auto* button = std::get_if<SDL_MouseButtonEvent>(&action))
+        if (mouse.type == fungl::EventMouse::Type::ButtonPressed)
         {
-            view.press(document, {.x = button->x, .y = button->y});
+            view.press(document, mouse.position);
             return "Click";
         }
 
-        if (const auto* motion = std::get_if<SDL_MouseMotionEvent>(&action))
+        return view.drag(document, mouse.position.y) ? "Scroll" : "";
+    }
+
+    [[nodiscard]] auto Apply(Document& document, View& view, const Input::Action& action, std::string_view paste) -> std::string_view
+    {
+        if (const auto* mouse = std::get_if<fungl::EventMouse>(&action))
         {
-            return view.drag(document, motion->y) ? "Scroll" : "";
+            return Mouse(document, view, *mouse);
         }
 
         if (std::holds_alternative<Input::Release>(action))
@@ -148,7 +156,7 @@ namespace
 
         std::string_view operation;
 
-        if (const auto* key = std::get_if<SDL_KeyboardEvent>(&action))
+        if (const auto* key = std::get_if<fungl::EventKeyboard>(&action))
         {
             operation = Key(document, view, *key, paste);
         }
@@ -238,7 +246,7 @@ try
     View view{FileName(path)};
     Input input;
 
-    if (auto started = input.start(); !started)
+    if (auto started = input.start(*window); !started)
     {
         std::cerr << started.error().message << '\n';
         return 1;
@@ -277,7 +285,7 @@ try
         }
 
         view.resize(*size, *document);
-        auto actions = input.take();
+        auto actions = input.take(*window);
 
         if (benchmark)
         {

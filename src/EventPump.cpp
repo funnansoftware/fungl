@@ -125,6 +125,15 @@ namespace fungl
         return {};
     }
 
+    auto Window::Context::routeText(const SDL_TextInputEvent& event) const -> void
+    {
+        // SDL owns these bytes only for the duration of the event.
+        if (auto* target = findWindow(event.windowID); target != nullptr && event.text != nullptr)
+        {
+            target->events.emplace_back(EventText{.text = event.text});
+        }
+    }
+
     auto Window::Context::pollEvents() -> std::expected<void, Error>
     {
         // A host that initialized gamepads before fungl may have consumed the initial connection events.
@@ -193,6 +202,9 @@ namespace fungl
                 case SDL_EVENT_KEY_DOWN:
                 case SDL_EVENT_KEY_UP:
                     enqueue(event.key.windowID, detail::KeyboardEvent(event.key));
+                    break;
+                case SDL_EVENT_TEXT_INPUT:
+                    routeText(event.text);
                     break;
                 case SDL_EVENT_FINGER_DOWN:
                 case SDL_EVENT_FINGER_MOTION:

@@ -1,7 +1,5 @@
 #pragma once
 
-#include <SDL3/SDL.h>
-
 import std;
 import fungl;
 
@@ -18,22 +16,26 @@ public:
     {
     };
 
-    using Action = std::variant<std::string, SDL_KeyboardEvent, SDL_MouseWheelEvent, SDL_MouseButtonEvent, SDL_MouseMotionEvent, Release, Paste>;
+    using Action = std::variant<std::string, fungl::EventKeyboard, fungl::EventMouse, Release, Paste>;
 
     Input() = default;
-    ~Input();
+    ~Input() = default;
     Input(const Input&) = delete;
     Input(Input&&) = delete;
     auto operator=(const Input&) -> Input& = delete;
     auto operator=(Input&&) -> Input& = delete;
 
-    [[nodiscard]] auto start() -> std::expected<void, fungl::Error>;
-    [[nodiscard]] auto take() -> std::vector<Action>;
+    // Replace the window's event handlers. Keep this object and the window in place while polling.
+    [[nodiscard]] auto start(fungl::Window& window) -> std::expected<void, fungl::Error>;
+    [[nodiscard]] auto take(const fungl::Window& window) -> std::vector<Action>;
 
 private:
-    static auto SDLCALL watch(void* userdata, SDL_Event* event) noexcept -> bool;
+    auto drainPastes() -> void;
+    auto text(const fungl::EventText& event) -> void;
+    auto key(const fungl::EventKeyboard& event) -> void;
+    auto mouse(const fungl::EventMouse& event) -> void;
+    auto focus(fungl::Window& window, const fungl::EventWindow& event) -> void;
 
-    SDL_WindowID window_{};
     std::vector<Action> actions_;
-    std::exception_ptr failure_;
+    bool dragging_{};
 };

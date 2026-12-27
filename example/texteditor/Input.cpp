@@ -11,141 +11,115 @@ EM_JS(char*, NextPaste, (), {
     return pastes.length ? stringToNewUTF8(pastes.shift()) : 0;
 });
 // clang-format on
-
-namespace
-{
-    // A DOM paste can fall between any two SDL events, or be the last input this frame.
-    auto DrainPastes(std::vector<Input::Action>& actions) -> void
-    {
-        while (auto* bytes = NextPaste())
-        {
-            const std::unique_ptr<char, decltype(&std::free)> text{bytes, std::free};
-            actions.emplace_back(Input::Paste{.text = text.get()});
-        }
-    }
-}
 #endif
 
-auto Input::start() -> std::expected<void, fungl::Error>
+auto Input::start(fungl::Window& window) -> std::expected<void, fungl::Error>
 {
-    if (window_ != 0)
+    if (auto started = window.setTextInput(true); !started)
     {
-        return {};
+        return started;
     }
 
-    // The example owns a single window, which may not have keyboard focus yet.
-    int count{};
-    const std::unique_ptr<SDL_Window*, decltype(&SDL_free)> windows{SDL_GetWindows(&count), SDL_free};
-    constexpr auto code = fungl::ErrorCode::WindowOperationFailed;
+    window.handleEvent(
+        [this](const fungl::EventText& event)
+        {
+            drainPastes();
+            text(event);
+        },
+        [this](const fungl::EventKeyboard& event)
+        {
+            drainPastes();
+            key(event);
+        },
+        [this](const fungl::EventMouse& event)
+        {
+            drainPastes();
+            mouse(event);
+        },
+        [this, &window](const fungl::EventWindow& event)
+        {
+            drainPastes();
+            focus(window, event);
+        });
 
-    if (!windows || count != 1)
-    {
-        return std::unexpected{fungl::Error{.code = code, .message = "Text Editor needs one SDL window"}};
-    }
-
-    const auto id = SDL_GetWindowID(*windows);
-
-    if (id == 0 || !SDL_StartTextInput(*windows))
-    {
-        return std::unexpected{fungl::Error{.code = code, .message = SDL_GetError()}};
-    }
-
-    if (!SDL_AddEventWatch(watch, this))
-    {
-        fungl::Error error{.code = code, .message = SDL_GetError()};
-        SDL_StopTextInput(*windows);
-        return std::unexpected{std::move(error)};
-    }
-
-    window_ = id;
     return {};
 }
 
-Input::~Input()
+// A DOM paste can fall between any two events, or be the last input this frame.
+auto Input::drainPastes() -> void
 {
-    // Closing the window during processEvents can already have shut down SDL.
-    if (window_ != 0 && SDL_WasInit(SDL_INIT_EVENTS) != 0)
+#ifdef __EMSCRIPTEN__
+    while (auto* bytes = NextPaste())
     {
-        SDL_RemoveEventWatch(watch, this);
+        const std::unique_ptr<char, decltype(&std::free)> pasted{bytes, std::free};
+        actions_.emplace_back(Paste{.text = pasted.get()});
+    }
+#endif
+}
 
-        if (auto* window = SDL_GetWindowFromID(window_))
-        {
-            SDL_StopTextInput(window);
-        }
+auto Input::text(const fungl::EventText& event) -> void
+{
+    actions_.emplace_back(event.text);
+}
+
+auto Input::key(const fungl::EventKeyboard& event) -> void
+{
+    if (event.type == fungl::EventKeyboard::Type::Pressed)
+    {
+        actions_.emplace_back(event);
     }
 }
 
-auto SDLCALL Input::watch(void* userdata, SDL_Event* event) noexcept -> bool
+auto Input::mouse(const fungl::EventMouse& event) -> void
 {
-    if (!SDL_IsMainThread())
-    {
-        return true;
-    }
+    using Mouse = fungl::EventMouse;
+    const bool left = event.button == Mouse::Button::Left;
 
-    auto& input = *static_cast<Input*>(userdata);
-
-    try
+    if (event.type == Mouse::Type::WheelScrolled || (event.type == Mouse::Type::Moved && dragging_))
     {
-#ifdef __EMSCRIPTEN__
-        DrainPastes(input.actions_);
-#endif
-        if (event->type == SDL_EVENT_TEXT_INPUT && event->text.windowID == input.window_)
-        {
-            // SDL owns these bytes only for the duration of the event.
-            input.actions_.emplace_back(event->text.text);
-        }
-        else if (event->type == SDL_EVENT_KEY_DOWN && event->key.windowID == input.window_)
-        {
-            input.actions_.emplace_back(event->key);
-        }
-        else if (event->type == SDL_EVENT_MOUSE_WHEEL && event->wheel.windowID == input.window_)
-        {
-            input.actions_.emplace_back(event->wheel);
-        }
-        else if (event->type == SDL_EVENT_MOUSE_BUTTON_DOWN && event->button.windowID == input.window_ && event->button.button == SDL_BUTTON_LEFT)
-        {
-            input.actions_.emplace_back(event->button);
-        }
-        else if (event->type == SDL_EVENT_MOUSE_MOTION && event->motion.windowID == input.window_ && (event->motion.state & SDL_BUTTON_LMASK) != 0)
-        {
-            input.actions_.emplace_back(event->motion);
-        }
-        else if ((event->type == SDL_EVENT_MOUSE_BUTTON_UP && event->button.windowID == input.window_ && event->button.button == SDL_BUTTON_LEFT)
-                 || (event->type == SDL_EVENT_WINDOW_FOCUS_LOST && event->window.windowID == input.window_))
-        {
-            input.actions_.emplace_back(Release{});
-        }
+        actions_.emplace_back(event);
     }
-    catch (...)
+    else if (event.type == Mouse::Type::ButtonPressed && left)
     {
-        input.failure_ = std::current_exception();
+        dragging_ = true;
+        actions_.emplace_back(event);
     }
-
-    return true;
+    else if (event.type == Mouse::Type::ButtonReleased && left)
+    {
+        dragging_ = false;
+        actions_.emplace_back(Release{});
+    }
 }
 
-auto Input::take() -> std::vector<Action>
+auto Input::focus(fungl::Window& window, const fungl::EventWindow& event) -> void
 {
-    if (failure_)
+    if (event.type == fungl::EventWindow::Type::Closed)
     {
-        std::rethrow_exception(failure_);
+        window.close();
     }
+    else if (event.type == fungl::EventWindow::Type::LostFocus)
+    {
+        dragging_ = false;
+        actions_.emplace_back(Release{});
+    }
+}
 
-#ifdef __EMSCRIPTEN__
-    DrainPastes(actions_);
-#endif
+auto Input::take([[maybe_unused]] const fungl::Window& window) -> std::vector<Action>
+{
+    drainPastes();
     auto actions = std::exchange(actions_, {});
 #ifndef __EMSCRIPTEN__
-    // Read the clipboard outside the SDL callback. AltGr can also set Ctrl.
+    using enum fungl::EventKeyboard::Modifiers;
+
+    // Read the clipboard once per paste, outside event dispatch. AltGr can also set Ctrl.
     for (auto& action : actions)
     {
-        const auto* key = std::get_if<SDL_KeyboardEvent>(&action);
+        const auto* pressed = std::get_if<fungl::EventKeyboard>(&action);
 
-        if (key != nullptr && key->key == SDLK_V && (key->mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0
-            && (key->mod & (SDL_KMOD_ALT | SDL_KMOD_MODE)) == 0)
+        if (pressed != nullptr && pressed->character == U'v' && pressed->modifiers.test({Control, Super}, fungl::FlagMatch::Any)
+            && !pressed->modifiers.test({Alt, AltGr}, fungl::FlagMatch::Any))
         {
-            const std::unique_ptr<char, decltype(&SDL_free)> text{SDL_GetClipboardText(), SDL_free};
-            action = Paste{.text = text ? text.get() : ""};
+            action = Paste{.text = window.getClipboardText().value_or("")};
         }
     }
 #endif

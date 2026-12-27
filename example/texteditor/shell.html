@@ -15,7 +15,7 @@
         var Module = { canvas: document.getElementById('canvas'), pastes: [] };
         Module.canvas.focus();
 
-        // Let the browser send a paste event before SDL can cancel the shortcut.
+        // Let the browser send a paste event before the canvas can cancel the shortcut.
         window.addEventListener('keydown', event => {
             if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'v') {
                 event.stopImmediatePropagation();

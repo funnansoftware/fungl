@@ -59,7 +59,7 @@ namespace fungl::detail
     [[nodiscard]] extern auto InvokeHandler(F& handler, const Event& event) -> std::expected<bool, Error>
     {
         return std::visit(
-            [&handler]<typename T>(T value) -> std::expected<bool, Error>
+            [&handler]<typename T>(const T& value) -> std::expected<bool, Error>
             {
                 if constexpr (!std::invocable<F&, T>)
                 {
@@ -67,12 +67,12 @@ namespace fungl::detail
                 }
                 else if constexpr (std::is_void_v<std::invoke_result_t<F&, T>>)
                 {
-                    std::invoke(handler, std::move(value));
+                    std::invoke(handler, T{value});
                     return true;
                 }
                 else
                 {
-                    std::expected<void, Error> result = std::invoke(handler, std::move(value));
+                    std::expected<void, Error> result = std::invoke(handler, T{value});
 
                     if (!result)
                     {

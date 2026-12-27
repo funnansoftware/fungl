@@ -53,6 +53,18 @@ export namespace fungl
         auto close() noexcept -> void;
         [[nodiscard]] auto size() const -> std::expected<Size, Error>;
 
+        [[nodiscard]] auto setTitle(std::string_view title) -> std::expected<void, Error>;
+        [[nodiscard]] auto setFullscreen(bool fullscreen) -> std::expected<void, Error>;
+        // SDL shares one cursor across the application's windows.
+        [[nodiscard]] auto setCursorVisible(bool visible) const -> std::expected<void, Error>;
+        // Hides the cursor and reports unbounded motion through EventMouse::delta.
+        [[nodiscard]] auto setRelativeMouse(bool enabled) -> std::expected<void, Error>;
+        // Starts or stops EventText delivery. On touch devices this shows or hides the on-screen keyboard.
+        [[nodiscard]] auto setTextInput(bool enabled) -> std::expected<void, Error>;
+
+        [[nodiscard]] auto getClipboardText() const -> std::expected<std::string, Error>;
+        [[nodiscard]] auto setClipboardText(std::string_view text) const -> std::expected<void, Error>;
+
         [[nodiscard]] auto processEvents() -> std::expected<void, Error>;
         auto sendEvent(const Event& e) -> void;
 
