@@ -67,6 +67,7 @@ else()
         EventMouse.test.cpp
         EventText.test.cpp
         EventTouch.test.cpp
+        EventWindow.test.cpp
         RenderScope.test.cpp
         RenderState.test.cpp
         Shader.test.cpp

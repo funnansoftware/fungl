@@ -230,6 +230,73 @@ Events queued by a handler wait until the next poll.
 Mouse and touch events mark emulated input with `synthetic`. If you handle
 both, use this flag to avoid acting twice on a single gesture.
 
+## Window events
+
+`EventWindow` reports changes to a window. `processEvents()` delivers them in
+arrival order with input.
+
+- `Closed` is a close request.
+- `Resized` means `size()` changed.
+- `Focused` and `LostFocus` report keyboard focus.
+- `RedrawRequested` asks for a frame during a [live resize](#rendering).
+- `Minimized` and `Maximized` follow the window's state. `Restored` brings it back from either.
+- `Shown` and `Hidden` report visibility.
+- `EnteredFullscreen` and `LeftFullscreen` report fullscreen changes.
+- `ScaleChanged` means `displayScale()` changed. `pixelDensity()` may have changed with it.
+- `SafeAreaChanged` means `safeArea()` changed.
+
+The events carry no payload, so ask the window for its new state. A handler that
+accepts `EventWindow` must still call `close()` on `Closed`.
+
+`setFullscreen()` is a request. `EnteredFullscreen` and `LeftFullscreen` report
+the change once the window system has made it.
+
+```cpp
+window->handleEvent(
+    [&window](const fungl::EventWindow& event)
+    {
+        if (event.type == fungl::EventWindow::Type::Closed)
+        {
+            window->close();
+        }
+        else if (event.type == fungl::EventWindow::Type::ScaleChanged)
+        {
+            if (const auto scale = window->displayScale())
+            {
+                std::println("Display scale: {}", *scale);
+            }
+        }
+    });
+```
+
+In a browser, `Hidden` and `Shown` report the tab's visibility. Browsers stop
+animation frames for a hidden tab and `display()` waits for one, so the loop
+pauses there. `Hidden` then arrives together with `Shown` when the tab returns.
+
+### Scale and safe area
+
+`size()` and pointer events use window units, and a high-density screen has more
+than one pixel per unit.
+
+- `pixelDensity()` is the number of pixels per window unit.
+- `displayScale()` is the pixel density times the user's display scaling. Use it to size content.
+- `safeArea()` is the `Viewport` clear of notches, rounded corners and system bars.
+
+Each returns `std::expected`. A closed window reports zero or an empty area.
+
+`safeArea()` is in window units, like pointer events. With a
+[`logicalSize` layout](#moving-the-view), map its corners through
+`viewMapping()` before using them as layout coordinates. Without one, pass it
+to a `RenderScope` as the viewport.
+
+```cpp
+if (const auto area = window->safeArea())
+{
+    const fungl::RenderScope safe{*window, {.viewport = *area}};
+    window->draw(healthBar);
+}
+```
+
 ## Drawing shapes
 
 Use `clear(color)` to start a frame, `draw(shape)` to record each shape in
