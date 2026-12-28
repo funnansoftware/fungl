@@ -205,6 +205,57 @@ namespace fungl
         return surface_->size();
     }
 
+    auto Window::pixelDensity() const -> std::expected<float, Error>
+    {
+        if (!isOpen())
+        {
+            return 0.0F;
+        }
+
+        const float density = SDL_GetWindowPixelDensity(surface_->window.get());
+
+        if (density == 0.0F)
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_GetWindowPixelDensity");
+        }
+
+        return density;
+    }
+
+    auto Window::displayScale() const -> std::expected<float, Error>
+    {
+        if (!isOpen())
+        {
+            return 0.0F;
+        }
+
+        const float scale = SDL_GetWindowDisplayScale(surface_->window.get());
+
+        if (scale == 0.0F)
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_GetWindowDisplayScale");
+        }
+
+        return scale;
+    }
+
+    auto Window::safeArea() const -> std::expected<Viewport, Error>
+    {
+        if (!isOpen())
+        {
+            return Viewport{};
+        }
+
+        SDL_Rect area{};
+
+        if (!SDL_GetWindowSafeArea(surface_->window.get(), &area))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_GetWindowSafeArea");
+        }
+
+        return Viewport{.position = {.x = static_cast<float>(area.x), .y = static_cast<float>(area.y)}, .size = {.width = area.w, .height = area.h}};
+    }
+
     auto Window::setTitle(std::string_view title) -> std::expected<void, Error>
     {
         if (!isOpen())

@@ -15,6 +15,38 @@ import :surface;
 
 namespace fungl
 {
+    namespace
+    {
+        [[nodiscard]] auto WindowStateType(Uint32 type) noexcept -> std::optional<EventWindow::Type>
+        {
+            using enum EventWindow::Type;
+
+            switch (type)
+            {
+                case SDL_EVENT_WINDOW_MINIMIZED:
+                    return Minimized;
+                case SDL_EVENT_WINDOW_MAXIMIZED:
+                    return Maximized;
+                case SDL_EVENT_WINDOW_RESTORED:
+                    return Restored;
+                case SDL_EVENT_WINDOW_SHOWN:
+                    return Shown;
+                case SDL_EVENT_WINDOW_HIDDEN:
+                    return Hidden;
+                case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+                    return EnteredFullscreen;
+                case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
+                    return LeftFullscreen;
+                case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+                    return ScaleChanged;
+                case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
+                    return SafeAreaChanged;
+                default:
+                    return std::nullopt;
+            }
+        }
+    }
+
     auto Window::Context::findWindow(SDL_WindowID id) const -> Surface*
     {
         const auto it = windows.find(id);
@@ -134,6 +166,21 @@ namespace fungl
         }
     }
 
+    auto Window::Context::routeWindowState(const SDL_Event& event) const -> void
+    {
+        const auto type = WindowStateType(event.type);
+
+        if (!type)
+        {
+            return;
+        }
+
+        if (auto* target = findWindow(event.window.windowID))
+        {
+            target->events.emplace_back(EventWindow{*type});
+        }
+    }
+
     auto Window::Context::pollEvents() -> std::expected<void, Error>
     {
         // A host that initialized gamepads before fungl may have consumed the initial connection events.
@@ -236,6 +283,7 @@ namespace fungl
 
                     break;
                 default:
+                    routeWindowState(event);
                     break;
             }
         }

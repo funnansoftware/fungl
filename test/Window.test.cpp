@@ -123,6 +123,19 @@ namespace
         }
     }
 
+    auto ExpectNoScaleOrSafeArea(const fungl::Window& window) -> void
+    {
+        const auto density = window.pixelDensity();
+        ASSERT_TRUE(density) << density.error().message;
+        EXPECT_EQ(*density, 0.0F);
+        const auto scale = window.displayScale();
+        ASSERT_TRUE(scale) << scale.error().message;
+        EXPECT_EQ(*scale, 0.0F);
+        const auto area = window.safeArea();
+        ASSERT_TRUE(area) << area.error().message;
+        EXPECT_EQ(*area, fungl::Viewport{});
+    }
+
     // Put back the user's clipboard text, even when an assertion returns early.
     class ClipboardGuard
     {
@@ -250,6 +263,52 @@ GPU_TEST_F(Window, AppliesCreationOptions)
     ASSERT_TRUE(size) << size.error().message;
     EXPECT_EQ(*size, requested);
     EXPECT_EQ(SDL_GetWindowFlags(handle) & SDL_WINDOW_RESIZABLE, 0U);
+}
+
+GPU_TEST_F(Window, ReportsPixelDensityAndDisplayScale)
+{
+    auto* const handle = SDL_GetWindowFromID(windowId());
+    ASSERT_NE(handle, nullptr);
+    const auto density = window().pixelDensity();
+    ASSERT_TRUE(density) << density.error().message;
+    EXPECT_GT(*density, 0.0F);
+    EXPECT_FLOAT_EQ(*density, SDL_GetWindowPixelDensity(handle));
+
+    const auto scale = window().displayScale();
+    ASSERT_TRUE(scale) << scale.error().message;
+    EXPECT_GT(*scale, 0.0F);
+    EXPECT_FLOAT_EQ(*scale, SDL_GetWindowDisplayScale(handle));
+}
+
+GPU_TEST_F(Window, ReportsASafeAreaWithinTheWindow)
+{
+    auto* const handle = SDL_GetWindowFromID(windowId());
+    ASSERT_NE(handle, nullptr);
+    const auto area = window().safeArea();
+    ASSERT_TRUE(area) << area.error().message;
+    SDL_Rect expected{};
+    ASSERT_TRUE(SDL_GetWindowSafeArea(handle, &expected)) << SDL_GetError();
+    const fungl::Point position{.x = static_cast<float>(expected.x), .y = static_cast<float>(expected.y)};
+    EXPECT_EQ(*area, (fungl::Viewport{.position = position, .size = {.width = expected.w, .height = expected.h}}));
+
+    const auto size = window().size();
+    ASSERT_TRUE(size) << size.error().message;
+    EXPECT_GT(area->size.width, 0);
+    EXPECT_GT(area->size.height, 0);
+    EXPECT_GE(area->position.x, 0.0F);
+    EXPECT_GE(area->position.y, 0.0F);
+    EXPECT_LE(area->position.x + static_cast<float>(area->size.width), static_cast<float>(size->width));
+    EXPECT_LE(area->position.y + static_cast<float>(area->size.height), static_cast<float>(size->height));
+}
+
+GPU_TEST_F(Window, ReportsNoScaleOrSafeAreaOnceClosed)
+{
+    auto moved = std::move(window());
+    moved.close();
+
+    // Cover both a moved-from window and a closed one.
+    ExpectNoScaleOrSafeArea(window());
+    ExpectNoScaleOrSafeArea(moved);
 }
 
 GPU_TEST_F(Window, ChangesTheTitle)

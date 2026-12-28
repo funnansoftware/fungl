@@ -13,7 +13,19 @@ export namespace fungl
             Resized,
             Focused,
             LostFocus,
-            RedrawRequested
+            RedrawRequested,
+            Minimized,
+            Maximized,
+            // Back from minimized or maximized.
+            Restored,
+            Shown,
+            Hidden,
+            EnteredFullscreen,
+            LeftFullscreen,
+            // displayScale() changed. pixelDensity() may have changed with it.
+            ScaleChanged,
+            // safeArea() changed.
+            SafeAreaChanged
         };
 
         Type type{Type::Unknown};

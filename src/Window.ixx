@@ -28,6 +28,7 @@ import :shader_binding;
 import :transform_2d;
 import :triangle;
 import :view_mapping;
+import :viewport;
 import :window_options;
 
 namespace fungl::detail
@@ -54,6 +55,12 @@ export namespace fungl
         [[nodiscard]] auto isOpen() const noexcept -> bool;
         auto close() noexcept -> void;
         [[nodiscard]] auto size() const -> std::expected<Size, Error>;
+        // Pixels per window unit. Zero for a closed window.
+        [[nodiscard]] auto pixelDensity() const -> std::expected<float, Error>;
+        // The pixel density times the user's display scaling, for sizing content. Zero for a closed window.
+        [[nodiscard]] auto displayScale() const -> std::expected<float, Error>;
+        // The area clear of notches, rounded corners and system bars, in window units. Empty for a closed window.
+        [[nodiscard]] auto safeArea() const -> std::expected<Viewport, Error>;
 
         [[nodiscard]] auto setTitle(std::string_view title) -> std::expected<void, Error>;
         [[nodiscard]] auto setFullscreen(bool fullscreen) -> std::expected<void, Error>;
