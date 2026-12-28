@@ -17,6 +17,7 @@ public:
     };
 
     using Action = std::variant<std::string, fungl::EventKeyboard, fungl::EventMouse, Release, Paste>;
+    using Redraw = std::function<std::expected<void, fungl::Error>()>;
 
     Input() = default;
     ~Input() = default;
@@ -26,7 +27,7 @@ public:
     auto operator=(Input&&) -> Input& = delete;
 
     // Replace the window's event handlers. Keep this object and the window in place while polling.
-    [[nodiscard]] auto start(fungl::Window& window) -> std::expected<void, fungl::Error>;
+    [[nodiscard]] auto start(fungl::Window& window, Redraw redraw) -> std::expected<void, fungl::Error>;
     [[nodiscard]] auto take(const fungl::Window& window) -> std::vector<Action>;
 
 private:

@@ -83,6 +83,19 @@ auto View::thumb(const Document& document) const -> Thumb
     return {.height = length, .travel = travel, .offset = static_cast<double>(top_) * travel / static_cast<double>(last)};
 }
 
+auto View::resize(const fungl::Window& window, const Document& document) -> std::expected<void, fungl::Error>
+{
+    auto size = window.size();
+
+    if (!size)
+    {
+        return std::unexpected{std::move(size.error())};
+    }
+
+    resize(*size, document);
+    return {};
+}
+
 auto View::resize(fungl::Size size, const Document& document) -> void
 {
     if (size == size_ && page() != 0)
@@ -314,6 +327,24 @@ auto View::draw(fungl::Window& window, const Document& document) -> void
     drawBars(window, document);
 }
 
+auto View::redraw(fungl::Window& window, const Document& document) -> std::expected<void, fungl::Error>
+{
+    if (auto resized = resize(window, document); !resized)
+    {
+        return resized;
+    }
+
+    draw(window, document);
+
+    if (auto displayed = window.display(); !displayed)
+    {
+        return displayed;
+    }
+
+    countFrame();
+    return {};
+}
+
 auto View::report(std::string_view operation, double cpu, double elapsed) -> void
 {
     if (!std::empty(operation))
@@ -321,7 +352,11 @@ auto View::report(std::string_view operation, double cpu, double elapsed) -> voi
         timing_.text = std::format("{}   {:.3f} ms CPU   {:.2f} ms incl. display", operation, cpu, elapsed);
     }
 
-    // Measure completed frames over real time.
+    countFrame();
+}
+
+auto View::countFrame() -> void
+{
     ++frames_;
     constexpr double interval = 0.5;
     const auto now = std::chrono::steady_clock::now();

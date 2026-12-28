@@ -131,6 +131,13 @@ if(TARGET texteditor)
         ../example/texteditor/Document.cpp
         ../example/texteditor/View.cpp
     )
+
+    if(NOT EMSCRIPTEN)
+        target_sources(fungl-tests PRIVATE
+            Input.test.cpp
+            ../example/texteditor/Input.cpp
+        )
+    endif()
 endif()
 
 gtest_discover_tests(${discovery_target}

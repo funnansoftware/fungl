@@ -246,7 +246,10 @@ try
     View view{FileName(path)};
     Input input;
 
-    if (auto started = input.start(*window); !started)
+    // A live resize can pause the main loop. Leave edits and benchmark steps for the next poll.
+    const auto redraw = [&] { return view.redraw(*window, *document); };
+
+    if (auto started = input.start(*window, redraw); !started)
     {
         std::cerr << started.error().message << '\n';
         return 1;
@@ -276,15 +279,12 @@ try
             break;
         }
 
-        const auto size = window->size();
-
-        if (!size)
+        if (auto resized = view.resize(*window, *document); !resized)
         {
-            std::cerr << size.error().message << '\n';
+            std::cerr << resized.error().message << '\n';
             return 1;
         }
 
-        view.resize(*size, *document);
         auto actions = input.take(*window);
 
         if (benchmark)

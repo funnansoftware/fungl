@@ -13,7 +13,7 @@ EM_JS(char*, NextPaste, (), {
 // clang-format on
 #endif
 
-auto Input::start(fungl::Window& window) -> std::expected<void, fungl::Error>
+auto Input::start(fungl::Window& window, Redraw redraw) -> std::expected<void, fungl::Error>
 {
     if (auto started = window.setTextInput(true); !started)
     {
@@ -36,10 +36,16 @@ auto Input::start(fungl::Window& window) -> std::expected<void, fungl::Error>
             drainPastes();
             mouse(event);
         },
-        [this, &window](const fungl::EventWindow& event)
+        [this, &window, redraw = std::move(redraw)](const fungl::EventWindow& event) -> std::expected<void, fungl::Error>
         {
+            if (event.type == fungl::EventWindow::Type::RedrawRequested)
+            {
+                return redraw();
+            }
+
             drainPastes();
             focus(window, event);
+            return {};
         });
 
     return {};
