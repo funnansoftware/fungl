@@ -39,6 +39,7 @@ namespace test
         -> std::expected<fungl::Image, fungl::Error>;
     extern "C++" [[nodiscard]] auto ResolveMapping(fungl::Size windowSize, std::optional<fungl::Size> logicalSize,
                                                    std::initializer_list<fungl::RenderState> states = {}) noexcept -> fungl::ViewMapping;
+    extern "C++" [[nodiscard]] auto PresentWait(std::chrono::nanoseconds elapsed, float refreshRate) noexcept -> std::chrono::nanoseconds;
     extern "C++" [[nodiscard]] auto MapRoot(fungl::Size windowSize, std::optional<fungl::Size> logicalSize, fungl::Size pixels,
                                             std::optional<fungl::Viewport> viewport = {}) noexcept
         -> std::pair<fungl::Transform2D, std::array<int, 4>>;

@@ -26,6 +26,27 @@ namespace fungl::detail
         RenderState local;
         ResolvedState resolved;
     };
+
+    // The rest of one display refresh interval, for pacing a frame that reaches no screen.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
+    [[nodiscard]] auto PresentWait(std::chrono::nanoseconds elapsed, float refreshRate) noexcept -> std::chrono::nanoseconds
+    {
+        constexpr float fallbackRate = 60;
+        // Bounds the wait, and keeps the interval representable for a tiny rate.
+        constexpr float slowestRate = 1;
+        // The negated comparison also catches NaN.
+        const float rate = !(refreshRate > 0) ? fallbackRate : std::max(refreshRate, slowestRate);
+        const auto interval = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>{1.0 / rate});
+
+        // Something else already paces this loop, such as another window's vsync. Topping it
+        // up to a reported rate that is slightly off would drift until that window drops a frame.
+        if (elapsed >= interval / 2)
+        {
+            return std::chrono::nanoseconds::zero();
+        }
+
+        return interval - std::max(elapsed, std::chrono::nanoseconds::zero());
+    }
 }
 
 namespace fungl
@@ -46,6 +67,8 @@ namespace fungl
 
         std::vector<detail::StateEntry> states;
         std::expected<void, Error> redrawResult;
+        // When display() last finished.
+        std::chrono::steady_clock::time_point displayed;
         bool watching{};
         bool redrawing{};
         bool closeRequested{};
@@ -112,7 +135,7 @@ namespace fungl
             return dimensions;
         }
 
-        [[nodiscard]] auto present() -> std::expected<void, Error>
+        [[nodiscard]] auto present() -> std::expected<bool, Error>
         {
             auto windowSize = size();
 
@@ -164,7 +187,11 @@ namespace fungl
                 // Present once, reusing the last submitted frame if the handler didn't draw.
                 if (surface->redrawResult && !surface->closeRequested)
                 {
-                    surface->redrawResult = surface->present();
+                    // Never pace here. Waiting inside SDL's event watch would stall the resize.
+                    if (auto presented = surface->present(); !presented)
+                    {
+                        surface->redrawResult = std::unexpected{std::move(presented.error())};
+                    }
                 }
             }
             catch (...)

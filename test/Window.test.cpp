@@ -114,6 +114,15 @@ namespace
         ASSERT_TRUE(window.display());
     }
 
+    auto DisplayRepeatedly(fungl::Window& window, int calls) -> void
+    {
+        for (const auto call : std::views::iota(0, calls))
+        {
+            const auto shown = window.display();
+            ASSERT_TRUE(shown) << "Call " << call << ": " << shown.error().message;
+        }
+    }
+
     // Put back the user's clipboard text, even when an assertion returns early.
     class ClipboardGuard
     {
@@ -313,6 +322,34 @@ GPU_TEST_F(Window, SwitchesBetweenSupportedPresentModes)
         const auto shown = window().display();
         EXPECT_TRUE(shown) << shown.error().message;
     }
+}
+
+GPU_TEST_F(Window, PacesDisplayWhileHidden)
+{
+    auto* const handle = SDL_GetWindowFromID(windowId());
+    ASSERT_NE(handle, nullptr);
+    constexpr int calls = 10;
+    ASSERT_NO_FATAL_FAILURE(DisplayRepeatedly(window(), calls));
+    ASSERT_TRUE(SDL_HideWindow(handle)) << SDL_GetError();
+    SDL_SyncWindow(handle);
+
+    if ((SDL_GetWindowFlags(handle) & SDL_WINDOW_HIDDEN) == 0)
+    {
+        GTEST_SKIP() << "The window system did not hide the window";
+    }
+
+    constexpr float fallbackRate = 60;
+    const auto* const mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(handle));
+    const float rate = mode != nullptr && mode->refresh_rate > 0 ? mode->refresh_rate : fallbackRate;
+    const std::chrono::duration<double> interval{1.0 / rate};
+
+    const auto start = std::chrono::steady_clock::now();
+
+    ASSERT_NO_FATAL_FAILURE(DisplayRepeatedly(window(), calls));
+
+    // Only a lower bound, so a slow machine cannot fail. The first call may not wait.
+    constexpr double tolerance = 0.9;
+    EXPECT_GE(std::chrono::steady_clock::now() - start, interval * (calls - 1) * tolerance);
 }
 
 GPU_TEST_F(Window, RejectsAPresentModeOutsideTheEnum)

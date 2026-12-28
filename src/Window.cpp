@@ -75,6 +75,24 @@ namespace fungl
 
                 return std::nullopt;
             }
+
+#ifndef __EMSCRIPTEN__
+            // Without a frame on screen, presentation may return early and let a render loop spin.
+            auto PaceFrame(SDL_Window* window, bool drawn, std::chrono::steady_clock::time_point previous) noexcept -> void
+            {
+                const bool concealed = (SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0;
+
+                if (drawn && !concealed)
+                {
+                    return;
+                }
+
+                const auto* const mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+                const float refreshRate = mode != nullptr ? mode->refresh_rate : 0.0F;
+                const auto wait = PresentWait(std::chrono::steady_clock::now() - previous, refreshRate);
+                SDL_DelayPrecise(static_cast<Uint64>(wait.count()));
+            }
+#endif
         }
     }
 
@@ -237,7 +255,7 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "The window does not support this present mode"}};
         }
 
-        // The composition stays SDR, so the swapchain keeps the format that shaders were checked against.
+        // Only the present mode changes. SDL's backends derive the format from the composition, which stays SDR.
         if (!SDL_SetGPUSwapchainParameters(surface_->context->device.get(), surface_->window.get(), SDL_GPU_SWAPCHAINCOMPOSITION_SDR, *native))
         {
             return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetGPUSwapchainParameters");
@@ -817,15 +835,18 @@ namespace fungl
             return {};
         }
 
-        auto result = surface->present();
+        auto drawn = surface->present();
 
-        if (!result)
+        if (!drawn)
         {
-            return result;
+            return std::unexpected{std::move(drawn.error())};
         }
 
 #ifdef __EMSCRIPTEN__
         detail::funglWaitForFrame();
+#else
+        detail::PaceFrame(surface->window.get(), *drawn, surface->displayed);
+        surface->displayed = std::chrono::steady_clock::now();
 #endif
         return {};
     }

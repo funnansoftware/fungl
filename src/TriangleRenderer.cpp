@@ -303,8 +303,9 @@ namespace fungl::detail
             needsUpload_ = !frame_.empty();
         }
 
+        // True when the frame was drawn to a swapchain texture.
         [[nodiscard]] auto present(SDL_GPUDevice* device, SDL_Window* window, Size size, std::optional<Size> logicalSize)
-            -> std::expected<void, Error>
+            -> std::expected<bool, Error>
         {
             CommandBuffer commands{SDL_AcquireGPUCommandBuffer(device), SDL_CancelGPUCommandBuffer};
 
@@ -364,7 +365,7 @@ namespace fungl::detail
                 needsUpload_ = false;
             }
 
-            return recorded;
+            return recorded.transform([drawable] { return drawable; });
         }
 
     private:

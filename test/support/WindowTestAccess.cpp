@@ -238,6 +238,11 @@ namespace test
         return fungl::detail::MakeViewMapping(state, logicalSize);
     }
 
+    extern "C++" auto PresentWait(std::chrono::nanoseconds elapsed, float refreshRate) noexcept -> std::chrono::nanoseconds
+    {
+        return fungl::detail::PresentWait(elapsed, refreshRate);
+    }
+
     extern "C++" auto MapRoot(fungl::Size windowSize, std::optional<fungl::Size> logicalSize, fungl::Size pixels,
                               std::optional<fungl::Viewport> viewport) noexcept -> std::pair<fungl::Transform2D, std::array<int, 4>>
     {
