@@ -44,6 +44,12 @@ namespace fungl::detail
             return SDL_GetGPUSwapchainTextureFormat(surface.context->device.get(), surface.window.get()) == surface.target;
         }
 
+        [[nodiscard]] static auto switchPresentModeForAnotherFormat(Window& window) -> std::expected<void, Error>
+        {
+            // No swapchain has this format, so the switch must be undone.
+            return window.surface_->setPresentMode(SDL_GPU_PRESENTMODE_VSYNC, SDL_GPU_TEXTUREFORMAT_INVALID);
+        }
+
         [[nodiscard]] static auto selectFragmentOrder(Window& window, std::size_t lastOffset) noexcept -> bool
         {
             return window.surface_->pending.selectFragmentOrder(lastOffset);
@@ -202,6 +208,11 @@ namespace test
     extern "C++" auto KeepsSwapchainFormat(const fungl::Window& window) noexcept -> bool
     {
         return fungl::detail::WindowTestAccess::keepsSwapchainFormat(window);
+    }
+
+    extern "C++" auto SwitchPresentModeForAnotherFormat(fungl::Window& window) -> std::expected<void, fungl::Error>
+    {
+        return fungl::detail::WindowTestAccess::switchPresentModeForAnotherFormat(window);
     }
 
     extern "C++" auto SelectFragmentOrder(fungl::Window& window, std::size_t lastOffset) noexcept -> bool

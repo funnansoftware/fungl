@@ -20,6 +20,9 @@ namespace test
     // Shaders are checked against the format captured when the window was created.
     extern "C++" [[nodiscard]] auto KeepsSwapchainFormat(const fungl::Window& window) noexcept -> bool;
 
+    // Switch to VSync as Window::setPresentMode does, but as if the pipelines needed a format no swapchain has.
+    extern "C++" [[nodiscard]] auto SwitchPresentModeForAnotherFormat(fungl::Window& window) -> std::expected<void, fungl::Error>;
+
     extern "C++" [[nodiscard]] auto SelectFragmentOrder(fungl::Window& window, std::size_t lastOffset) noexcept -> bool;
 
     // Compare queued submissions only while both snapshots are pending.

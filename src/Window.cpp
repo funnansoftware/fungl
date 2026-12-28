@@ -255,13 +255,7 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "The window does not support this present mode"}};
         }
 
-        // Only the present mode changes. SDL's backends derive the format from the composition, which stays SDR.
-        if (!SDL_SetGPUSwapchainParameters(surface_->context->device.get(), surface_->window.get(), SDL_GPU_SWAPCHAINCOMPOSITION_SDR, *native))
-        {
-            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetGPUSwapchainParameters");
-        }
-
-        return {};
+        return surface_->setPresentMode(*native, surface_->target);
     }
 
     auto Window::setCursorVisible(bool visible) const -> std::expected<void, Error>

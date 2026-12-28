@@ -69,6 +69,7 @@ namespace fungl
         std::expected<void, Error> redrawResult;
         // When display() last finished.
         std::chrono::steady_clock::time_point displayed;
+        SDL_GPUPresentMode presentMode{SDL_GPU_PRESENTMODE_VSYNC};
         bool watching{};
         bool redrawing{};
         bool closeRequested{};
@@ -133,6 +134,30 @@ namespace fungl
             }
 
             return dimensions;
+        }
+
+        // Every pipeline was built for one swapchain format. SDL's backends derive it from the
+        // composition, which stays SDR, but SDL does not promise that. Undo a switch that changes it.
+        [[nodiscard]] auto setPresentMode(SDL_GPUPresentMode next, SDL_GPUTextureFormat expected) -> std::expected<void, Error>
+        {
+            constexpr auto composition = SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
+            auto* const device = context->device.get();
+
+            if (!SDL_SetGPUSwapchainParameters(device, window.get(), composition, next))
+            {
+                return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetGPUSwapchainParameters");
+            }
+
+            if (SDL_GetGPUSwapchainTextureFormat(device, window.get()) != expected)
+            {
+                // Best effort. The caller learns that the switch failed either way.
+                std::ignore = SDL_SetGPUSwapchainParameters(device, window.get(), composition, presentMode);
+                return std::unexpected{
+                    Error{.code = ErrorCode::WindowOperationFailed, .message = "The present mode would change the swapchain format"}};
+            }
+
+            presentMode = next;
+            return {};
         }
 
         [[nodiscard]] auto present() -> std::expected<bool, Error>

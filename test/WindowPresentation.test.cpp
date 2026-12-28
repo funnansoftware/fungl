@@ -56,3 +56,23 @@ UNIT_TEST(WindowPresentation, BoundsTheWaitForExtremeInput)
     // A clock that appears to run backwards waits no longer than one interval.
     EXPECT_EQ(test::PresentWait(nanoseconds::min(), SixtyHertz), SixtyHertzInterval);
 }
+
+GPU_TEST(WindowPresentation, UndoesAModeSwitchThatWouldChangeTheSwapchainFormat)
+{
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window) << window.error().message;
+
+    const auto rejected = test::SwitchPresentModeForAnotherFormat(*window);
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code, fungl::ErrorCode::WindowOperationFailed);
+    EXPECT_FALSE(std::empty(rejected.error().message));
+
+    // The window keeps the swapchain its pipelines were built for and still presents.
+    EXPECT_TRUE(test::KeepsSwapchainFormat(*window));
+    constexpr fungl::Size boxSize{.width = 16, .height = 16};
+    window->draw(fungl::Rectangle{.size = boxSize});
+    const auto shown = window->display();
+    EXPECT_TRUE(shown) << shown.error().message;
+    const auto restored = window->setPresentMode(fungl::PresentMode::VSync);
+    EXPECT_TRUE(restored) << restored.error().message;
+}
