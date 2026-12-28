@@ -38,6 +38,18 @@ namespace fungl::detail
                     .textureBinds = stats.textureBinds};
         }
 
+        [[nodiscard]] static auto keepsSwapchainFormat(const Window& window) noexcept -> bool
+        {
+            const auto& surface = *window.surface_;
+            return SDL_GetGPUSwapchainTextureFormat(surface.context->device.get(), surface.window.get()) == surface.target;
+        }
+
+        [[nodiscard]] static auto switchPresentModeForAnotherFormat(Window& window) -> std::expected<void, Error>
+        {
+            // No swapchain has this format, so the switch must be undone.
+            return window.surface_->setPresentMode(SDL_GPU_PRESENTMODE_VSYNC, SDL_GPU_TEXTUREFORMAT_INVALID);
+        }
+
         [[nodiscard]] static auto selectFragmentOrder(Window& window, std::size_t lastOffset) noexcept -> bool
         {
             return window.surface_->pending.selectFragmentOrder(lastOffset);
@@ -193,6 +205,16 @@ namespace test
         return fungl::detail::WindowTestAccess::lastRenderStats(window);
     }
 
+    extern "C++" auto KeepsSwapchainFormat(const fungl::Window& window) noexcept -> bool
+    {
+        return fungl::detail::WindowTestAccess::keepsSwapchainFormat(window);
+    }
+
+    extern "C++" auto SwitchPresentModeForAnotherFormat(fungl::Window& window) -> std::expected<void, fungl::Error>
+    {
+        return fungl::detail::WindowTestAccess::switchPresentModeForAnotherFormat(window);
+    }
+
     extern "C++" auto SelectFragmentOrder(fungl::Window& window, std::size_t lastOffset) noexcept -> bool
     {
         return fungl::detail::WindowTestAccess::selectFragmentOrder(window, lastOffset);
@@ -225,6 +247,11 @@ namespace test
         }
 
         return fungl::detail::MakeViewMapping(state, logicalSize);
+    }
+
+    extern "C++" auto PresentWait(std::chrono::nanoseconds elapsed, float refreshRate) noexcept -> std::chrono::nanoseconds
+    {
+        return fungl::detail::PresentWait(elapsed, refreshRate);
     }
 
     extern "C++" auto MapRoot(fungl::Size windowSize, std::optional<fungl::Size> logicalSize, fungl::Size pixels,

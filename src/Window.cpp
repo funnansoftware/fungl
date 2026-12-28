@@ -59,6 +59,40 @@ namespace fungl
 
                 return ClaimedWindow{window.release(), {device}};
             }
+
+            // SDL asserts on an unknown present mode, so only the listed values reach it.
+            [[nodiscard]] auto ToSDLPresentMode(PresentMode mode) noexcept -> std::optional<SDL_GPUPresentMode>
+            {
+                switch (mode)
+                {
+                    case PresentMode::VSync:
+                        return SDL_GPU_PRESENTMODE_VSYNC;
+                    case PresentMode::Immediate:
+                        return SDL_GPU_PRESENTMODE_IMMEDIATE;
+                    case PresentMode::Mailbox:
+                        return SDL_GPU_PRESENTMODE_MAILBOX;
+                }
+
+                return std::nullopt;
+            }
+
+#ifndef __EMSCRIPTEN__
+            // Without a frame on screen, presentation may return early and let a render loop spin.
+            auto PaceFrame(SDL_Window* window, bool drawn, std::chrono::steady_clock::time_point previous) noexcept -> void
+            {
+                const bool concealed = (SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0;
+
+                if (drawn && !concealed)
+                {
+                    return;
+                }
+
+                const auto* const mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+                const float refreshRate = mode != nullptr ? mode->refresh_rate : 0.0F;
+                const auto wait = PresentWait(std::chrono::steady_clock::now() - previous, refreshRate);
+                SDL_DelayPrecise(static_cast<Uint64>(wait.count()));
+            }
+#endif
         }
     }
 
@@ -199,6 +233,29 @@ namespace fungl
         }
 
         return {};
+    }
+
+    auto Window::supportsPresentMode(PresentMode mode) const noexcept -> bool
+    {
+        const auto native = detail::ToSDLPresentMode(mode);
+        return isOpen() && native && SDL_WindowSupportsGPUPresentMode(surface_->context->device.get(), surface_->window.get(), *native);
+    }
+
+    auto Window::setPresentMode(PresentMode mode) -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        const auto native = detail::ToSDLPresentMode(mode);
+
+        if (!native || !supportsPresentMode(mode))
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "The window does not support this present mode"}};
+        }
+
+        return surface_->setPresentMode(*native, surface_->target);
     }
 
     auto Window::setCursorVisible(bool visible) const -> std::expected<void, Error>
@@ -772,15 +829,18 @@ namespace fungl
             return {};
         }
 
-        auto result = surface->present();
+        auto drawn = surface->present();
 
-        if (!result)
+        if (!drawn)
         {
-            return result;
+            return std::unexpected{std::move(drawn.error())};
         }
 
 #ifdef __EMSCRIPTEN__
         detail::funglWaitForFrame();
+#else
+        detail::PaceFrame(surface->window.get(), *drawn, surface->displayed);
+        surface->displayed = std::chrono::steady_clock::now();
 #endif
         return {};
     }

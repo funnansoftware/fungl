@@ -128,6 +128,24 @@ text. `setClipboardText()` replaces it and rejects a null byte.
 A closed window ignores these calls and returns success. Its clipboard text is
 empty.
 
+`setPresentMode()` chooses how `display()` hands a frame to the screen.
+Ask `supportsPresentMode()` first, or keep the current mode when the call fails.
+
+```cpp
+if (auto changed = window->setPresentMode(fungl::PresentMode::Mailbox); !changed)
+{
+    // The window keeps VSync.
+    std::cerr << changed.error().message << '\n';
+}
+```
+
+- `PresentMode::VSync` waits for the display refresh. It is the default and always supported.
+- `PresentMode::Immediate` presents at once. It has the lowest latency and can tear.
+- `PresentMode::Mailbox` waits for the refresh and replaces a pending frame with the newest one.
+
+In a browser, `display()` still waits for the next animation frame in every mode.
+A closed window supports no present mode.
+
 ## Input events
 
 Pass one or more lambdas to `window.handleEvent()`. Each lambda declares
@@ -706,6 +724,14 @@ A change of clip, blend mode or texture, a shape between sprites or a retained
 submission starts a new batch. Each window can reuse unchanged retained geometry on the GPU.
 The vertex and upload buffers grow together when the batch exceeds capacity.
 A clear-only frame skips the upload and draw.
+
+When a window is minimized or hidden, or no frame reaches the screen, `display()`
+waits so a render loop does not spin. It makes each `display()` of that window
+last at least nine tenths of one display refresh interval, measured from the
+previous one. A loop that another window's vsync already paces gets no extra
+wait. A visible window's own frames are never delayed. A loop that also displays
+a minimized or hidden window runs only a little faster than the display refresh,
+even with `Immediate` or `Mailbox` on the visible one.
 
 During a live resize, the OS can pause the main loop. `fungl` redraws the last
 submitted frame with its recorded camera and clips. A fixed layout fits the new

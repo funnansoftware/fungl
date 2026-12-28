@@ -98,6 +98,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         Overloaded.ixx
         Pixel.ixx
         Point.ixx
+        PresentMode.ixx
         Rectangle.ixx
         RenderGeometry.ixx
         RenderId.ixx

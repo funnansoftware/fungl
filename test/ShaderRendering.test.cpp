@@ -91,6 +91,39 @@ GPU_TEST(Shader, CapturesParametersMergesEqualNeighborsAndRestoresThePipeline)
     ExpectBoxCenters(*image, colors);
 }
 
+GPU_TEST(Shader, KeepsDrawingAfterThePresentModeChanges)
+{
+    using fungl::PresentMode;
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window) << window.error().message;
+    const auto shader = test::CreateEffect(*window, true);
+    ASSERT_TRUE(shader) << shader.error().message;
+    const auto red = shader->bind(std::as_bytes(std::span{RedTint}));
+    ASSERT_TRUE(red);
+
+    for (const auto mode : {PresentMode::Immediate, PresentMode::Mailbox, PresentMode::VSync})
+    {
+        SCOPED_TRACE(std::to_underlying(mode));
+
+        if (!window->supportsPresentMode(mode))
+        {
+            continue;
+        }
+
+        const auto changed = window->setPresentMode(mode);
+        ASSERT_TRUE(changed) << changed.error().message;
+        EXPECT_TRUE(test::KeepsSwapchainFormat(*window));
+        window->clear({});
+        window->draw(fungl::Rectangle{.size = BoxSize}, {.shader = *red});
+        const auto shown = window->display();
+        ASSERT_TRUE(shown) << shown.error().message;
+        const auto image = test::CaptureFrame(*window);
+        ASSERT_TRUE(image) << image.error().message;
+        constexpr std::array colors{Red};
+        ExpectBoxCenters(*image, colors);
+    }
+}
+
 GPU_TEST(Shader, AdjacentEquivalentRenderScopesShareOneClippedDraw)
 {
     auto window = fungl::Window::create();

@@ -114,6 +114,15 @@ namespace
         ASSERT_TRUE(window.display());
     }
 
+    auto DisplayRepeatedly(fungl::Window& window, int calls) -> void
+    {
+        for (const auto call : std::views::iota(0, calls))
+        {
+            const auto shown = window.display();
+            ASSERT_TRUE(shown) << "Call " << call << ": " << shown.error().message;
+        }
+    }
+
     // Put back the user's clipboard text, even when an assertion returns early.
     class ClipboardGuard
     {
@@ -270,6 +279,8 @@ GPU_TEST_F(Window, IgnoresSettersOnAClosedWindow)
     EXPECT_TRUE(window().setCursorVisible(!cursorVisible));
     EXPECT_TRUE(window().setRelativeMouse(true));
     EXPECT_TRUE(window().setTextInput(true));
+    EXPECT_FALSE(window().supportsPresentMode(fungl::PresentMode::VSync));
+    EXPECT_TRUE(window().setPresentMode(fungl::PresentMode::Immediate));
 
     EXPECT_STREQ(SDL_GetWindowTitle(handle), "fungl");
     EXPECT_EQ(SDL_GetWindowFlags(handle) & SDL_WINDOW_FULLSCREEN, 0U);
@@ -283,6 +294,76 @@ GPU_TEST_F(Window, IgnoresSettersOnAClosedWindow)
     EXPECT_TRUE(moved.setCursorVisible(false));
     EXPECT_TRUE(moved.setRelativeMouse(true));
     EXPECT_TRUE(moved.setTextInput(true));
+    EXPECT_FALSE(moved.supportsPresentMode(fungl::PresentMode::VSync));
+    EXPECT_TRUE(moved.setPresentMode(fungl::PresentMode::Immediate));
+}
+
+GPU_TEST_F(Window, SwitchesBetweenSupportedPresentModes)
+{
+    using fungl::PresentMode;
+    constexpr fungl::Size boxSize{.width = 16, .height = 16};
+    EXPECT_TRUE(window().supportsPresentMode(PresentMode::VSync));
+
+    // Which of the other modes exist depends on the graphics backend and the window system.
+    for (const auto mode : {PresentMode::Immediate, PresentMode::Mailbox, PresentMode::VSync})
+    {
+        SCOPED_TRACE(std::to_underlying(mode));
+        const bool supported = window().supportsPresentMode(mode);
+        const auto changed = window().setPresentMode(mode);
+        ASSERT_EQ(changed.has_value(), supported) << (changed ? "" : changed.error().message);
+
+        if (!changed)
+        {
+            EXPECT_EQ(changed.error().code, fungl::ErrorCode::WindowOperationFailed);
+            EXPECT_FALSE(std::empty(changed.error().message));
+        }
+
+        window().draw(fungl::Rectangle{.size = boxSize});
+        const auto shown = window().display();
+        EXPECT_TRUE(shown) << shown.error().message;
+    }
+}
+
+GPU_TEST_F(Window, PacesDisplayWhileHidden)
+{
+    auto* const handle = SDL_GetWindowFromID(windowId());
+    ASSERT_NE(handle, nullptr);
+    constexpr int calls = 10;
+    ASSERT_NO_FATAL_FAILURE(DisplayRepeatedly(window(), calls));
+    ASSERT_TRUE(SDL_HideWindow(handle)) << SDL_GetError();
+    SDL_SyncWindow(handle);
+
+    if ((SDL_GetWindowFlags(handle) & SDL_WINDOW_HIDDEN) == 0)
+    {
+        GTEST_SKIP() << "The window system did not hide the window";
+    }
+
+    constexpr float fallbackRate = 60;
+    const auto* const mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(handle));
+    const float rate = mode != nullptr && mode->refresh_rate > 0 ? mode->refresh_rate : fallbackRate;
+    const std::chrono::duration<double> interval{1.0 / rate};
+
+    const auto start = std::chrono::steady_clock::now();
+
+    ASSERT_NO_FATAL_FAILURE(DisplayRepeatedly(window(), calls));
+
+    // Only a lower bound, so a slow machine cannot fail. The first call may not wait.
+    // Each later call lasts at least the pacing target, however long presenting itself takes.
+    constexpr double target = 0.9;
+    constexpr double tolerance = 0.9;
+    EXPECT_GE(std::chrono::steady_clock::now() - start, interval * (calls - 1) * target * tolerance);
+}
+
+GPU_TEST_F(Window, RejectsAPresentModeOutsideTheEnum)
+{
+    const auto unknown = std::bit_cast<fungl::PresentMode>(std::uint8_t{7});
+    EXPECT_FALSE(window().supportsPresentMode(unknown));
+
+    const auto failed = window().setPresentMode(unknown);
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, fungl::ErrorCode::WindowOperationFailed);
+    EXPECT_FALSE(std::empty(failed.error().message));
+    EXPECT_TRUE(window().display());
 }
 
 GPU_TEST_F(Window, RoundTripsClipboardText)

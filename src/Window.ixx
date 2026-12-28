@@ -18,6 +18,7 @@ import :events;
 import :graphics;
 import :line;
 import :overloaded;
+import :present_mode;
 import :rectangle;
 import :render_list;
 import :render_list_source;
@@ -56,6 +57,10 @@ export namespace fungl
 
         [[nodiscard]] auto setTitle(std::string_view title) -> std::expected<void, Error>;
         [[nodiscard]] auto setFullscreen(bool fullscreen) -> std::expected<void, Error>;
+        // False for a closed window or a value outside PresentMode.
+        [[nodiscard]] auto supportsPresentMode(PresentMode mode) const noexcept -> bool;
+        // An unsupported mode reports an error and keeps the current mode.
+        [[nodiscard]] auto setPresentMode(PresentMode mode) -> std::expected<void, Error>;
         // SDL shares one cursor across the application's windows.
         [[nodiscard]] auto setCursorVisible(bool visible) const -> std::expected<void, Error>;
         // Hides the cursor and reports unbounded motion through EventMouse::delta.

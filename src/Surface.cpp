@@ -26,6 +26,25 @@ namespace fungl::detail
         RenderState local;
         ResolvedState resolved;
     };
+
+    // The rest of most of one display refresh interval, for pacing a frame that reaches no screen.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
+    [[nodiscard]] auto PresentWait(std::chrono::nanoseconds elapsed, float refreshRate) noexcept -> std::chrono::nanoseconds
+    {
+        constexpr float fallbackRate = 60;
+        // Bounds the wait, and keeps the interval representable for a tiny rate.
+        constexpr float slowestRate = 1;
+        // The negated comparison also catches NaN.
+        const float rate = !(refreshRate > 0) ? fallbackRate : std::max(refreshRate, slowestRate);
+        const auto interval = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>{1.0 / rate});
+
+        // Aim a little short of the interval. A loop that another window's vsync already paces then
+        // gets no extra wait, and a wait left by a slow frame shrinks instead of drifting into a dropped frame.
+        constexpr std::chrono::nanoseconds::rep targetParts = 9;
+        constexpr std::chrono::nanoseconds::rep intervalParts = 10;
+        const auto target = interval * targetParts / intervalParts;
+        return target - std::clamp(elapsed, std::chrono::nanoseconds::zero(), target);
+    }
 }
 
 namespace fungl
@@ -46,6 +65,9 @@ namespace fungl
 
         std::vector<detail::StateEntry> states;
         std::expected<void, Error> redrawResult;
+        // When display() last finished.
+        std::chrono::steady_clock::time_point displayed;
+        SDL_GPUPresentMode presentMode{SDL_GPU_PRESENTMODE_VSYNC};
         bool watching{};
         bool redrawing{};
         bool closeRequested{};
@@ -112,7 +134,31 @@ namespace fungl
             return dimensions;
         }
 
-        [[nodiscard]] auto present() -> std::expected<void, Error>
+        // Every pipeline was built for one swapchain format. SDL's backends derive it from the
+        // composition, which stays SDR, but SDL does not promise that. Undo a switch that changes it.
+        [[nodiscard]] auto setPresentMode(SDL_GPUPresentMode next, SDL_GPUTextureFormat expected) -> std::expected<void, Error>
+        {
+            constexpr auto composition = SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
+            auto* const device = context->device.get();
+
+            if (!SDL_SetGPUSwapchainParameters(device, window.get(), composition, next))
+            {
+                return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetGPUSwapchainParameters");
+            }
+
+            if (SDL_GetGPUSwapchainTextureFormat(device, window.get()) != expected)
+            {
+                // Best effort. The caller learns that the switch failed either way.
+                std::ignore = SDL_SetGPUSwapchainParameters(device, window.get(), composition, presentMode);
+                return std::unexpected{
+                    Error{.code = ErrorCode::WindowOperationFailed, .message = "The present mode would change the swapchain format"}};
+            }
+
+            presentMode = next;
+            return {};
+        }
+
+        [[nodiscard]] auto present() -> std::expected<bool, Error>
         {
             auto windowSize = size();
 
@@ -164,7 +210,11 @@ namespace fungl
                 // Present once, reusing the last submitted frame if the handler didn't draw.
                 if (surface->redrawResult && !surface->closeRequested)
                 {
-                    surface->redrawResult = surface->present();
+                    // Never pace here. Waiting inside SDL's event watch would stall the resize.
+                    if (auto presented = surface->present(); !presented)
+                    {
+                        surface->redrawResult = std::unexpected{std::move(presented.error())};
+                    }
                 }
             }
             catch (...)

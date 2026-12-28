@@ -20,6 +20,7 @@ export import :outline_point;
 export import :overloaded;
 export import :pixel;
 export import :point;
+export import :present_mode;
 export import :rectangle;
 export import :render_id;
 export import :render_list;

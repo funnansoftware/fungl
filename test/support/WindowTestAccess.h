@@ -17,6 +17,12 @@ namespace test
 
     extern "C++" [[nodiscard]] auto LastRenderStats(const fungl::Window& window) noexcept -> RenderStats;
 
+    // Shaders are checked against the format captured when the window was created.
+    extern "C++" [[nodiscard]] auto KeepsSwapchainFormat(const fungl::Window& window) noexcept -> bool;
+
+    // Switch to VSync as Window::setPresentMode does, but as if the pipelines needed a format no swapchain has.
+    extern "C++" [[nodiscard]] auto SwitchPresentModeForAnotherFormat(fungl::Window& window) -> std::expected<void, fungl::Error>;
+
     extern "C++" [[nodiscard]] auto SelectFragmentOrder(fungl::Window& window, std::size_t lastOffset) noexcept -> bool;
 
     // Compare queued submissions only while both snapshots are pending.
@@ -36,6 +42,7 @@ namespace test
         -> std::expected<fungl::Image, fungl::Error>;
     extern "C++" [[nodiscard]] auto ResolveMapping(fungl::Size windowSize, std::optional<fungl::Size> logicalSize,
                                                    std::initializer_list<fungl::RenderState> states = {}) noexcept -> fungl::ViewMapping;
+    extern "C++" [[nodiscard]] auto PresentWait(std::chrono::nanoseconds elapsed, float refreshRate) noexcept -> std::chrono::nanoseconds;
     extern "C++" [[nodiscard]] auto MapRoot(fungl::Size windowSize, std::optional<fungl::Size> logicalSize, fungl::Size pixels,
                                             std::optional<fungl::Viewport> viewport = {}) noexcept
         -> std::pair<fungl::Transform2D, std::array<int, 4>>;
