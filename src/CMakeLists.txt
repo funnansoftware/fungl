@@ -114,8 +114,11 @@ target_sources(${PROJECT_NAME} PUBLIC
         Text.ixx
         TextMask.ixx
         Texture.ixx
+        TextureFilter.ixx
+        TextureOptions.ixx
         TextureRect.ixx
         TextureRun.ixx
+        TextureWrap.ixx
         Transform2D.ixx
         Triangle.ixx
         Vertex.ixx

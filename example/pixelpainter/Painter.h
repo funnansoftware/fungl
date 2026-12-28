@@ -13,6 +13,8 @@ struct Painter
 
     fungl::Image image;
     std::optional<fungl::Texture> texture;
+    // Set when the image differs from the texture.
+    bool changed{};
     std::deque<fungl::Image> history;
     std::size_t selected{RedSwatch};
     bool erasing{};

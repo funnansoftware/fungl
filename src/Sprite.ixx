@@ -16,6 +16,7 @@ export namespace fungl
         Texture texture;
         Point position{};
         Size size{};
+        // Texels. A repeating texture allows a region that extends beyond it.
         TextureRect source{};
         Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
         Point origin{};
@@ -33,7 +34,22 @@ export namespace fungl
                 rect = {.x = 0, .y = 0, .width = width, .height = height};
             }
 
-            if (rect.x < 0 || rect.y < 0 || rect.width <= 0 || rect.height <= 0 || rect.x > width - rect.width || rect.y > height - rect.height)
+            if (rect.width <= 0 || rect.height <= 0)
+            {
+                return;
+            }
+
+            if (texture.options().wrap == TextureWrap::Repeat)
+            {
+                // Any region can repeat, as long as its far corner is representable.
+                constexpr auto maximum = std::numeric_limits<int>::max();
+
+                if (rect.x > maximum - rect.width || rect.y > maximum - rect.height)
+                {
+                    return;
+                }
+            }
+            else if (rect.x < 0 || rect.y < 0 || rect.x > width - rect.width || rect.y > height - rect.height)
             {
                 return;
             }
