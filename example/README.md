@@ -215,4 +215,6 @@ Press Ctrl+C in the terminal to stop the server.
   Inserting or removing lines can shift the rest of the vector. The
   [input adapter](texteditor/Input.cpp) collects committed text and
   editing commands from fungl's events in arrival order, with a browser handler
-  for paste.
+  for paste. During a live resize, `EventWindow::Type::RedrawRequested` lets
+  the view update the visible rows and columns and redraw immediately.
+  Queued edits and benchmark steps wait for the main loop to resume.

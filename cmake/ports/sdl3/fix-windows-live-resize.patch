@@ -1,62 +1,409 @@
+diff --git a/src/gpu/d3d12/SDL_gpu_d3d12.c b/src/gpu/d3d12/SDL_gpu_d3d12.c
+index c04b664..b3ddad7 100644
+--- a/src/gpu/d3d12/SDL_gpu_d3d12.c
++++ b/src/gpu/d3d12/SDL_gpu_d3d12.c
+@@ -36,6 +36,10 @@
+
+ #include "../SDL_sysgpu.h"
+
++#if defined(SDL_VIDEO_DRIVER_WINDOWS) && !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
++#include "../../video/windows/SDL_windowswindow.h"
++#endif
++
+ #ifdef __IDXGIInfoQueue_INTERFACE_DEFINED__
+ #define HAVE_IDXGIINFOQUEUE
+ #endif
+@@ -880,6 +884,9 @@ typedef struct D3D12WindowData
+     Uint32 width;
+     Uint32 height;
+     bool needsSwapchainRecreate;
++    bool oversizedBuffers;
++    bool presentResizedFrame;
++    bool stretch;
+ } D3D12WindowData;
+
+ typedef struct D3D12PresentData
+@@ -7630,6 +7637,9 @@ static bool D3D12_SupportsSwapchainComposition(
+
+     // Assume that SDR and scRGB will be supported by the compositor
+     if (swapchainComposition == SDL_GPU_SWAPCHAINCOMPOSITION_HDR10_ST2084) {
++        if (!windowData->swapchain) {
++            return false;
++        }
+         IDXGISwapChain3_CheckColorSpaceSupport(
+             windowData->swapchain,
+             SwapchainCompositionToColorSpace[swapchainComposition],
+@@ -7886,36 +7896,78 @@ static bool D3D12_INTERNAL_InitializeSwapchainTexture(
+     return true;
+ }
+
++static void D3D12_INTERNAL_ReleaseSwapchainTextures(D3D12WindowData *windowData)
++{
++    // A failed resize may leave only some of the textures initialized.
++    for (Uint32 i = 0; i < windowData->swapchainTextureCount; ++i) {
++        D3D12TextureContainer *container = &windowData->textureContainers[i];
++        D3D12Texture *texture = container->activeTexture;
++        if (texture) {
++            D3D12_INTERNAL_ReleaseStagingDescriptorHandle(&texture->srvHandle);
++            D3D12_INTERNAL_ReleaseStagingDescriptorHandle(&texture->subresources[0].rtvHandles[0]);
++            SDL_free(texture->subresources[0].rtvHandles);
++            SDL_free(texture->subresources);
++            SDL_free(texture);
++            SDL_free(container->textures);
++            SDL_zerop(container);
++        }
++    }
++}
++
++static void D3D12_INTERNAL_SetVisibleSize(D3D12WindowData *windowData, UINT width, UINT height, const DXGI_SWAP_CHAIN_DESC1 *desc)
++{
++    // DXGI_SCALING_NONE clips the buffer at the client edge. Keep the
++    // default viewport and scissor at the visible size to avoid scaling.
++    for (Uint32 i = 0; i < windowData->swapchainTextureCount; ++i) {
++        windowData->textureContainers[i].header.info.width = width;
++        windowData->textureContainers[i].header.info.height = height;
++    }
++    windowData->width = width;
++    windowData->height = height;
++    windowData->oversizedBuffers = width != desc->Width || height != desc->Height;
++    windowData->presentResizedFrame = SDL_IsWindowLiveResizing(windowData->window);
++    windowData->needsSwapchainRecreate = false;
++}
++
+ static bool D3D12_INTERNAL_ResizeSwapchain(
+     D3D12Renderer *renderer,
+     D3D12WindowData *windowData)
+ {
+-    // Wait so we don't release in-flight views
+-    D3D12_Wait((SDL_GPURenderer *)renderer);
++    int width, height;
++    if (!SDL_GetWindowSizeInPixels(windowData->window, &width, &height)) {
++        return false;
++    }
+
+-    // Release views and clean up
+-    for (Uint32 i = 0; i < windowData->swapchainTextureCount; i += 1) {
+-        D3D12_INTERNAL_ReleaseStagingDescriptorHandle(
+-            &windowData->textureContainers[i].activeTexture->srvHandle);
+-        D3D12_INTERNAL_ReleaseStagingDescriptorHandle(
+-            &windowData->textureContainers[i].activeTexture->subresources[0].rtvHandles[0]);
++    // Reuse buffers in unscaled mode, growing in increments to avoid a
++    // queue stall at every pixel. Stretch mode must never include padding.
++    DXGI_SWAP_CHAIN_DESC1 swapchainDesc;
++    UINT bufferWidth = (UINT)width;
++    UINT bufferHeight = (UINT)height;
++    const bool liveResize = SDL_IsWindowLiveResizing(windowData->window) && width > 0 && height > 0;
++    if (!windowData->stretch && liveResize && windowData->textureContainers[0].activeTexture &&
++        SUCCEEDED(IDXGISwapChain3_GetDesc1(windowData->swapchain, &swapchainDesc))) {
++        if (bufferWidth <= swapchainDesc.Width && bufferHeight <= swapchainDesc.Height) {
++            D3D12_INTERNAL_SetVisibleSize(windowData, bufferWidth, bufferHeight, &swapchainDesc);
++            return true;
++        }
++        const UINT step = 128;
++        bufferWidth = SDL_max(swapchainDesc.Width, (bufferWidth + step - 1) / step * step);
++        bufferHeight = SDL_max(swapchainDesc.Height, (bufferHeight + step - 1) / step * step);
++    }
+
+-        SDL_free(windowData->textureContainers[i].activeTexture->subresources[0].rtvHandles);
+-        SDL_free(windowData->textureContainers[i].activeTexture->subresources);
+-        SDL_free(windowData->textureContainers[i].activeTexture);
+-        SDL_free(windowData->textureContainers[i].textures);
++    // Wait so we don't release in-flight views
++    if (!D3D12_Wait((SDL_GPURenderer *)renderer)) {
++        return false;
+     }
+
+-    // Resize the swapchain
+-    int width, height;
+-    SDL_GetWindowSizeInPixels(windowData->window, &width, &height);
+-    HRESULT res = IDXGISwapChain_ResizeBuffers(
+-        windowData->swapchain,
+-        0, // Keep buffer count the same
+-        (UINT)width,
+-        (UINT)height,
+-        DXGI_FORMAT_UNKNOWN, // Keep the old format
+-        renderer->supportsTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
++    D3D12_INTERNAL_ReleaseSwapchainTextures(windowData);
++
++    // If the larger allocation fails, retry at the exact size.
++    const UINT flags = renderer->supportsTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
++    HRESULT res = IDXGISwapChain_ResizeBuffers(windowData->swapchain, 0, bufferWidth, bufferHeight, DXGI_FORMAT_UNKNOWN, flags);
++    if (FAILED(res) && (bufferWidth != (UINT)width || bufferHeight != (UINT)height)) {
++        res = IDXGISwapChain_ResizeBuffers(windowData->swapchain, 0, (UINT)width, (UINT)height, DXGI_FORMAT_UNKNOWN, flags);
++    }
+     CHECK_D3D12_ERROR_AND_RETURN("Could not resize swapchain buffers", false);
+
+     // Create texture object for the swapchain
+@@ -7926,17 +7978,17 @@ static bool D3D12_INTERNAL_ResizeSwapchain(
+                 windowData->swapchainComposition,
+                 i,
+                 &windowData->textureContainers[i])) {
++            D3D12_INTERNAL_ReleaseSwapchainTextures(windowData);
+             return false;
+         }
+     }
+
+-    DXGI_SWAP_CHAIN_DESC1 swapchainDesc;
+-    IDXGISwapChain3_GetDesc1(windowData->swapchain, &swapchainDesc);
++    res = IDXGISwapChain3_GetDesc1(windowData->swapchain, &swapchainDesc);
+     CHECK_D3D12_ERROR_AND_RETURN("Failed to retrieve swapchain descriptor!", false);
+-
+-    windowData->width = swapchainDesc.Width;
+-    windowData->height = swapchainDesc.Height;
+-    windowData->needsSwapchainRecreate = false;
++    D3D12_INTERNAL_SetVisibleSize(windowData,
++                                 liveResize ? (UINT)width : swapchainDesc.Width,
++                                 liveResize ? (UINT)height : swapchainDesc.Height,
++                                 &swapchainDesc);
+     return true;
+ }
+
+@@ -7944,21 +7996,12 @@ static void D3D12_INTERNAL_DestroySwapchain(
+     D3D12Renderer *renderer,
+     D3D12WindowData *windowData)
+ {
+-    // Release views and clean up
+-    for (Uint32 i = 0; i < windowData->swapchainTextureCount; i += 1) {
+-        D3D12_INTERNAL_ReleaseStagingDescriptorHandle(
+-            &windowData->textureContainers[i].activeTexture->srvHandle);
+-        D3D12_INTERNAL_ReleaseStagingDescriptorHandle(
+-            &windowData->textureContainers[i].activeTexture->subresources[0].rtvHandles[0]);
++    D3D12_INTERNAL_ReleaseSwapchainTextures(windowData);
+
+-        SDL_free(windowData->textureContainers[i].activeTexture->subresources[0].rtvHandles);
+-        SDL_free(windowData->textureContainers[i].activeTexture->subresources);
+-        SDL_free(windowData->textureContainers[i].activeTexture);
+-        SDL_free(windowData->textureContainers[i].textures);
++    if (windowData->swapchain) {
++        IDXGISwapChain_Release(windowData->swapchain);
++        windowData->swapchain = NULL;
+     }
+-
+-    IDXGISwapChain_Release(windowData->swapchain);
+-    windowData->swapchain = NULL;
+ }
+
+ static bool D3D12_INTERNAL_CreateSwapchain(
+@@ -8000,7 +8043,7 @@ static bool D3D12_INTERNAL_CreateSwapchain(
+     swapchainDesc.SampleDesc.Quality = 0;
+     swapchainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+     swapchainDesc.BufferCount = windowData->swapchainTextureCount;
+-    swapchainDesc.Scaling = DXGI_SCALING_NONE;
++    swapchainDesc.Scaling = windowData->stretch ? DXGI_SCALING_STRETCH : DXGI_SCALING_NONE;
+     swapchainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+     swapchainDesc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
+     swapchainDesc.Flags = 0;
+@@ -8084,11 +8127,17 @@ static bool D3D12_INTERNAL_CreateSwapchain(
+         IDXGIFactory1_Release(pParent);
+     }
+
+-    IDXGISwapChain3_GetDesc1(swapchain3, &swapchainDesc);
++    res = IDXGISwapChain3_GetDesc1(swapchain3, &swapchainDesc);
++    if (FAILED(res)) {
++        IDXGISwapChain3_Release(swapchain3);
++    }
+     CHECK_D3D12_ERROR_AND_RETURN("Failed to retrieve swapchain descriptor!", false);
+
+     // Initialize the swapchain data
+     windowData->swapchain = swapchain3;
++    windowData->oversizedBuffers = false;
++    windowData->needsSwapchainRecreate = false;
++    windowData->presentResizedFrame = false;
+     windowData->present_mode = presentMode;
+     windowData->swapchainComposition = swapchainComposition;
+     windowData->swapchainColorSpace = SwapchainCompositionToColorSpace[swapchainComposition];
+@@ -8123,7 +8172,7 @@ static bool D3D12_INTERNAL_CreateSwapchain(
+                 swapchainComposition,
+                 i,
+                 &windowData->textureContainers[i])) {
+-            IDXGISwapChain3_Release(swapchain3);
++            D3D12_INTERNAL_DestroySwapchain(renderer, windowData);
+             return false;
+         }
+     }
+@@ -8653,7 +8702,28 @@ static bool D3D12_INTERNAL_AcquireSwapchainTexture(
+         SET_STRING_ERROR_AND_RETURN("Cannot acquire swapchain texture from an unclaimed window!", false);
+     }
+
+-    if (windowData->needsSwapchainRecreate) {
++#if defined(SDL_VIDEO_DRIVER_WINDOWS) && !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
++    // When the left or top edge moves, the compositor can show an old frame
++    // at the new size. Use Aspire's stretch policy so the opposite margin
++    // changes proportionally instead of jumping by the entire size change.
++    // DXGI fixes the scaling mode at creation, so switch once per edge
++    // change and restore unscaled presentation after the drag.
++    const bool stretch = SDL_IsWindowLiveResizing(window) && window->internal->resize_moves_origin;
++    if (!windowData->swapchain || stretch != windowData->stretch) {
++        if (!D3D12_Wait((SDL_GPURenderer *)renderer)) {
++            return false;
++        }
++        D3D12_INTERNAL_DestroySwapchain(renderer, windowData);
++        windowData->stretch = stretch;
++        if (!D3D12_INTERNAL_CreateSwapchain(renderer, windowData, windowData->swapchainComposition, windowData->present_mode)) {
++            return false;
++        }
++        windowData->presentResizedFrame = stretch;
++    }
++#endif
++    // The first acquisition after a drag releases any extra buffer space.
++    if (windowData->needsSwapchainRecreate ||
++        (windowData->oversizedBuffers && !SDL_IsWindowLiveResizing(window))) {
+         if (!D3D12_INTERNAL_ResizeSwapchain(renderer, windowData)) {
+             return false;
+         }
+@@ -9133,8 +9203,9 @@ static bool D3D12_INTERNAL_Submit(
+             result = false;
+         }
+ #else
+-        // NOTE: flip discard always supported since DXGI 1.4 is required
+-        Uint32 syncInterval = 1;
++        // Avoid queuing obsolete sizes. Resume normal pacing when held still.
++        Uint32 syncInterval = windowData->presentResizedFrame ? 0 : 1;
++        windowData->presentResizedFrame = false;
+         if (windowData->present_mode == SDL_GPU_PRESENTMODE_IMMEDIATE ||
+             windowData->present_mode == SDL_GPU_PRESENTMODE_MAILBOX) {
+             syncInterval = 0;
 diff --git a/src/video/windows/SDL_windowsevents.c b/src/video/windows/SDL_windowsevents.c
-index ae69f98..ec72e8d 100644
+index fa7eb4d..caf97d3 100644
 --- a/src/video/windows/SDL_windowsevents.c
 +++ b/src/video/windows/SDL_windowsevents.c
-@@ -1158,6 +1158,39 @@ static bool DispatchModalLoopMessageHook(HWND *hwnd, UINT *msg, WPARAM *wParam,
+@@ -1288,6 +1288,118 @@ static bool DispatchModalLoopMessageHook(HWND *hwnd, UINT *msg, WPARAM *wParam,
      return false;
  }
- 
+
 +#if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
-+// Whether the app's drawing a frame for a window being moved or resized, so a window change it makes doesn't ask again.
-+static bool WIN_in_live_resize_update = false;
++// Registered before starting the clock, then read-only on the worker.
++static UINT WIN_live_resize_message;
 +
-+static void WIN_LiveResizeUpdate(SDL_Window *window)
++static int WIN_ResizeInterval(SDL_Window *window)
 +{
-+    if (!WIN_in_live_resize_update) {
-+        WIN_in_live_resize_update = true;
-+        SDL_OnWindowLiveResizeUpdate(window);
-+        WIN_in_live_resize_update = false;
++    const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(window->displayID);
++    if (mode && mode->refresh_rate_numerator > 0 && mode->refresh_rate_denominator > 0) {
++        const Uint64 interval = SDL_NS_PER_SECOND * (Uint64)mode->refresh_rate_denominator / mode->refresh_rate_numerator;
++        // Bound the wait at shutdown if the driver reports a bogus refresh rate.
++        if (interval >= SDL_US_TO_NS(100) && interval <= SDL_MS_TO_NS(100)) {
++            return (int)interval;
++        }
++    }
++    return SDL_NS_PER_SECOND / 60;
++}
++
++// USER_TIMER_MINIMUM is too coarse for high refresh rates. Only post a
++// wakeup from this thread; all SDL window and rendering work stays on the UI thread.
++static int SDLCALL WIN_ResizeThread(void *userdata)
++{
++    SDL_WindowData *data = (SDL_WindowData *)userdata;
++    Uint64 next = SDL_GetTicksNS();
++    int interval;
++
++    while ((interval = SDL_GetAtomicInt(&data->resize_interval_ns)) > 0) {
++        const Uint64 now = SDL_GetTicksNS();
++        next += interval;
++        if (next <= now) {
++            // Skip missed refreshes instead of sending a burst of catch-up frames.
++            next += ((now - next) / interval + 1) * interval;
++        }
++        SDL_DelayNS(next - now);
++        if (!SDL_GetAtomicInt(&data->resize_interval_ns)) {
++            break;
++        }
++
++        if (SDL_CompareAndSwapAtomicInt(&data->resize_pending, 0, 1)) {
++            if (!PostMessage(data->hwnd, WIN_live_resize_message, data->resize_id, 0)) {
++                SDL_SetAtomicInt(&data->resize_pending, 0);
++            }
++        }
++    }
++    return 0;
++}
++
++void WIN_StopResizeTimer(SDL_WindowData *data)
++{
++    if (data->resize_thread) {
++        SDL_SetAtomicInt(&data->resize_interval_ns, 0);
++        SDL_WaitThread(data->resize_thread, NULL);
++        data->resize_thread = NULL;
++        data->resize_id = 0;
++        data->resize_deferred = false;
++    } else {
++        KillTimer(data->hwnd, (UINT_PTR)SDL_IterateMainCallbacks);
 +    }
 +}
 +
-+// Whether a window being resized has asked for a frame at its new size, which it draws when the message arrives.
-+static bool WIN_live_resize_posted = false;
-+
-+// The message a window being resized posts itself, to draw a frame at its new size once the compositor has it.
-+static UINT WIN_LiveResizeMessage(void)
++static void WIN_StartResizeTimer(SDL_WindowData *data, bool sizing)
 +{
-+    static UINT message = 0;
-+
-+    if (!message) {
-+        message = RegisterWindowMessage(TEXT("SDL_LiveResizeUpdate"));
++    data->resize_changed = false;
++    data->resize_moves_origin = false;
++    if (sizing) {
++        if (!WIN_live_resize_message) {
++            WIN_live_resize_message = RegisterWindowMessage(TEXT("SDL_LiveResizeUpdate"));
++        }
++        if (WIN_live_resize_message) {
++            data->resize_id = SDL_GetNextObjectID();
++            SDL_SetAtomicInt(&data->resize_pending, 0);
++            SDL_SetAtomicInt(&data->resize_interval_ns, WIN_ResizeInterval(data->window));
++            data->resize_thread = SDL_CreateThread(WIN_ResizeThread, "SDLResize", data);
++            if (data->resize_thread) {
++                return;
++            }
++        }
 +    }
-+    return message;
++    // Keep the ordinary timer for menus and when the resize clock is unavailable.
++    SetTimer(data->hwnd, (UINT_PTR)SDL_IterateMainCallbacks, USER_TIMER_MINIMUM, NULL);
 +}
 +
-+/* Whether the frame waits for the compositor's next composition, so it has the window's new size and place first.
-+ * SDL took DwmFlush out of the modal loop's timer after it locked up the compositor under Steam; this hint, true by
-+ * default, turns it off here too, should that happen. */
 +#define SDL_HINT_WINDOWS_LIVE_RESIZE_DWMFLUSH "SDL_WINDOWS_LIVE_RESIZE_DWMFLUSH"
++
++// Direct3D 12 scales or reuses its buffers for a frame that reaches the
++// compositor before the window's new size. Other renderers still wait for
++// the next composition by default. The name matches WINDOW_PROPERTY_DATA
++// in SDL_gpu_d3d12.c.
++static bool WIN_WaitsForCompositor(SDL_WindowData *data)
++{
++    const bool d3d12 = SDL_HasProperty(SDL_GetWindowProperties(data->window), "SDL.internal.gpu.d3d12.data");
++    return data->videodata->DwmFlush && SDL_GetHintBoolean(SDL_HINT_WINDOWS_LIVE_RESIZE_DWMFLUSH, !d3d12);
++}
++
++static void WIN_LiveResizeUpdate(SDL_WindowData *data)
++{
++    static bool updating;
++    data->resize_deferred = false;
++    if (updating) {
++        return;
++    }
++    updating = true;
++    if (data->resize_changed) {
++        data->resize_changed = false;
++        if (WIN_WaitsForCompositor(data)) {
++            data->videodata->DwmFlush();
++        }
++    }
++    SDL_OnWindowLiveResizeUpdate(data->window);
++    updating = false;
++}
 +#endif
 +
  LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
  {
      SDL_WindowData *data;
-@@ -1188,6 +1221,22 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -1318,6 +1430,25 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
  #endif // WMMSG_DEBUG
- 
- 
+
+
 +#if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
-+    // SDL's own message, so the app's message hook never sees or drops it, which would stop the frames it asks for.
-+    if (msg == WIN_LiveResizeMessage() && msg != 0) {
-+        WIN_live_resize_posted = false;
-+        if (data->in_modal_loop && !WIN_in_live_resize_update) {
-+            /* The compositor shows the window's new size and place from its next composition, not as SetWindowPos
-+             * returns, so the frame waits for it. Drawn sooner, it was still shown first about one time in three. */
-+            if (data->videodata->DwmFlush && SDL_GetHintBoolean(SDL_HINT_WINDOWS_LIVE_RESIZE_DWMFLUSH, true)) {
-+                data->videodata->DwmFlush();
++    if (WIN_live_resize_message && msg == WIN_live_resize_message) {
++        // Ignore delayed messages from a previous drag, including a reused HWND.
++        if (data->resize_thread && wParam == data->resize_id) {
++            SDL_SetAtomicInt(&data->resize_interval_ns, WIN_ResizeInterval(data->window));
++            SDL_SetAtomicInt(&data->resize_pending, 0);
++            // Give queued mouse input priority via WM_PAINT. If input keeps
++            // paint from running for a whole refresh, draw on this tick.
++            if (!data->resize_deferred && (HIWORD(GetQueueStatus(QS_INPUT)) & QS_INPUT) &&
++                RedrawWindow(hwnd, NULL, NULL, RDW_INTERNALPAINT | RDW_NOCHILDREN)) {
++                data->resize_deferred = true;
++            } else {
++                WIN_LiveResizeUpdate(data);
 +            }
-+            WIN_LiveResizeUpdate(data->window);
 +        }
 +        return 0;
 +    }
@@ -65,18 +412,18 @@ index ae69f98..ec72e8d 100644
      if (g_WindowsMessageHook && data->in_modal_loop) {
          // Synthesize a message for window hooks so they can modify the message if desired
          if (!DispatchModalLoopMessageHook(&hwnd, &msg, &wParam, &lParam)) {
-@@ -1811,6 +1860,8 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -1941,6 +2072,8 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
          RECT rect;
          int x, y;
          int w, h;
 +        int pixel_w = 0, pixel_h = 0;
 +        bool pixel_size_changed = false;
- 
+
          if (windowpos->flags & SWP_SHOWWINDOW) {
              SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_SHOWN, 0, 0);
-@@ -1856,6 +1907,11 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -1986,6 +2119,11 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
          }
- 
+
          if (!data->disable_move_size_events) {
 +            /* The window's pixel size as SDL last sent it. Sending the new place can send the new size too, when it
 +             * moves the window to another display, so it's taken first. */
@@ -86,54 +433,130 @@ index ae69f98..ec72e8d 100644
              if (GetClientRect(hwnd, &rect) && WIN_WindowRectValid(&rect)) {
                  ClientToScreen(hwnd, (LPPOINT) &rect);
                  ClientToScreen(hwnd, (LPPOINT) &rect + 1);
-@@ -1874,6 +1930,8 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
- 
+@@ -2004,6 +2142,8 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+
                  SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_RESIZED, w, h);
              }
 +
 +            pixel_size_changed = data->window->last_pixel_w != pixel_w || data->window->last_pixel_h != pixel_h;
          }
- 
+
          WIN_UpdateClipCursor(data->window);
-@@ -1892,6 +1950,22 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -2022,6 +2162,9 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
              }
          }
- 
-+        /* While the window's dragged to a new size, the app draws a frame for each size it takes, as it's taken.
-+         * The timer alone draws them at its own pace, low priority to the mouse, while the compositor shows the
-+         * last frame at the window's new size and place, so it jumps until the next.
-+         *
-+         * It isn't drawn here, though, inside SetWindowPos, before the compositor has the window's new size and
-+         * place. A frame for a smaller size that reaches it first is shown for a composition inside the window at
-+         * its old size and place, with the window's own background showing where the frame doesn't reach, along
-+         * the edge it's shrinking from: very visibly so when that's the right or bottom edge while the left or the
-+         * top is dragged. Posted, the frame's drawn once SetWindowPos has returned, after the compositor's next
-+         * composition, before the size loop takes the mouse's next move. Usually that's after the compositor has
-+         * the change; a frame that still gets there first shows the window's background, which
-+         * SDL_HINT_WINDOWS_ERASE_BACKGROUND_COLOR lets the app match to its own. */
-+        if (pixel_size_changed && data->in_modal_loop && !data->expected_resize && !WIN_live_resize_posted) {
-+            WIN_live_resize_posted = PostMessage(hwnd, WIN_LiveResizeMessage(), 0, 0) != 0;
+
++        if (pixel_size_changed && data->in_modal_loop && !data->expected_resize) {
++            data->resize_changed = true;
 +        }
-+
      } break;
- 
+
      case WM_ENTERSIZEMOVE:
-@@ -2049,6 +2123,9 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -2047,7 +2190,7 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+             data->initial_size_rect.bottom = data->window->y + data->window->h;
+
              SDL_StartWindowLiveResize(data->window);
-             SetTimer(hwnd, (UINT_PTR)SDL_IterateMainCallbacks, USER_TIMER_MINIMUM, NULL);
- 
-+            // A frame asked for in a size loop that ended before it arrived can't hold up this one's.
-+            WIN_live_resize_posted = false;
-+
+-            SetTimer(hwnd, (UINT_PTR)SDL_IterateMainCallbacks, USER_TIMER_MINIMUM, NULL);
++            WIN_StartResizeTimer(data, msg == WM_ENTERSIZEMOVE);
+
              // Reset the keyboard, as we won't get any key up events during the modal loop
              SDL_ResetKeyboard();
-         }
-@@ -1926,7 +2003,7 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -2057,16 +2200,9 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
      case WM_TIMER:
      {
          if (wParam == (UINT_PTR)SDL_IterateMainCallbacks) {
 -            SDL_OnWindowLiveResizeUpdate(data->window);
-+            WIN_LiveResizeUpdate(data->window);
- 
+-
+-#if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
+-#if 0 // This locks up the Windows compositor when called by Steam; disabling until we understand why
+-            // Make sure graphics operations are complete for smooth refresh
+-            if (data->videodata->DwmFlush) {
+-                data->videodata->DwmFlush();
++            if (data->in_modal_loop && !data->resize_thread) {
++                WIN_LiveResizeUpdate(data);
+             }
+-#endif
+-#endif
+             return 0;
+         }
+     } break;
+@@ -2076,7 +2212,7 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+     {
+         --data->in_modal_loop;
+         if (data->in_modal_loop == 0) {
+-            KillTimer(hwnd, (UINT_PTR)SDL_IterateMainCallbacks);
++            WIN_StopResizeTimer(data);
+             SDL_StopWindowLiveResize(data->window);
+         }
+     } break;
+@@ -2091,6 +2227,19 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+             LONG w, h;
+             float new_aspect;
+
++            // Prepare the D3D12 scaling mode while the old client size is
++            // still valid. Waiting for the first tick can clip the far edge.
++            // Dragging the left or top edge moves the window's origin.
++            const bool moves_origin = edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT || edge == WMSZ_BOTTOMLEFT ||
++                                      edge == WMSZ_TOP || edge == WMSZ_TOPRIGHT;
++            if (data->in_modal_loop && data->resize_moves_origin != moves_origin) {
++                data->resize_moves_origin = moves_origin;
++                WIN_LiveResizeUpdate(data);
++                if (WIN_GetWindowDataFromHWND(hwnd) != data) {
++                    return 0; // The redraw callback closed the window.
++                }
++            }
++
+             // if aspect ratio constraints are not enabled then skip this message
+             if (data->window->min_aspect <= 0 && data->window->max_aspect <= 0) {
+                 break;
+@@ -2241,6 +2390,10 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+             ValidateRect(hwnd, NULL);
+             SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
+         }
++        if (data->resize_deferred) {
++            WIN_LiveResizeUpdate(data);
++            return 0;
++        }
+     }
+         returnCode = 0;
+         break;
+diff --git a/src/video/windows/SDL_windowswindow.c b/src/video/windows/SDL_windowswindow.c
+index 0fbb9b6..9af8375 100644
+--- a/src/video/windows/SDL_windowswindow.c
++++ b/src/video/windows/SDL_windowswindow.c
+@@ -628,6 +628,9 @@ static void CleanupWindowData(SDL_VideoDevice *_this, SDL_Window *window)
+
+     if (data) {
  #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
- #if 0 // This locks up the Windows compositor when called by Steam; disabling until we understand why
++        if (data->in_modal_loop) {
++            WIN_StopResizeTimer(data);
++        }
+         if (data->drop_target) {
+             WIN_AcceptDragAndDrop(window, false);
+         }
+diff --git a/src/video/windows/SDL_windowswindow.h b/src/video/windows/SDL_windowswindow.h
+index 1dd742a..5bf76a9 100644
+--- a/src/video/windows/SDL_windowswindow.h
++++ b/src/video/windows/SDL_windowswindow.h
+@@ -89,6 +89,13 @@ struct SDL_WindowData
+     bool disable_move_size_events;
+     bool showing_window;
+     int in_modal_loop;
++    SDL_Thread *resize_thread;
++    SDL_AtomicInt resize_interval_ns;
++    SDL_AtomicInt resize_pending;
++    Uint32 resize_id;
++    bool resize_changed;
++    bool resize_moves_origin;
++    bool resize_deferred;
+     int last_modal_width;
+     int last_modal_height;
+     RECT initial_size_rect;
+@@ -134,6 +141,7 @@ extern bool WIN_SetWindowMouseRect(SDL_VideoDevice *_this, SDL_Window *window);
+ extern bool WIN_SetWindowMouseGrab(SDL_VideoDevice *_this, SDL_Window *window, bool grabbed);
+ extern bool WIN_SetWindowKeyboardGrab(SDL_VideoDevice *_this, SDL_Window *window, bool grabbed);
+ extern void WIN_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window);
++extern void WIN_StopResizeTimer(SDL_WindowData *data);
+ extern void WIN_OnWindowEnter(SDL_VideoDevice *_this, SDL_Window *window);
+ extern void WIN_UpdateClipCursor(SDL_Window *window);
+ extern void WIN_UnclipCursorForWindow(SDL_Window *window);

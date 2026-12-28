@@ -718,10 +718,38 @@ set `$env:SDL_GPU_DRIVER` to `"vulkan"` or `"direct3d12"` before running the tes
 
 The [SDL3 overlay](cmake/ports/sdl3) pins SDL's development branch at
 [`767b8ce`](https://github.com/libsdl-org/SDL/commit/767b8ce006b3b5a9cd981109ae6c9aa2cbb2e667)
-(3.5.3) for its experimental SDL_GPU WebGPU driver. Windows builds still
-apply Aspire's live-resize and Direct3D 12 swapchain patches.
-If waiting for the desktop compositor causes stalls, try
-`$env:SDL_WINDOWS_LIVE_RESIZE_DWMFLUSH = "0"` before launching.
+(3.5.3) for its experimental SDL_GPU WebGPU driver. The Windows
+[live-resize patch](cmake/ports/sdl3/fix-windows-live-resize.patch) builds
+on Aspire's `3e72967`. It requests redraws at the current monitor's refresh
+rate, even when you hold a window edge still.
+
+When you drag the left or top edge, or any corner except the bottom-right,
+Direct3D 12 uses
+Aspire's [DXGI stretch mode](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/ne-dxgi1_2-dxgi_scaling)
+with exact-size buffers. The first sizing notification triggers a redraw
+before the window changes size. This keeps right-aligned text close to
+the right edge, and the status bar close to the bottom edge, while Windows
+displays the previous frame. Reallocating buffers can reduce the frame rate
+during fast drags. For the right edge, the bottom edge and the bottom-right
+corner, Direct3D 12 reuses larger buffers without scaling so the first line
+stays in place. The first frame after release restores exact-size, unscaled
+buffers.
+
+To check the patch, drag the bottom-right corner of the
+[text editor](example/README.md#text-editor), then hold it still without
+releasing the button. The first line should stay in place and the FPS
+counter should stay near its normal rate while you hold the corner.
+Drag the bottom-left corner quickly down and to the right so the window
+gets taller and narrower. Check that the editor background reaches the
+right edge without flashing white and watch the `FPS` label for movement.
+Then drag the top edge quickly up and down. Check that the status bar stays
+at the bottom edge and isn't cut off.
+
+Direct3D 12 draws at a new size without waiting for the desktop compositor.
+Other drivers, such as Vulkan, wait for it by default, which can reduce the
+frame rate. To change either default, set
+`$env:SDL_WINDOWS_LIVE_RESIZE_DWMFLUSH` to `"1"` to wait or `"0"` to draw
+immediately before launching.
 
 ### macOS on Apple Silicon
 
@@ -758,7 +786,7 @@ If a build directory predates vcpkg integration, configure once with
 `cmake --fresh --preset <preset>` to load the toolchain.
 When updating vcpkg, keep the submodule commit and `builtin-baseline` in sync.
 When refreshing the SDL3 overlay, preserve its separate SDL source pin and
-WebGPU feature, and recheck both resize patches.
+WebGPU feature, and recheck the Windows live-resize patch.
 
 ### Android ARM64
 

@@ -9,6 +9,7 @@ class View
 {
 public:
     explicit View(std::string name);
+    [[nodiscard]] auto resize(const fungl::Window& window, const Document& document) -> std::expected<void, fungl::Error>;
     auto resize(fungl::Size size, const Document& document) -> void;
     auto reveal(const Document& document) -> void;
     auto scroll(const Document& document, float lines) -> void;
@@ -18,6 +19,7 @@ public:
     auto release() -> void;
     [[nodiscard]] auto page() const -> std::size_t;
     auto draw(fungl::Window& window, const Document& document) -> void;
+    [[nodiscard]] auto redraw(fungl::Window& window, const Document& document) -> std::expected<void, fungl::Error>;
 
     // Count a displayed frame. Keep the timings in milliseconds for the last frame with input.
     auto report(std::string_view operation, double cpu, double elapsed) -> void;
@@ -53,4 +55,5 @@ private:
     [[nodiscard]] auto lastTop(const Document& document) const -> std::size_t;
     [[nodiscard]] auto thumb(const Document& document) const -> Thumb;
     auto drawBars(fungl::Window& window, const Document& document) -> void;
+    auto countFrame() -> void;
 };

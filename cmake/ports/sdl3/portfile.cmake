@@ -41,13 +41,11 @@ if(VCPKG_TARGET_IS_LINUX)
     endif()
 endif()
 
-set(resize_patches "")
+set(resize_patch "")
 if(VCPKG_TARGET_IS_WINDOWS AND NOT VCPKG_TARGET_IS_UWP)
-    # Aspire 3e72967 schedules redraws after the compositor sees a new window size.
-    list(APPEND resize_patches
-        fix-windows-live-resize.patch
-        fix-d3d12-swapchain-stretch.patch
-    )
+    # Pace live redraws at the display refresh rate. Use Aspire's D3D12 stretch
+    # mode for left- and top-edge drags and reuse unscaled buffers for other edges.
+    set(resize_patch fix-windows-live-resize.patch)
 endif()
 
 vcpkg_from_github(
@@ -62,7 +60,7 @@ vcpkg_from_github(
         libusb-pkgconfig.patch
         require-dependencies.patch
         runtime-loaded-dependencies.patch
-        ${resize_patches}
+        ${resize_patch}
 )
 
 string(COMPARE EQUAL "${VCPKG_LIBRARY_LINKAGE}" "static" SDL_STATIC)
