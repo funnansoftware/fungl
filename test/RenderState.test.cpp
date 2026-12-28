@@ -45,6 +45,7 @@ namespace
     static_assert(fungl::RenderListSource<Source>);
     static_assert(fungl::Drawable<ClearSegment> && !fungl::RenderListSource<ClearSegment>);
     static_assert(std::is_aggregate_v<fungl::RenderState>);
+    static_assert(!fungl::RenderState{}.blend);
 
     auto ExpectOrigin(const fungl::DrawList& list, std::size_t index, fungl::Point expected) -> void
     {
@@ -281,6 +282,36 @@ GPU_TEST_F(RenderState, RejectsEachNonfiniteCoefficientBeforeInvokingCallbacksAn
     EXPECT_TRUE(std::empty(counts));
     window().draw(record, Pose);
     window().draw(source, Pose);
+    ASSERT_TRUE(window().display());
+    EXPECT_EQ(source.reads, 1);
+    EXPECT_EQ(counts, (std::vector<std::size_t>{0}));
+}
+
+GPU_TEST_F(RenderState, RejectsUnknownBlendModesBeforeInvokingCallbacksAndRecovers)
+{
+    constexpr fungl::RenderState unknown{.blend = std::bit_cast<fungl::BlendMode>(std::uint8_t{7})};
+    std::vector<std::size_t> counts;
+    const test::RecordCount record{counts};
+    const Source source;
+    window().draw(record, unknown);
+    ExpectFailure(window(), fungl::ErrorCode::InvalidBlendMode);
+    window().draw(source.items, unknown);
+    ExpectFailure(window(), fungl::ErrorCode::InvalidBlendMode);
+    window().draw(source, unknown);
+    ExpectFailure(window(), fungl::ErrorCode::InvalidBlendMode);
+
+    // A pushed state is checked by each draw that inherits it.
+    window().statePush(unknown);
+    window().draw(Shape);
+    ExpectFailure(window(), fungl::ErrorCode::InvalidBlendMode);
+    window().draw(source.items);
+    ExpectFailure(window(), fungl::ErrorCode::InvalidBlendMode);
+    window().statePop();
+
+    EXPECT_EQ(source.reads, 0);
+    EXPECT_TRUE(std::empty(counts));
+    window().draw(record);
+    window().draw(source);
     ASSERT_TRUE(window().display());
     EXPECT_EQ(source.reads, 1);
     EXPECT_EQ(counts, (std::vector<std::size_t>{0}));

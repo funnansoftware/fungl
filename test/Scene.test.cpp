@@ -262,6 +262,8 @@ UNIT_TEST(Scene, RejectsInvalidIdsBeforeCaptureEvenAfterSlotReuse)
         ExpectError(scene.setCamera(bad, Follow), ErrorCode::InvalidNodeId);
         ExpectError(scene.setShader(bad, ShaderBinding{}), ErrorCode::InvalidNodeId);
         ExpectError(scene.setShader(bad, std::nullopt), ErrorCode::InvalidNodeId);
+        ExpectError(scene.setBlend(bad, fungl::BlendMode::Additive), ErrorCode::InvalidNodeId);
+        ExpectError(scene.setBlend(bad, std::nullopt), ErrorCode::InvalidNodeId);
         ExpectError(scene.setRenderOrder(bad, RenderOrder::Optimized), ErrorCode::InvalidNodeId);
         ExpectError(scene.setVisible(bad, false), ErrorCode::InvalidNodeId);
         ExpectError(scene.moveBefore(bad, *valid), ErrorCode::InvalidNodeId);
@@ -458,6 +460,26 @@ UNIT_TEST(Scene, ViewportsRestartPlacementWhileCameraAndVisibilityEditsPreserveI
     ExpectLocalView(scene, *pane, {}, {});
     ExpectPlacement(scene, *leaf, local, outer * offset * group * local, true, true);
     EXPECT_EQ(captures, 1);
+}
+
+UNIT_TEST(Scene, RejectsUnknownBlendModesAndKeepsThePreviousOverride)
+{
+    Scene scene;
+    const auto root = scene.root();
+    const auto leaf = scene.add(root, Box);
+    ASSERT_TRUE(leaf);
+    ASSERT_TRUE(scene.setBlend(*leaf, fungl::BlendMode::Additive));
+    constexpr auto unknown = std::bit_cast<fungl::BlendMode>(std::uint8_t{7});
+
+    for (const auto id : {root, *leaf})
+    {
+        const auto before = scene.node(id);
+        ASSERT_TRUE(before);
+        ExpectError(scene.setBlend(id, unknown), ErrorCode::InvalidBlendMode);
+        const auto after = scene.node(id);
+        ASSERT_TRUE(after);
+        EXPECT_EQ(after->blend, before->blend);
+    }
 }
 
 UNIT_TEST(Scene, InvalidViewEditsPreserveThePreviousOverridesAndEmptyPanesAreValid)

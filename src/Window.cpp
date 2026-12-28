@@ -103,14 +103,14 @@ namespace fungl
             return std::unexpected{std::move(window.error())};
         }
 
-        auto pipeline = detail::CreateFillPipeline(device, window->get());
+        auto pipelines = detail::CreateFillPipelines(device, window->get());
 
-        if (!pipeline)
+        if (!pipelines)
         {
-            return std::unexpected{std::move(pipeline.error())};
+            return std::unexpected{std::move(pipelines.error())};
         }
 
-        auto surface = std::make_shared<Surface>(std::move(*context), std::move(*window), std::move(*pipeline));
+        auto surface = std::make_shared<Surface>(std::move(*context), std::move(*window), std::move(*pipelines));
 
         if (surface->id == 0)
         {
@@ -690,6 +690,12 @@ namespace fungl
             return false;
         }
 
+        if (!detail::IsRecognized(state.blend))
+        {
+            rejectState(retained, ErrorCode::InvalidBlendMode);
+            return false;
+        }
+
         return true;
     }
 
@@ -698,7 +704,17 @@ namespace fungl
         // Both the message and its deferred error record can allocate.
         const auto surface = surface_;
         auto previous = surface->pending.immediate.error_;
-        const auto* message = code == ErrorCode::InvalidClip ? "Viewport edges must be finite" : "Draw transform must be finite";
+        const auto* message = "Draw transform must be finite";
+
+        if (code == ErrorCode::InvalidClip)
+        {
+            message = "Viewport edges must be finite";
+        }
+        else if (code == ErrorCode::InvalidBlendMode)
+        {
+            message = "Draw blend mode is not recognized";
+        }
+
         surface->pending.immediate.recordError({.code = code, .message = message});
 
         if (retained)

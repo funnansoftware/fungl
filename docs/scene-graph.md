@@ -4,7 +4,7 @@ This page describes two additions to [retained rendering](retained-rendering.md)
 and records the design measurements against baseline `69b9c98`.
 
 - **`RenderState`** controls placement, the viewport, the camera and the
-  [fragment shader](shaders.md).
+  [fragment shader](shaders.md) and the [blend mode](../README.md#blend-modes).
   Apply it to a single `Window::draw` or share it across several draws.
 - **`fungl.scene`** is an optional module. It adds an ordered tree of groups and
   drawables over one `RenderList`.
@@ -56,6 +56,7 @@ struct RenderState
     std::optional<Viewport> viewport{};
     std::optional<Camera> camera{};
     std::optional<ShaderBinding> shader{};
+    std::optional<BlendMode> blend{};
 };
 
 // Public members of Window
@@ -164,6 +165,7 @@ address of its owner. These are the public operations on `Scene`.
 [[nodiscard]] auto setViewport(NodeId group, std::optional<Viewport> viewport) -> std::expected<void, Error>;
 [[nodiscard]] auto setCamera(NodeId group, std::optional<Camera> camera) -> std::expected<void, Error>;
 [[nodiscard]] auto setShader(NodeId id, std::optional<ShaderBinding> shader) -> std::expected<void, Error>;
+[[nodiscard]] auto setBlend(NodeId id, std::optional<BlendMode> blend) -> std::expected<void, Error>;
 [[nodiscard]] auto setRenderOrder(NodeId group, RenderOrder order) -> std::expected<void, Error>;
 [[nodiscard]] auto setVisible(NodeId id, bool visible) -> std::expected<void, Error>;
 [[nodiscard]] auto moveBefore(NodeId id, std::optional<NodeId> before) -> std::expected<void, Error>;
@@ -197,7 +199,8 @@ auto clear() noexcept -> void;
 - **Inspection.** `node` returns a `NodeInfo` value with optional `NodeId` fields
   `parent`, `firstChild` and `nextSibling`, a boolean `isGroup`, matrices
   `localTransform` and `worldTransform`, and booleans `visible` (local) and
-  `effectivelyVisible`. Its optional `viewport`, `camera` and `shader` record local overrides.
+  `effectivelyVisible`. Its optional `viewport`, `camera`, `shader` and `blend` record
+  local overrides.
   `renderOrder` records the local group policy and defaults to `RenderOrder::Painter`.
   Only the root lacks a parent. Follow the links for traversal
   without allocating a vector. `children(id)` returns an independent ordered copy of
@@ -280,6 +283,17 @@ shader or `scene.setShader(leaf, std::nullopt)` to resume inheritance.
 A viewport keeps its inherited shader. Changing a shader preserves sibling
 order, captured geometry and vertex revisions. Unsupported input kinds
 produce `IncompatibleShader` at `display()` in painter order.
+
+### Inherited blend modes
+
+`scene.setBlend(group, fungl::BlendMode::Additive)` applies a
+[blend mode](../README.md#blend-modes) to each draw in the group. Leaves can
+override it individually. Use `scene.setBlend(leaf, fungl::BlendMode::Alpha)`
+to select alpha blending or `scene.setBlend(leaf, std::nullopt)` to resume
+inheritance. A viewport keeps its inherited mode, and a shader override keeps
+it too. Changing a mode preserves sibling order, captured geometry and vertex
+revisions. A value outside `BlendMode` returns `InvalidBlendMode` and leaves
+the node unchanged.
 
 ### Example: moving a ship
 
@@ -516,6 +530,7 @@ An edit returning an error makes no change of its own.
 | Child of a leaf, view or render order on a leaf, invalid render order, geometry update of a group, non-sibling ordering target, cycle or forbidden root edit | `ErrorCode::InvalidOperation` |
 | Nonfinite local or composed transform, nonfinite camera pose or nonpositive zoom | `ErrorCode::InvalidTransform` |
 | Nonfinite viewport position | `ErrorCode::InvalidClip` |
+| Blend mode outside `BlendMode` | `ErrorCode::InvalidBlendMode` |
 | Text preparation during add | Keep the leaf. `display()` reports the error if that capture is visible in the submitted frame. |
 | Text preparation during update | Forward the original error immediately and keep the previous capture. |
 
@@ -650,11 +665,11 @@ Drawing `scene.renderList()` directly preserves group views. The list caches
 a description of visible groups and the first render ID at each change of
 view. At submission it resolves the groups against the draw state and maps
 those IDs to triangle offsets in the current layout. Adjacent ranges with
-identical transforms, clips and shader bindings merge. A texture run can cross a view boundary
+identical transforms, clips, shader bindings and blend modes merge. A texture run can cross a view boundary
 and a view can span multiple texture runs. Both use one retained vertex stream.
 
 The list caches two resolved schedules so two alternating views can reuse them.
-Each queued layer owns its schedule. Editing a camera, changing a shader or
+Each queued layer owns its schedule. Editing a camera, changing a shader or blend mode, or
 moving an existing viewport invalidates the resolved draws while preserving geometry. Adding or
 removing a viewport can also change descendant placement and vertex pages.
 

@@ -1,6 +1,7 @@
 module fungl:view_schedule;
 
 import std;
+import :blend_mode;
 import :clip_rect;
 import :error;
 import :resolved_state;
@@ -11,7 +12,7 @@ import :transform_2d;
 namespace fungl::detail
 {
     // Resolved ranges use the same triangle offsets as a retained layout.
-    // Only changes in transform, clip or shader introduce a new boundary.
+    // Only changes in transform, clip, shader or blend mode introduce a new boundary.
     // NOLINTNEXTLINE(misc-use-internal-linkage)
     struct ViewSchedule
     {
@@ -21,6 +22,7 @@ namespace fungl::detail
             Transform2D transform;
             std::optional<ClipRect> clip;
             ShaderBinding shader;
+            BlendMode blend{BlendMode::Alpha};
         };
 
         // A reordered draw references the original vertex interval and retained
@@ -73,13 +75,14 @@ namespace fungl::detail
             {
                 const auto& previous = ranges.back();
 
-                if (previous.transform == view.transform && previous.clip == view.clip && previous.shader == view.shader)
+                if (previous.transform == view.transform && previous.clip == view.clip && previous.shader == view.shader
+                    && previous.blend == view.blend)
                 {
                     return;
                 }
             }
 
-            ranges.push_back({.firstTriangle = first, .transform = view.transform, .clip = view.clip, .shader = view.shader});
+            ranges.push_back({.firstTriangle = first, .transform = view.transform, .clip = view.clip, .shader = view.shader, .blend = view.blend});
         }
     };
 }

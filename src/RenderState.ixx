@@ -1,6 +1,7 @@
 export module fungl:render_state;
 
 import std;
+export import :blend_mode;
 export import :camera;
 export import :shader_binding;
 export import :transform_2d;
@@ -15,5 +16,6 @@ export namespace fungl
         std::optional<Viewport> viewport = std::nullopt;
         std::optional<Camera> camera = std::nullopt;
         std::optional<ShaderBinding> shader = std::nullopt;
+        std::optional<BlendMode> blend = std::nullopt;
     };
 }

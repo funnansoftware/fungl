@@ -1,6 +1,7 @@
 export module fungl:draw_list;
 
 import std;
+import :blend_mode;
 import :clip_rect;
 import :clip_run;
 import :drawable;
@@ -169,7 +170,7 @@ export namespace fungl
             first_ = std::size(triangles_);
         }
 
-        // A shared transform can span clip and shader changes until another
+        // A shared transform can span clip, shader and blend changes until another
         // transform or a public read needs world coordinates.
         auto submit(const Drawable auto& object, const Transform2D* transform, const detail::ClipRun* run = nullptr) -> void
         {
@@ -227,7 +228,7 @@ export namespace fungl
             return false;
         }
 
-        // Nested window draws can change either clip or shader between two list draws.
+        // Nested window draws can change the clip, shader or blend mode between two list draws.
         auto appendRun(std::size_t first, std::size_t count) -> void
         {
             if (!std::empty(clips_))
@@ -235,14 +236,15 @@ export namespace fungl
                 auto& previous = clips_.back();
 
                 if (previous.firstTriangle + previous.triangleCount == first && previous.clip == activeRun_->clip
-                    && previous.shader == activeRun_->shader)
+                    && previous.shader == activeRun_->shader && previous.blend == activeRun_->blend)
                 {
                     previous.triangleCount += count;
                     return;
                 }
             }
 
-            clips_.push_back({.firstTriangle = first, .triangleCount = count, .clip = activeRun_->clip, .shader = activeRun_->shader});
+            clips_.push_back(
+                {.firstTriangle = first, .triangleCount = count, .clip = activeRun_->clip, .shader = activeRun_->shader, .blend = activeRun_->blend});
         }
 
         auto appendRunTriangle(const detail::Triangle& triangle) -> void

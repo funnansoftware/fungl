@@ -26,6 +26,7 @@ export namespace fungl
         InvalidNodeId,
         InvalidOperation,
         InvalidClip,
+        InvalidBlendMode,
         InvalidShaderParameters,
         IncompatibleShader
     };

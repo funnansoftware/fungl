@@ -83,7 +83,8 @@ else()
     if(NOT BUILD_SHARED_LIBS)
         # Frame readback uses a private test bridge, never exported from the DLL.
         target_sources(fungl PRIVATE support/WindowTestAccess.cpp)
-        target_sources(fungl-tests PRIVATE SceneRendering.test.cpp ShaderRendering.test.cpp ViewMapping.test.cpp)
+        target_sources(fungl-tests PRIVATE BlendModeRendering.test.cpp SceneRendering.test.cpp ShaderRendering.test.cpp
+            ViewMapping.test.cpp)
 
         # Replacing operator new in an executable does not intercept allocations
         # in a DLL. Keep the one-shot allocator out of the ordinary test process.

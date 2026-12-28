@@ -24,6 +24,7 @@ module;
 
 module fungl:renderer;
 import std;
+import :blend_mode;
 import :clip_rect;
 import :clip_run;
 import :draw_list;
@@ -116,7 +117,33 @@ namespace fungl::detail
             return shader;
         }
 
-        [[nodiscard]] auto CreatePipeline(SDL_GPUDevice* device, SDL_Window* window, const GPUShader& fragment) -> std::expected<Pipeline, Error>
+        [[nodiscard]] auto BlendState(BlendMode mode) noexcept -> SDL_GPUColorTargetBlendState
+        {
+            SDL_GPUColorTargetBlendState state{};
+            state.enable_blend = true;
+            state.color_blend_op = SDL_GPU_BLENDOP_ADD;
+            state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+
+            if (mode == BlendMode::Additive)
+            {
+                // Keep the destination alpha.
+                state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+                state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+                state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+            }
+            else
+            {
+                state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+                state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+                state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+            }
+
+            return state;
+        }
+
+        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, SDL_Window* window, const GPUShader& fragment)
+            -> std::expected<BlendPipelines, Error>
         {
             auto vertex = CreateShader(device, ShaderEntry::Vertex);
 
@@ -132,14 +159,6 @@ namespace fungl::detail
             {
                 return SDLError(ErrorCode::PipelineCreationFailed, "SDL_GetGPUSwapchainTextureFormat");
             }
-
-            target.blend_state.enable_blend = true;
-            target.blend_state.color_blend_op = SDL_GPU_BLENDOP_ADD;
-            target.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
-            target.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
-            target.blend_state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
-            target.blend_state.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-            target.blend_state.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
 
             // Triangle.slang consumes window coordinates, RGBA, and texture coordinates in texels.
             constexpr auto floatsPerVertex = 8;
@@ -165,17 +184,26 @@ namespace fungl::detail
             info.target_info.color_target_descriptions = &target;
             info.target_info.num_color_targets = 1;
 
-            Pipeline pipeline{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
+            BlendPipelines pipelines;
 
-            if (!pipeline)
+            // Draws choose a mode after geometry is retained, so create every mode now.
+            for (const auto mode : {BlendMode::Alpha, BlendMode::Additive})
             {
-                return SDLError(ErrorCode::PipelineCreationFailed, "SDL_CreateGPUGraphicsPipeline");
+                target.blend_state = BlendState(mode);
+                Pipeline pipeline{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
+
+                if (!pipeline)
+                {
+                    return SDLError(ErrorCode::PipelineCreationFailed, "SDL_CreateGPUGraphicsPipeline");
+                }
+
+                pipelines[std::to_underlying(mode)] = std::move(pipeline);
             }
 
-            return pipeline;
+            return pipelines;
         }
 
-        [[nodiscard]] auto CreatePipeline(SDL_GPUDevice* device, SDL_Window* window, ShaderEntry entry) -> std::expected<Pipeline, Error>
+        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, SDL_Window* window, ShaderEntry entry) -> std::expected<BlendPipelines, Error>
         {
             auto fragment = CreateShader(device, entry);
 
@@ -184,7 +212,7 @@ namespace fungl::detail
                 return std::unexpected{std::move(fragment.error())};
             }
 
-            return CreatePipeline(device, window, *fragment);
+            return CreatePipelines(device, window, *fragment);
         }
 
         [[nodiscard]] auto InputFor(const TextureRun* run) noexcept -> ShaderInput
@@ -198,8 +226,8 @@ namespace fungl::detail
         }
     }
 
-    [[nodiscard]] extern auto CreateFragmentPipeline(SDL_GPUDevice* device, SDL_Window* window, const SDL_GPUShaderCreateInfo& info)
-        -> std::expected<Pipeline, Error>
+    [[nodiscard]] extern auto CreateFragmentPipelines(SDL_GPUDevice* device, SDL_Window* window, const SDL_GPUShaderCreateInfo& info)
+        -> std::expected<BlendPipelines, Error>
     {
         const GPUShader fragment{SDL_CreateGPUShader(device, &info), {device}};
 
@@ -208,12 +236,12 @@ namespace fungl::detail
             return SDLError(ErrorCode::ShaderCreationFailed, "SDL_CreateGPUShader");
         }
 
-        return CreatePipeline(device, window, fragment);
+        return CreatePipelines(device, window, fragment);
     }
 
-    [[nodiscard]] extern auto CreateFillPipeline(SDL_GPUDevice* device, SDL_Window* window) -> std::expected<Pipeline, Error>
+    [[nodiscard]] extern auto CreateFillPipelines(SDL_GPUDevice* device, SDL_Window* window) -> std::expected<BlendPipelines, Error>
     {
-        return CreatePipeline(device, window, ShaderEntry::Fill);
+        return CreatePipelines(device, window, ShaderEntry::Fill);
     }
 
     // Window::Surface owns the renderer in the surface partition.
@@ -221,8 +249,9 @@ namespace fungl::detail
     class TriangleRenderer
     {
     public:
-        explicit TriangleRenderer(Pipeline pipeline) : pipelines_{std::move(pipeline)}
+        explicit TriangleRenderer(BlendPipelines fill)
         {
+            StorePipelines(pipelines_, ShaderInput::Fill, std::move(fill));
         }
 
         auto setFrame(Color clearColor, Frame& pending) noexcept -> void
@@ -390,7 +419,7 @@ namespace fungl::detail
                         const auto& view = layer.views->ranges[draw.view];
                         const auto* texture = draw.texture == std::dynamic_extent ? nullptr : &buffer.layout->textures[draw.texture];
                         applyView(state, view.transform);
-                        drawRange(state, view.clip, ShaderAccess::get(view.shader), texture, draw.first, draw.end);
+                        drawRange(state, view.clip, ShaderAccess::get(view.shader), view.blend, texture, draw.first, draw.end);
                     }
 
                     continue;
@@ -501,8 +530,8 @@ namespace fungl::detail
             }
         }
 
-        auto drawRange(PassState& state, const std::optional<ClipRect>& clip, const BoundShader* shader, const TextureRun* texture, std::size_t first,
-                       std::size_t end) noexcept -> void
+        auto drawRange(PassState& state, const std::optional<ClipRect>& clip, const BoundShader* shader, BlendMode blend, const TextureRun* texture,
+                       std::size_t first, std::size_t end) noexcept -> void
         {
             if (!state.selectClip(clip))
             {
@@ -519,7 +548,7 @@ namespace fungl::detail
             }
 
             const auto& pipelines = shader != nullptr ? shader->program->pipelines : pipelines_;
-            auto* pipeline = pipelines[std::to_underlying(InputFor(texture))].get();
+            auto* pipeline = pipelines[std::to_underlying(blend)][std::to_underlying(InputFor(texture))].get();
 
             if (state.pipeline != pipeline)
             {
@@ -684,21 +713,21 @@ namespace fungl::detail
             for (const auto& run : runs)
             {
                 const auto input = InputFor(&run);
-                auto& pipeline = pipelines_[std::to_underlying(input)];
 
-                if (pipeline)
+                // Every blend mode of an input is stored together.
+                if (pipelines_.front()[std::to_underlying(input)])
                 {
                     continue;
                 }
 
-                auto created = CreatePipeline(device, window, input == ShaderInput::Text ? ShaderEntry::Mask : ShaderEntry::Textured);
+                auto created = CreatePipelines(device, window, input == ShaderInput::Text ? ShaderEntry::Mask : ShaderEntry::Textured);
 
                 if (!created)
                 {
                     return std::unexpected{std::move(created.error())};
                 }
 
-                pipeline = std::move(*created);
+                StorePipelines(pipelines_, input, std::move(*created));
             }
 
             return textures_.prepare(device, commands, runs);
@@ -714,6 +743,7 @@ namespace fungl::detail
 
             buffer.bind(state.pass);
             const BoundShader* layerShader{};
+            auto layerBlend = BlendMode::Alpha;
 
             // Intersect each texture with the immediate clip runs or the retained
             // scene's view ranges without splitting or uploading the vertex buffer.
@@ -726,6 +756,7 @@ namespace fungl::detail
                     applyView(state, views.front().transform);
                     layerClip = views.front().clip;
                     layerShader = ShaderAccess::get(views.front().shader);
+                    layerBlend = views.front().blend;
                     views = views.subspan(1);
                 }
 
@@ -736,6 +767,7 @@ namespace fungl::detail
 
                 auto clip = layerClip;
                 const auto* shader = layerShader;
+                auto blend = layerBlend;
 
                 while (!std::empty(clips) && clips.front().firstTriangle + clips.front().triangleCount <= first)
                 {
@@ -755,11 +787,12 @@ namespace fungl::detail
                         end = run.firstTriangle + run.triangleCount;
                         clip = run.clip;
                         shader = ShaderAccess::get(run.shader);
+                        blend = run.blend;
                     }
                 }
 
                 const auto* texture = NextTexture(runs, first, end);
-                drawRange(state, clip, shader, texture, first, end);
+                drawRange(state, clip, shader, blend, texture, first, end);
                 first = end;
             }
         }
@@ -777,7 +810,7 @@ namespace fungl::detail
         } stats_;
 #endif
         // Built-in pipelines use the same ShaderInput indices as custom programs.
-        std::array<Pipeline, 3> pipelines_;
+        PipelineTable pipelines_;
         TextureBindings textures_;
         VertexBuffer vertices_;
         Color clearColor_{};

@@ -624,19 +624,44 @@ The label uses the built-in text shader. An omitted binding inherits the
 active shader, even inside a new viewport. Each submission retains its
 parameter values through display and redraw.
 
+### Blend modes
+
+A blend mode decides how a draw combines with the pixels under it. With source
+color `S`, source alpha `a` and destination color `D`, `BlendMode::Alpha`
+computes `S × a + D × (1 − a)`. `BlendMode::Additive` computes `D + S × a`,
+limited to 1, which suits particles and glows. It leaves the destination alpha
+unchanged.
+
+Apply a mode to a single draw, a scope, or any scene group or leaf with
+[`Scene::setBlend`](docs/scene-graph.md#inherited-blend-modes).
+
+```cpp
+window.draw(spark, {.blend = fungl::BlendMode::Additive});
+
+{
+    const fungl::RenderScope glow{window, {.blend = fungl::BlendMode::Additive}};
+    window.draw(sparks);
+    window.draw(label, {.blend = fungl::BlendMode::Alpha});
+}
+```
+
+The label blends normally. An omitted mode inherits the active one, even inside
+a new viewport, and `Alpha` is the default. A retained list or scene can change
+mode from one submission to the next without uploading its geometry again.
+
 ## Rendering
 
-Each window batches its triangles in draw order by default, preserving alpha blending.
+Each window batches its triangles in draw order by default, preserving blending.
 For independent leaves such as non-overlapping stars, a scene group can
 [opt into render ordering](docs/scene-graph.md#opt-in-render-ordering)
 to reduce shader and texture switches without rearranging the tree.
 
 `display()` uploads immediate geometry to a reusable vertex buffer. A shapes-only
-immediate frame with a shared clip and shader binding uses one draw.
-Consecutive sprites sharing a texture, clip and binding use one draw,
+immediate frame with a shared clip, shader binding and blend mode uses one draw.
+Consecutive sprites sharing those and a texture use one draw,
 even when their source rectangles or tints differ. Text uses cached masks.
-A change of clip or texture, a shape between sprites or a retained submission starts
-a new batch. Each window can reuse unchanged retained geometry on the GPU.
+A change of clip, blend mode or texture, a shape between sprites or a retained
+submission starts a new batch. Each window can reuse unchanged retained geometry on the GPU.
 The vertex and upload buffers grow together when the batch exceeds capacity.
 A clear-only frame skips the upload and draw.
 
@@ -658,7 +683,8 @@ returns a zero size and polling and presenting do nothing.
 
 An invalid camera or nonfinite object transform produces `InvalidTransform`.
 Zoom must be finite and positive. A nonfinite viewport edge produces
-`InvalidClip`. Drawing reports these errors through `display()`. An empty pane
+`InvalidClip`. A blend mode outside `BlendMode` produces `InvalidBlendMode`.
+Drawing reports these errors through `display()`. An empty pane
 clips all pixels and still runs drawable callbacks.
 
 Event handlers can return `void` or `std::expected<void, fungl::Error>`.

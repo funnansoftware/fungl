@@ -5,6 +5,7 @@ module;
 export module fungl:window;
 
 import std;
+import :blend_mode;
 import :circle;
 import :clip_rect;
 import :clip_run;
@@ -165,11 +166,11 @@ export namespace fungl
             // A callback may invalidate every stack reference, even on a nested draw.
             const auto transform = state.transform;
 
-            if (state.clip || !state.shader.isBuiltin())
+            if (state.clip || !state.shader.isBuiltin() || state.blend != BlendMode::Alpha)
             {
                 if (auto list = pendingDrawList(); list && validate(state, false))
                 {
-                    const detail::ClipRun run{.clip = state.clip, .shader = state.shader};
+                    const detail::ClipRun run{.clip = state.clip, .shader = state.shader, .blend = state.blend};
                     list->submit(object, &transform, &run);
                 }
             }
