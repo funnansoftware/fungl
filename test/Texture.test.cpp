@@ -65,4 +65,82 @@ GPU_TEST_F(Texture, SurvivesWindowReplacementAndRetainsItsUnpaddedSize)
         window->close();
     }
 }
+
+GPU_TEST_F(Texture, KeepsTheOptionsItWasCreatedWith)
+{
+    const auto plain = fungl::Texture::create(image());
+    ASSERT_TRUE(plain) << plain.error().message;
+    EXPECT_EQ(plain->options(), fungl::TextureOptions{});
+    EXPECT_EQ(plain->options().filter, fungl::TextureFilter::Nearest);
+    EXPECT_EQ(plain->options().wrap, fungl::TextureWrap::Clamp);
+
+    constexpr fungl::TextureOptions options{.filter = fungl::TextureFilter::Linear};
+    auto smooth = fungl::Texture::create(image(), options);
+    ASSERT_TRUE(smooth) << smooth.error().message;
+    const auto copy = *smooth;
+    EXPECT_EQ(copy.options(), options);
+    const auto moved = std::move(*smooth);
+    EXPECT_EQ(moved.options(), options);
+    EXPECT_EQ(smooth->options(), fungl::TextureOptions{});
+}
+
+GPU_TEST_F(Texture, RepeatsOnlyAtAWidthWithoutPadding)
+{
+    constexpr fungl::TextureOptions repeat{.wrap = fungl::TextureWrap::Repeat};
+    const auto aligned = fungl::Image::create({.width = 128, .height = 3});
+    ASSERT_TRUE(aligned) << aligned.error().message;
+    const auto accepted = fungl::Texture::create(*aligned, repeat);
+    ASSERT_TRUE(accepted) << accepted.error().message;
+    EXPECT_EQ(accepted->options(), repeat);
+
+    const auto rejected = fungl::Texture::create(image(), repeat);
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code, fungl::ErrorCode::TextureCreationFailed);
+    EXPECT_NE(rejected.error().message.find("multiple of 64"), std::string::npos) << rejected.error().message;
+    const auto clamped = fungl::Texture::create(image());
+    ASSERT_TRUE(clamped) << clamped.error().message;
+}
+
+GPU_TEST_F(Texture, RejectsUnknownFilterAndWrapValues)
+{
+    constexpr std::uint8_t unknown = 7;
+
+    for (const auto options : {fungl::TextureOptions{.filter = std::bit_cast<fungl::TextureFilter>(unknown)},
+                               fungl::TextureOptions{.wrap = std::bit_cast<fungl::TextureWrap>(unknown)}})
+    {
+        const auto rejected = fungl::Texture::create(image(), options);
+        ASSERT_FALSE(rejected);
+        EXPECT_EQ(rejected.error().code, fungl::ErrorCode::TextureCreationFailed);
+    }
+}
+
+GPU_TEST_F(Texture, UpdatesOnlyFromAnImageOfTheSameSize)
+{
+    auto texture = fungl::Texture::create(image());
+    ASSERT_TRUE(texture) << texture.error().message;
+
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto updated = texture->update(image());
+        ASSERT_TRUE(updated) << updated.error().message;
+    }
+
+    const auto larger = fungl::Image::create({.width = 66, .height = 2});
+    ASSERT_TRUE(larger) << larger.error().message;
+    const auto mismatched = texture->update(*larger);
+    ASSERT_FALSE(mismatched);
+    EXPECT_EQ(mismatched.error().code, fungl::ErrorCode::InvalidImage);
+
+    const auto taken = std::move(image());
+    const auto empty = texture->update(image());
+    ASSERT_FALSE(empty);
+    EXPECT_EQ(empty.error().code, fungl::ErrorCode::InvalidImage);
+
+    auto moved = std::move(*texture);
+    const auto stale = texture->update(taken);
+    ASSERT_FALSE(stale);
+    EXPECT_EQ(stale.error().code, fungl::ErrorCode::InvalidOperation);
+    const auto updated = moved.update(taken);
+    ASSERT_TRUE(updated) << updated.error().message;
+}
 #endif

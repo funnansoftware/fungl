@@ -5,6 +5,7 @@ module;
 module fungl:texture_resource;
 
 import std;
+import :gpu_deleter;
 import :size;
 import :texture;
 import :texture_upload;
@@ -17,5 +18,8 @@ namespace fungl::detail
         std::shared_ptr<SDL_GPUDevice> device;
         GPUTexture texture;
         Size size;
+        TextureOptions options;
+        // Created by the first update and reused. Declared after the device that owns it.
+        GPUTransfer transfer;
     };
 }

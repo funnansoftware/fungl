@@ -40,6 +40,33 @@ namespace
             });
     }
 
+    // Create the texture once, then replace its pixels when they change.
+    [[nodiscard]] auto Upload(std::optional<fungl::Texture>& texture, const fungl::Image& image, bool changed)
+        -> std::expected<fungl::Texture, fungl::Error>
+    {
+        if (!texture)
+        {
+            auto created = fungl::Texture::create(image);
+
+            if (created)
+            {
+                texture = *created;
+            }
+
+            return created;
+        }
+
+        if (changed)
+        {
+            if (auto updated = texture->update(image); !updated)
+            {
+                return std::unexpected{std::move(updated.error())};
+            }
+        }
+
+        return *texture;
+    }
+
     auto Opening(Sand& sand) -> void
     {
         // Start with three short showers. These are ordinary grains that can
@@ -228,20 +255,15 @@ try
             pending -= tick;
         }
 
-        if (sand.takeChanges() || !texture)
+        const auto current = Upload(texture, sand.image(), sand.takeChanges());
+
+        if (!current)
         {
-            auto updated = fungl::Texture::create(sand.image());
-
-            if (!updated)
-            {
-                std::cerr << updated.error().message << '\n';
-                return 1;
-            }
-
-            texture = std::move(*updated);
+            std::cerr << current.error().message << '\n';
+            return 1;
         }
 
-        DrawField(*window, *size, *texture);
+        DrawField(*window, *size, *current);
 
         if (auto drawn = DrawBar(*window, *size, labels); !drawn)
         {

@@ -84,6 +84,7 @@ the drawing loop.
 | `text` | `maskMain` | RGBA and texel coordinates. The red channel of the slot 0 mask gives coverage. |
 
 Match the interpolants in [Triangle.slang](../src/Triangle.slang).
+A custom `sprite` shader samples slot 0 with the texture's own filter and wrap.
 Use straight alpha. Divide texel coordinates by the texture dimensions
 for normalized sampling. All supplied variants share one parameter layout.
 Use `parameterSize = 0` and `shader.bind()` for no parameters. Otherwise

@@ -312,9 +312,10 @@ export namespace fungl
 
         // Take the source by reference. Most quads extend the previous run and need no copy.
         template <typename T>
-        auto drawQuad(const std::array<Vertex, 4>& vertices, const std::shared_ptr<const T>& source) -> void
+        auto drawQuad(const std::array<Vertex, 4>& vertices, const std::shared_ptr<T>& source) -> void
         {
-            constexpr auto input = std::same_as<T, detail::TextMask> ? ShaderInput::Text : ShaderInput::Sprite;
+            using Stored = std::shared_ptr<const std::remove_const_t<T>>;
+            constexpr auto input = std::same_as<std::remove_const_t<T>, detail::TextMask> ? ShaderInput::Text : ShaderInput::Sprite;
 
             if (activeRun_ != nullptr && !accepts(input))
             {
@@ -327,7 +328,7 @@ export namespace fungl
             if (!std::empty(textures_))
             {
                 const auto& previous = textures_.back();
-                const auto* current = std::get_if<std::shared_ptr<const T>>(&previous.source);
+                const auto* current = std::get_if<Stored>(&previous.source);
                 extend = previous.firstTriangle + previous.triangleCount == first && current != nullptr && *current == source;
             }
 
