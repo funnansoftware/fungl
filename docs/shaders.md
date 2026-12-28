@@ -102,6 +102,10 @@ for matching the compiled resource layout and entry points to its
 description. fungl does not reflect or fully validate bytecode.
 `bind` returns `InvalidShaderParameters` for a size mismatch.
 
+A custom shader works with every [blend mode](../README.md#blend-modes).
+`Shader::create` builds its pipelines for each, and the shader still outputs
+straight alpha.
+
 Use `binding.supports(fungl::ShaderInput::Text)` to check a variant before
 drawing. An unsupported geometry kind reports `IncompatibleShader` at
 `display()` in painter order. A rejected frame leaves the previous frame

@@ -1,6 +1,7 @@
 export module fungl:resolved_state;
 
 import std;
+import :blend_mode;
 export import :clip_rect;
 import :render_state;
 import :size;
@@ -21,6 +22,7 @@ namespace fungl::detail
         Transform2D view{};
         Transform2D model{};
         ShaderBinding shader;
+        BlendMode blend{BlendMode::Alpha};
 
         [[nodiscard]] auto operator==(const ResolvedState&) const noexcept -> bool = default;
     };

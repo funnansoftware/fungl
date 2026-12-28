@@ -1,6 +1,7 @@
 module fungl:render_ordering;
 
 import std;
+import :blend_mode;
 import :clip_rect;
 import :shader_program;
 import :texture_run;
@@ -25,12 +26,13 @@ namespace fungl::detail
         {
             const BoundShader* shader{};
             const TextureRun* texture{};
+            BlendMode blend{BlendMode::Alpha};
 
             [[nodiscard]] auto samePipeline(Key other) const noexcept -> bool
             {
                 const auto program = [](const BoundShader* binding) { return binding ? binding->program.get() : nullptr; };
                 const auto input = [](const TextureRun* run) { return run ? run->source.index() : std::variant_npos; };
-                return program(shader) == program(other.shader) && input(texture) == input(other.texture);
+                return blend == other.blend && program(shader) == program(other.shader) && input(texture) == input(other.texture);
             }
 
             [[nodiscard]] auto sameTexture(Key other) const noexcept -> bool
@@ -315,7 +317,8 @@ namespace fungl::detail
             const auto keyOf = [&](const Draw& draw) -> Key
             {
                 return {.shader = ShaderAccess::get(views[draw.view].shader),
-                        .texture = draw.texture == std::dynamic_extent ? nullptr : &textures[draw.texture]};
+                        .texture = draw.texture == std::dynamic_extent ? nullptr : &textures[draw.texture],
+                        .blend = views[draw.view].blend};
             };
             const auto canDraw = [&](const Draw& draw)
             {

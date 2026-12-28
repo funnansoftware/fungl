@@ -25,6 +25,7 @@ export extern "C++" namespace fungl::scene
         std::optional<Viewport> viewport = std::nullopt;
         std::optional<Camera> camera = std::nullopt;
         std::optional<ShaderBinding> shader = std::nullopt;
+        std::optional<BlendMode> blend = std::nullopt;
         RenderOrder renderOrder{RenderOrder::Painter};
     };
 }

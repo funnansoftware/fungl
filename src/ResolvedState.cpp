@@ -68,6 +68,11 @@ namespace fungl::detail
             result.shader = std::move(*local.shader);
         }
 
+        if (local.blend)
+        {
+            result.blend = *local.blend;
+        }
+
         if (local.viewport)
         {
             EnterViewport(result, *local.viewport);

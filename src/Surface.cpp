@@ -50,8 +50,8 @@ namespace fungl
         bool redrawing{};
         bool closeRequested{};
 
-        Surface(std::shared_ptr<Context> sharedContext, detail::ClaimedWindow claimedWindow, detail::Pipeline graphicsPipeline)
-            : context{std::move(sharedContext)}, window{std::move(claimedWindow)}, renderer{std::move(graphicsPipeline)}
+        Surface(std::shared_ptr<Context> sharedContext, detail::ClaimedWindow claimedWindow, detail::BlendPipelines fillPipelines)
+            : context{std::move(sharedContext)}, window{std::move(claimedWindow)}, renderer{std::move(fillPipelines)}
         {
         }
 

@@ -5,6 +5,7 @@ module;
 module fungl;
 
 import std;
+import :blend_mode;
 import :context;
 import :renderer;
 import :shader_program;
@@ -15,7 +16,7 @@ namespace fungl
     namespace
     {
         [[nodiscard]] auto CompileFragment(SDL_GPUDevice* device, SDL_Window* window, ShaderInput input, const ShaderCode& source,
-                                           bool usesParameters) -> std::expected<detail::Pipeline, Error>
+                                           bool usesParameters) -> std::expected<detail::BlendPipelines, Error>
         {
             const auto formats = SDL_GetGPUShaderFormats(device);
             SDL_GPUShaderCreateInfo info{};
@@ -104,7 +105,7 @@ namespace fungl
             info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
             info.num_uniform_buffers = usesParameters ? 1 : 0;
             info.num_samplers = input == ShaderInput::Fill ? 0 : 1;
-            return detail::CreateFragmentPipeline(device, window, info);
+            return detail::CreateFragmentPipelines(device, window, info);
         }
     }
 
@@ -147,17 +148,17 @@ namespace fungl
                 continue;
             }
 
-            auto pipeline = CompileFragment(program->device.get(), surface->window.get(), input, source, program->parameterSize != 0);
+            auto pipelines = CompileFragment(program->device.get(), surface->window.get(), input, source, program->parameterSize != 0);
 
-            if (!pipeline)
+            if (!pipelines)
             {
-                return std::unexpected{std::move(pipeline.error())};
+                return std::unexpected{std::move(pipelines.error())};
             }
 
-            program->pipelines[index] = std::move(*pipeline);
+            detail::StorePipelines(program->pipelines, input, std::move(*pipelines));
         }
 
-        if (std::ranges::none_of(program->pipelines, [](const auto& pipeline) { return pipeline != nullptr; }))
+        if (std::ranges::none_of(program->pipelines.front(), [](const auto& pipeline) { return pipeline != nullptr; }))
         {
             return std::unexpected{Error{.code = ErrorCode::ShaderCreationFailed, .message = "A shader needs at least one fragment program"}};
         }
@@ -192,7 +193,7 @@ namespace fungl
     auto ShaderBinding::supports(ShaderInput input) const noexcept -> bool
     {
         const auto index = std::to_underlying(input);
-        return index <= std::to_underlying(ShaderInput::Text) && (!binding_ || binding_->program->pipelines[index] != nullptr);
+        return index <= std::to_underlying(ShaderInput::Text) && (!binding_ || binding_->program->pipelines.front()[index] != nullptr);
     }
 
     auto ShaderBinding::equivalent(const ShaderBinding& other) const noexcept -> bool

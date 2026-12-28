@@ -75,10 +75,11 @@ namespace fungl::scene
             std::optional<Viewport> viewport;
             std::optional<Camera> camera;
             std::optional<ShaderBinding> shader;
+            std::optional<BlendMode> blend;
 
             [[nodiscard]] auto hasView() const noexcept -> bool
             {
-                return viewport || camera || shader;
+                return viewport || camera || shader || blend;
             }
         };
 
@@ -112,18 +113,19 @@ namespace fungl::scene
         }
 
         static auto setView(RenderList& list, const std::shared_ptr<State>& state, std::size_t slot, std::optional<Viewport> viewport,
-                            std::optional<Camera> camera, std::optional<ShaderBinding> shader) noexcept -> void
+                            std::optional<Camera> camera, std::optional<ShaderBinding> shader, std::optional<BlendMode> blend) noexcept -> void
         {
             auto& node = state->nodes[slot];
             const bool hadView = node.hasView();
             node.viewport = viewport;
             node.camera = camera;
             node.shader = std::move(shader);
+            node.blend = blend;
 
             // Replacing an existing override leaves all range boundaries intact.
             if (hadView && node.hasView())
             {
-                SceneViews::update(list, slot, viewport, camera, node.shader);
+                SceneViews::update(list, slot, viewport, camera, node.shader, blend);
                 return;
             }
 
@@ -177,9 +179,13 @@ namespace fungl::scene
                 {
                     if (node.hasView())
                     {
-                        // A leaf shader enters and leaves its own scope around this entry alone.
-                        result.groups.push_back(
-                            {.parent = group, .viewport = node.viewport, .camera = node.camera, .shader = node.shader, .slot = current});
+                        // A leaf shader or blend mode enters and leaves its own scope around this entry alone.
+                        result.groups.push_back({.parent = group,
+                                                 .viewport = node.viewport,
+                                                 .camera = node.camera,
+                                                 .shader = node.shader,
+                                                 .blend = node.blend,
+                                                 .slot = current});
                         group = std::size(result.groups);
                     }
 
@@ -641,7 +647,7 @@ namespace fungl::scene
             state_->commit(items_);
         }
 
-        State::setView(items_, state_, group.slot_, viewport, node.camera, node.shader);
+        State::setView(items_, state_, group.slot_, viewport, node.camera, node.shader, node.blend);
         return {};
     }
 
@@ -664,7 +670,7 @@ namespace fungl::scene
 
         if (node.camera != camera)
         {
-            State::setView(items_, state_, group.slot_, node.viewport, camera, node.shader);
+            State::setView(items_, state_, group.slot_, node.viewport, camera, node.shader, node.blend);
         }
 
         return {};
@@ -681,7 +687,29 @@ namespace fungl::scene
 
         if (node.shader != shader)
         {
-            State::setView(items_, state_, id.slot_, node.viewport, node.camera, std::move(shader));
+            State::setView(items_, state_, id.slot_, node.viewport, node.camera, std::move(shader), node.blend);
+        }
+
+        return {};
+    }
+
+    auto Scene::setBlend(NodeId id, std::optional<BlendMode> blend) -> std::expected<void, Error>
+    {
+        if (!contains(id))
+        {
+            return InvalidNode("setBlend");
+        }
+
+        if (blend && !detail::IsRecognized(*blend))
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidBlendMode, .message = "Scene::setBlend requires a recognized blend mode"}};
+        }
+
+        const auto& node = state_->nodes[id.slot_];
+
+        if (node.blend != blend)
+        {
+            State::setView(items_, state_, id.slot_, node.viewport, node.camera, node.shader, blend);
         }
 
         return {};
@@ -879,6 +907,7 @@ namespace fungl::scene
                         .viewport = node.viewport,
                         .camera = node.camera,
                         .shader = node.shader,
+                        .blend = node.blend,
                         .renderOrder = node.renderOrder};
     }
 

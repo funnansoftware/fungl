@@ -1,6 +1,7 @@
 module fungl;
 
 import std;
+import :blend_mode;
 import :clip_rect;
 import :render_ordering;
 import :render_slots;
@@ -27,7 +28,7 @@ namespace fungl
             bool afterError{};
         };
 
-        // Scene overrides and non-default shaders need a schedule. A description
+        // Scene overrides, non-default shaders and blend modes need a schedule. A description
         // follows the scene's structure, while a schedule also depends on the window state.
         struct ViewCache
         {
@@ -301,7 +302,7 @@ namespace fungl
     }
 
     auto detail::SceneViews::update(RenderList& list, std::size_t slot, std::optional<Viewport> viewport, std::optional<Camera> camera,
-                                    const std::optional<ShaderBinding>& shader) noexcept -> void
+                                    const std::optional<ShaderBinding>& shader, std::optional<BlendMode> blend) noexcept -> void
     {
         if (!list.state_ || !list.state_->viewCache)
         {
@@ -332,6 +333,7 @@ namespace fungl
             group->viewport = viewport;
             group->camera = camera;
             group->shader = shader;
+            group->blend = blend;
             cache.invalidate();
         }
     }
@@ -595,8 +597,8 @@ namespace fungl
                 throw std::logic_error{"Invalid scene view parent"};
             }
 
-            resolved.push_back(
-                detail::ResolveState(resolved[group.parent], {.viewport = group.viewport, .camera = group.camera, .shader = group.shader}));
+            resolved.push_back(detail::ResolveState(
+                resolved[group.parent], {.viewport = group.viewport, .camera = group.camera, .shader = group.shader, .blend = group.blend}));
         }
     }
 
@@ -660,7 +662,7 @@ namespace fungl
 
     auto RenderList::schedule(const detail::ResolvedState& base) const -> std::shared_ptr<const detail::ViewSchedule>
     {
-        if (!state_ || (!state_->views && base.shader.isBuiltin()))
+        if (!state_ || (!state_->views && base.shader.isBuiltin() && base.blend == BlendMode::Alpha))
         {
             return {};
         }
@@ -719,7 +721,7 @@ namespace fungl
         }
         else
         {
-            // An ordinary list inherits one binding for all of its geometry.
+            // An ordinary list inherits one binding and blend mode for all of its geometry.
             std::span<const detail::TextureRun> textures{layout->textures};
             schedule.append(base, 0, std::min(layout->count, layout->errorTriangle), textures);
         }

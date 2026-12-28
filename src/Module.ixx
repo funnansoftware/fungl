@@ -1,5 +1,6 @@
 export module fungl;
 
+export import :blend_mode;
 export import :camera;
 export import :circle;
 export import :clip_rect;

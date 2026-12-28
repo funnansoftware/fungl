@@ -50,6 +50,7 @@ export namespace fungl::scene
         [[nodiscard]] auto setViewport(NodeId group, std::optional<Viewport> viewport) -> std::expected<void, Error>;
         [[nodiscard]] auto setCamera(NodeId group, std::optional<Camera> camera) -> std::expected<void, Error>;
         [[nodiscard]] auto setShader(NodeId id, std::optional<ShaderBinding> shader) -> std::expected<void, Error>;
+        [[nodiscard]] auto setBlend(NodeId id, std::optional<BlendMode> blend) -> std::expected<void, Error>;
         // Optimized permits reordering direct leaf children whose drawing order does not matter.
         [[nodiscard]] auto setRenderOrder(NodeId group, RenderOrder order) -> std::expected<void, Error>;
         [[nodiscard]] auto setVisible(NodeId id, bool visible) -> std::expected<void, Error>;
