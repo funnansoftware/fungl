@@ -1,5 +1,5 @@
 diff --git a/src/gpu/d3d12/SDL_gpu_d3d12.c b/src/gpu/d3d12/SDL_gpu_d3d12.c
-index c04b664..4cd95f4 100644
+index c04b664..b3ddad7 100644
 --- a/src/gpu/d3d12/SDL_gpu_d3d12.c
 +++ b/src/gpu/d3d12/SDL_gpu_d3d12.c
 @@ -36,6 +36,10 @@
@@ -227,12 +227,12 @@ index c04b664..4cd95f4 100644
 
 -    if (windowData->needsSwapchainRecreate) {
 +#if defined(SDL_VIDEO_DRIVER_WINDOWS) && !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
-+    // When the left edge moves, the compositor can show an old frame at
-+    // the new size. Use Aspire's stretch policy so the right margin changes
-+    // proportionally instead of jumping by the entire change in width.
++    // When the left or top edge moves, the compositor can show an old frame
++    // at the new size. Use Aspire's stretch policy so the opposite margin
++    // changes proportionally instead of jumping by the entire size change.
 +    // DXGI fixes the scaling mode at creation, so switch once per edge
 +    // change and restore unscaled presentation after the drag.
-+    const bool stretch = SDL_IsWindowLiveResizing(window) && window->internal->resize_from_left;
++    const bool stretch = SDL_IsWindowLiveResizing(window) && window->internal->resize_moves_origin;
 +    if (!windowData->swapchain || stretch != windowData->stretch) {
 +        if (!D3D12_Wait((SDL_GPURenderer *)renderer)) {
 +            return false;
@@ -264,10 +264,10 @@ index c04b664..4cd95f4 100644
              windowData->present_mode == SDL_GPU_PRESENTMODE_MAILBOX) {
              syncInterval = 0;
 diff --git a/src/video/windows/SDL_windowsevents.c b/src/video/windows/SDL_windowsevents.c
-index fa7eb4d..faa458f 100644
+index fa7eb4d..caf97d3 100644
 --- a/src/video/windows/SDL_windowsevents.c
 +++ b/src/video/windows/SDL_windowsevents.c
-@@ -1288,6 +1288,108 @@ static bool DispatchModalLoopMessageHook(HWND *hwnd, UINT *msg, WPARAM *wParam,
+@@ -1288,6 +1288,118 @@ static bool DispatchModalLoopMessageHook(HWND *hwnd, UINT *msg, WPARAM *wParam,
      return false;
  }
 
@@ -333,7 +333,7 @@ index fa7eb4d..faa458f 100644
 +static void WIN_StartResizeTimer(SDL_WindowData *data, bool sizing)
 +{
 +    data->resize_changed = false;
-+    data->resize_from_left = false;
++    data->resize_moves_origin = false;
 +    if (sizing) {
 +        if (!WIN_live_resize_message) {
 +            WIN_live_resize_message = RegisterWindowMessage(TEXT("SDL_LiveResizeUpdate"));
@@ -354,6 +354,16 @@ index fa7eb4d..faa458f 100644
 +
 +#define SDL_HINT_WINDOWS_LIVE_RESIZE_DWMFLUSH "SDL_WINDOWS_LIVE_RESIZE_DWMFLUSH"
 +
++// Direct3D 12 scales or reuses its buffers for a frame that reaches the
++// compositor before the window's new size. Other renderers still wait for
++// the next composition by default. The name matches WINDOW_PROPERTY_DATA
++// in SDL_gpu_d3d12.c.
++static bool WIN_WaitsForCompositor(SDL_WindowData *data)
++{
++    const bool d3d12 = SDL_HasProperty(SDL_GetWindowProperties(data->window), "SDL.internal.gpu.d3d12.data");
++    return data->videodata->DwmFlush && SDL_GetHintBoolean(SDL_HINT_WINDOWS_LIVE_RESIZE_DWMFLUSH, !d3d12);
++}
++
 +static void WIN_LiveResizeUpdate(SDL_WindowData *data)
 +{
 +    static bool updating;
@@ -364,7 +374,7 @@ index fa7eb4d..faa458f 100644
 +    updating = true;
 +    if (data->resize_changed) {
 +        data->resize_changed = false;
-+        if (data->videodata->DwmFlush && SDL_GetHintBoolean(SDL_HINT_WINDOWS_LIVE_RESIZE_DWMFLUSH, false)) {
++        if (WIN_WaitsForCompositor(data)) {
 +            data->videodata->DwmFlush();
 +        }
 +    }
@@ -376,7 +386,7 @@ index fa7eb4d..faa458f 100644
  LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
  {
      SDL_WindowData *data;
-@@ -1318,6 +1420,25 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -1318,6 +1430,25 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
  #endif // WMMSG_DEBUG
 
 
@@ -402,7 +412,7 @@ index fa7eb4d..faa458f 100644
      if (g_WindowsMessageHook && data->in_modal_loop) {
          // Synthesize a message for window hooks so they can modify the message if desired
          if (!DispatchModalLoopMessageHook(&hwnd, &msg, &wParam, &lParam)) {
-@@ -1941,6 +2062,8 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -1941,6 +2072,8 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
          RECT rect;
          int x, y;
          int w, h;
@@ -411,7 +421,7 @@ index fa7eb4d..faa458f 100644
 
          if (windowpos->flags & SWP_SHOWWINDOW) {
              SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_SHOWN, 0, 0);
-@@ -1986,6 +2109,11 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -1986,6 +2119,11 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
          }
 
          if (!data->disable_move_size_events) {
@@ -423,7 +433,7 @@ index fa7eb4d..faa458f 100644
              if (GetClientRect(hwnd, &rect) && WIN_WindowRectValid(&rect)) {
                  ClientToScreen(hwnd, (LPPOINT) &rect);
                  ClientToScreen(hwnd, (LPPOINT) &rect + 1);
-@@ -2004,6 +2132,8 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -2004,6 +2142,8 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
                  SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_RESIZED, w, h);
              }
@@ -432,7 +442,7 @@ index fa7eb4d..faa458f 100644
          }
 
          WIN_UpdateClipCursor(data->window);
-@@ -2022,6 +2152,9 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -2022,6 +2162,9 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
              }
          }
 
@@ -442,7 +452,7 @@ index fa7eb4d..faa458f 100644
      } break;
 
      case WM_ENTERSIZEMOVE:
-@@ -2047,7 +2180,7 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -2047,7 +2190,7 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
              data->initial_size_rect.bottom = data->window->y + data->window->h;
 
              SDL_StartWindowLiveResize(data->window);
@@ -451,7 +461,7 @@ index fa7eb4d..faa458f 100644
 
              // Reset the keyboard, as we won't get any key up events during the modal loop
              SDL_ResetKeyboard();
-@@ -2057,16 +2190,9 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -2057,16 +2200,9 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
      case WM_TIMER:
      {
          if (wParam == (UINT_PTR)SDL_IterateMainCallbacks) {
@@ -470,7 +480,7 @@ index fa7eb4d..faa458f 100644
              return 0;
          }
      } break;
-@@ -2076,7 +2202,7 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -2076,7 +2212,7 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
      {
          --data->in_modal_loop;
          if (data->in_modal_loop == 0) {
@@ -479,15 +489,17 @@ index fa7eb4d..faa458f 100644
              SDL_StopWindowLiveResize(data->window);
          }
      } break;
-@@ -2091,6 +2217,17 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -2091,6 +2227,19 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
              LONG w, h;
              float new_aspect;
 
 +            // Prepare the D3D12 scaling mode while the old client size is
-+            // still valid. Waiting for the first tick can clip the right edge.
-+            const bool from_left = edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT || edge == WMSZ_BOTTOMLEFT;
-+            if (data->in_modal_loop && data->resize_from_left != from_left) {
-+                data->resize_from_left = from_left;
++            // still valid. Waiting for the first tick can clip the far edge.
++            // Dragging the left or top edge moves the window's origin.
++            const bool moves_origin = edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT || edge == WMSZ_BOTTOMLEFT ||
++                                      edge == WMSZ_TOP || edge == WMSZ_TOPRIGHT;
++            if (data->in_modal_loop && data->resize_moves_origin != moves_origin) {
++                data->resize_moves_origin = moves_origin;
 +                WIN_LiveResizeUpdate(data);
 +                if (WIN_GetWindowDataFromHWND(hwnd) != data) {
 +                    return 0; // The redraw callback closed the window.
@@ -497,7 +509,7 @@ index fa7eb4d..faa458f 100644
              // if aspect ratio constraints are not enabled then skip this message
              if (data->window->min_aspect <= 0 && data->window->max_aspect <= 0) {
                  break;
-@@ -2241,6 +2378,10 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
+@@ -2241,6 +2390,10 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
              ValidateRect(hwnd, NULL);
              SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
          }
@@ -523,7 +535,7 @@ index 0fbb9b6..9af8375 100644
              WIN_AcceptDragAndDrop(window, false);
          }
 diff --git a/src/video/windows/SDL_windowswindow.h b/src/video/windows/SDL_windowswindow.h
-index 1dd742a..7d18c19 100644
+index 1dd742a..5bf76a9 100644
 --- a/src/video/windows/SDL_windowswindow.h
 +++ b/src/video/windows/SDL_windowswindow.h
 @@ -89,6 +89,13 @@ struct SDL_WindowData
@@ -535,7 +547,7 @@ index 1dd742a..7d18c19 100644
 +    SDL_AtomicInt resize_pending;
 +    Uint32 resize_id;
 +    bool resize_changed;
-+    bool resize_from_left;
++    bool resize_moves_origin;
 +    bool resize_deferred;
      int last_modal_width;
      int last_modal_height;

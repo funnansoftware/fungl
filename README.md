@@ -723,14 +723,17 @@ The [SDL3 overlay](cmake/ports/sdl3) pins SDL's development branch at
 on Aspire's `3e72967`. It requests redraws at the current monitor's refresh
 rate, even when you hold a window edge still.
 
-When you drag the left edge or either left corner, Direct3D 12 uses
+When you drag the left or top edge, or any corner except the bottom-right,
+Direct3D 12 uses
 Aspire's [DXGI stretch mode](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/ne-dxgi1_2-dxgi_scaling)
 with exact-size buffers. The first sizing notification triggers a redraw
 before the window changes size. This keeps right-aligned text close to
-the right edge while Windows displays the previous frame. Reallocating
-buffers can reduce the frame rate during fast drags. For the other edges,
-Direct3D 12 reuses larger buffers without scaling so the first line stays
-in place. The first frame after release restores exact-size, unscaled buffers.
+the right edge, and the status bar close to the bottom edge, while Windows
+displays the previous frame. Reallocating buffers can reduce the frame rate
+during fast drags. For the right edge, the bottom edge and the bottom-right
+corner, Direct3D 12 reuses larger buffers without scaling so the first line
+stays in place. The first frame after release restores exact-size, unscaled
+buffers.
 
 To check the patch, drag the bottom-right corner of the
 [text editor](example/README.md#text-editor), then hold it still without
@@ -739,10 +742,14 @@ counter should stay near its normal rate while you hold the corner.
 Drag the bottom-left corner quickly down and to the right so the window
 gets taller and narrower. Check that the editor background reaches the
 right edge without flashing white and watch the `FPS` label for movement.
+Then drag the top edge quickly up and down. Check that the status bar stays
+at the bottom edge and isn't cut off.
 
-To wait for the desktop compositor before drawing at a new size, set
-`$env:SDL_WINDOWS_LIVE_RESIZE_DWMFLUSH = "1"` before launching.
-This can reduce the frame rate.
+Direct3D 12 draws at a new size without waiting for the desktop compositor.
+Other drivers, such as Vulkan, wait for it by default, which can reduce the
+frame rate. To change either default, set
+`$env:SDL_WINDOWS_LIVE_RESIZE_DWMFLUSH` to `"1"` to wait or `"0"` to draw
+immediately before launching.
 
 ### macOS on Apple Silicon
 

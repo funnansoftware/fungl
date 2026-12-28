@@ -44,7 +44,7 @@ endif()
 set(resize_patch "")
 if(VCPKG_TARGET_IS_WINDOWS AND NOT VCPKG_TARGET_IS_UWP)
     # Pace live redraws at the display refresh rate. Use Aspire's D3D12 stretch
-    # mode for left-edge drags and reuse unscaled buffers for other edges.
+    # mode for left- and top-edge drags and reuse unscaled buffers for other edges.
     set(resize_patch fix-windows-live-resize.patch)
 endif()
 
