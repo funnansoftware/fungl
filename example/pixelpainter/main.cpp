@@ -90,6 +90,27 @@ namespace
                 break;
         }
     }
+
+    // Create the texture once, then replace its pixels when they change.
+    [[nodiscard]] auto Upload(Painter& painter) -> std::expected<void, fungl::Error>
+    {
+        const bool changed = std::exchange(painter.changed, false);
+
+        if (painter.texture)
+        {
+            return changed ? painter.texture->update(painter.image) : std::expected<void, fungl::Error>{};
+        }
+
+        auto texture = fungl::Texture::create(painter.image);
+
+        if (!texture)
+        {
+            return std::unexpected{std::move(texture.error())};
+        }
+
+        painter.texture = std::move(*texture);
+        return {};
+    }
 }
 
 auto main() -> int
@@ -164,17 +185,10 @@ auto main() -> int
         }
 
         // Upload at most once per frame. The canvas and preview share one sprite.
-        if (!painter.texture)
+        if (auto uploaded = Upload(painter); !uploaded)
         {
-            auto texture = fungl::Texture::create(painter.image);
-
-            if (!texture)
-            {
-                std::cerr << texture.error().message << '\n';
-                return 1;
-            }
-
-            painter.texture = std::move(*texture);
+            std::cerr << uploaded.error().message << '\n';
+            return 1;
         }
 
         view.draw(*window, layout, painter);

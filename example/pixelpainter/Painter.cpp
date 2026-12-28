@@ -33,7 +33,7 @@ auto Painter::undo() -> void
     {
         image = std::move(history.back());
         history.pop_back();
-        texture.reset();
+        changed = true;
     }
 }
 
@@ -92,7 +92,7 @@ auto Painter::move(const Layout& layout, fungl::Point point) -> void
             }
 
             pixel = ink;
-            texture.reset();
+            changed = true;
         }
     }
 
@@ -143,7 +143,7 @@ auto Painter::press(const Layout& layout, fungl::Point point, bool rightClick) -
     {
         remember();
         std::ranges::fill(image.pixels(), Transparent);
-        texture.reset();
+        changed = true;
     }
     else if (Layout::contains(layout.save, point))
     {

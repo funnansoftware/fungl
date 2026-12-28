@@ -190,11 +190,11 @@ Press Ctrl+C in the terminal to stop the server.
   around the tip.
 - **Falling Sand** uses a [pixel grid](fallingsand/Sand.cpp) as both the
   simulation state and the image for a single sprite. The [main loop](fallingsand/main.cpp)
-  advances gravity in fixed steps and reuses the texture once the grains settle.
+  advances gravity in fixed steps and updates the texture until the grains settle.
   The FPS counter uses the built-in font. Assigning the new reading to
   `labels.counter.text` updates its measured width and the next draw.
 - **Pixel Painter** [edits the pixels](pixelpainter/Painter.cpp) of a `fungl::Image`.
-  After an edit, [the main loop](pixelpainter/main.cpp) uploads one new texture.
+  After an edit, [the main loop](pixelpainter/main.cpp) updates the texture.
   The [view](pixelpainter/View.cpp) draws the same sprite at two scales using
   `fungl::RenderState`. The canvas shares its transform with a retained checkerboard.
   [PNG export](pixelpainter/exportPng.cpp) reads the original image using

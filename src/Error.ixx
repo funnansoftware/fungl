@@ -20,6 +20,7 @@ export namespace fungl
         ImageLoadFailed,
         ImageSaveFailed,
         TextureCreationFailed,
+        TextureUpdateFailed,
         GamepadOpenFailed,
         InvalidRenderId,
         InvalidTransform,

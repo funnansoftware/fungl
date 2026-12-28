@@ -305,9 +305,50 @@ auto loadSprite(const std::filesystem::path& path) -> std::expected<fungl::Sprit
 
 Load the sprite once. After checking the result, call `window->draw(*sprite)`
 in the frame loop. The sprite keeps the texture alive. Editing or destroying
-the original image has no effect on the texture. Create another texture to
-upload new pixels. Create and release textures on the main thread, including
-the last sprite or draw list that holds a copy.
+the original image has no effect on the texture until you call `update`.
+Create, update and release textures on the main thread, including the last
+sprite or draw list that holds a copy.
+
+### Updating a texture
+
+`Texture::update` replaces the pixels in place. The new image must have the
+same size as the texture.
+
+```cpp
+if (auto updated = texture.update(image); !updated)
+{
+    std::cerr << updated.error().message << '\n';
+}
+```
+
+Every copy of the texture shares the new pixels, including sprites held by a
+`RenderList`, which you do not need to add again. Frames presented afterwards
+show them, even draws recorded before the update and a frame redrawn during a
+resize. A mismatched image reports `InvalidImage` and keeps the old pixels. A
+failed upload reports `TextureUpdateFailed`.
+
+### Filtering and wrapping
+
+Pass `TextureOptions` to choose how a texture is sampled. It is fixed once the
+texture exists. The default is nearest filtering with clamping, which suits
+pixel art.
+
+```cpp
+auto texture = fungl::Texture::create(*image, {.filter = fungl::TextureFilter::Linear, .wrap = fungl::TextureWrap::Repeat});
+```
+
+`Linear` smooths a scaled texture. It blends straight-alpha texels, so give
+transparent pixels their neighbours' color to avoid dark fringes. It also blends
+neighbouring cells of a sprite sheet, so leave a gutter between them.
+
+`Repeat` requires a texture width that is a multiple of 64 pixels, such as 64
+or 256. Any height works. A sprite's `source` can then start at a negative
+position and extend beyond the texture, which tiles and scrolls it.
+
+```cpp
+// A 256 by 256 tile covering a scrolling 1280 by 720 background.
+window->draw(fungl::Sprite{.texture = tile, .source = {scroll, 0, 1280, 720}});
+```
 
 ### Working with pixels
 
@@ -357,10 +398,11 @@ window->draw(fungl::Sprite{
 
 `source` is a `TextureRect{x, y, width, height}` measured from the top left.
 An all-zero source selects the full texture. An all-zero size uses the
-selected region's dimensions. Other empty or out-of-bounds regions and
-nonpositive destination dimensions draw nothing. Scaling uses nearest
-sampling. The sprite's `color` multiplies the sampled RGBA, with opaque
-white as the default.
+selected region's dimensions. Other empty regions and nonpositive destination
+dimensions draw nothing. So do regions outside the texture, unless it
+[repeats](#filtering-and-wrapping). Scaling uses the texture's
+[filter](#filtering-and-wrapping). The sprite's `color` multiplies the sampled
+RGBA, with opaque white as the default.
 
 `position` places the sprite's `origin` in the window. Measure the origin
 from the top left of the scaled sprite in window units. The example above

@@ -14,7 +14,7 @@ namespace
     [[nodiscard]] auto MakeTexture() -> std::expected<fungl::Texture, fungl::Error>
     {
         constexpr fungl::Size size{.width = 7, .height = 3};
-        return fungl::Image::create(size).and_then(fungl::Texture::create);
+        return fungl::Image::create(size).and_then([](const fungl::Image& image) { return fungl::Texture::create(image); });
     }
 }
 
@@ -136,4 +136,61 @@ GPU_TEST(Sprite, IgnoresInvalidBoundsAndMovedFromTextures)
     EXPECT_TRUE(std::empty(list.triangles()));
     list.draw(fungl::Sprite{.texture = valid});
     EXPECT_EQ(std::size(list.triangles()), 2U);
+}
+
+GPU_TEST(Sprite, AcceptsRegionsBeyondARepeatingTexture)
+{
+    const auto image = fungl::Image::create({.width = 64, .height = 3});
+    ASSERT_TRUE(image) << image.error().message;
+    const auto repeating = fungl::Texture::create(*image, {.wrap = fungl::TextureWrap::Repeat});
+    const auto clamped = fungl::Texture::create(*image);
+    ASSERT_TRUE(repeating && clamped);
+    constexpr std::array sources{
+        fungl::TextureRect{.x = 32, .y = 1, .width = 640, .height = 36},
+        fungl::TextureRect{.x = -100, .y = -7, .width = 10, .height = 2},
+    };
+    fungl::DrawList list;
+
+    for (const auto rect : sources)
+    {
+        list.draw(fungl::Sprite{.texture = *clamped, .source = rect});
+    }
+
+    EXPECT_TRUE(std::empty(list.triangles()));
+
+    for (const auto rect : sources)
+    {
+        list.draw(fungl::Sprite{.texture = *repeating, .source = rect});
+    }
+
+    const auto triangles = list.triangles();
+    ASSERT_EQ(std::size(triangles), 4U);
+
+    for (auto&& [rect, i] : std::views::zip(sources, std::views::iota(0UZ)))
+    {
+        const auto& first = triangles[2 * i].front();
+        const auto& corner = triangles[(2 * i) + 1].front();
+        const auto& opposite = triangles[2 * i][2];
+        EXPECT_FLOAT_EQ(first.texCoord.x, static_cast<float>(rect.x));
+        EXPECT_FLOAT_EQ(first.texCoord.y, static_cast<float>(rect.y));
+        EXPECT_FLOAT_EQ(corner.texCoord.x, static_cast<float>(rect.x));
+        EXPECT_FLOAT_EQ(opposite.texCoord.x, static_cast<float>(rect.x + rect.width));
+        EXPECT_FLOAT_EQ(opposite.texCoord.y, static_cast<float>(rect.y + rect.height));
+    }
+
+    // Flipping reverses the sampling direction of the whole region.
+    list.clear();
+    list.draw(fungl::Sprite{.texture = *repeating, .source = sources.back(), .flipX = true});
+    ASSERT_EQ(std::size(list.triangles()), 2U);
+    EXPECT_FLOAT_EQ(list.triangles().front().front().texCoord.x, -90);
+    EXPECT_FLOAT_EQ(list.triangles().front()[2].texCoord.x, -100);
+
+    // Invalid extents and unrepresentable corners still draw nothing.
+    list.clear();
+    constexpr auto maximum = std::numeric_limits<int>::max();
+    list.draw(fungl::Sprite{.texture = *repeating, .source = {.x = 0, .y = 0, .width = 0, .height = 1}});
+    list.draw(fungl::Sprite{.texture = *repeating, .source = {.x = 0, .y = 0, .width = 1, .height = -1}});
+    list.draw(fungl::Sprite{.texture = *repeating, .source = {.x = maximum, .y = 0, .width = 1, .height = 1}});
+    list.draw(fungl::Sprite{.texture = *repeating, .source = {.x = 0, .y = maximum, .width = 1, .height = 1}});
+    EXPECT_TRUE(std::empty(list.triangles()));
 }

@@ -6,6 +6,7 @@ module fungl;
 
 import std;
 import :context;
+import :pixel;
 import :sdl_deleter;
 import :sdl_error;
 import :texture_resource;
@@ -13,11 +14,27 @@ import :texture_upload;
 
 namespace fungl
 {
-    auto Texture::create(const Image& image) -> std::expected<Texture, Error>
+    auto Texture::create(const Image& image, TextureOptions options) -> std::expected<Texture, Error>
     {
         if (std::empty(image.pixels()))
         {
             return std::unexpected{Error{.code = ErrorCode::InvalidImage, .message = "Cannot upload an empty image"}};
+        }
+
+        // The renderer indexes its samplers by these values.
+        if (options.filter > TextureFilter::Linear || options.wrap > TextureWrap::Repeat)
+        {
+            return std::unexpected{Error{.code = ErrorCode::TextureCreationFailed, .message = "Unknown texture filter or wrap mode"}};
+        }
+
+        // A repeating sampler would tile the row padding along with the image.
+        const auto width = image.size().width;
+
+        if (options.wrap == TextureWrap::Repeat && detail::TextureWidth<Pixel>(width) != static_cast<Uint32>(width))
+        {
+            return std::unexpected{
+                Error{.code = ErrorCode::TextureCreationFailed,
+                      .message = std::format("A repeating texture's width must be a multiple of {}", detail::TextureWidthAlignment<Pixel>)}};
         }
 
         auto context = Window::Context::acquire();
@@ -48,11 +65,66 @@ namespace fungl
             return detail::SDLError(code, "SDL_SubmitGPUCommandBuffer");
         }
 
-        return Texture{std::make_shared<detail::TextureResource>(std::move(device), std::move(*texture), image.size())};
+        return Texture{std::make_shared<detail::TextureResource>(std::move(device), std::move(*texture), image.size(), options)};
     }
 
     auto Texture::size() const noexcept -> Size
     {
         return resource_ ? resource_->size : Size{};
+    }
+
+    auto Texture::options() const noexcept -> TextureOptions
+    {
+        return resource_ ? resource_->options : TextureOptions{};
+    }
+
+    auto Texture::update(const Image& image) -> std::expected<void, Error>
+    {
+        if (!resource_)
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Cannot update a moved-from texture"}};
+        }
+
+        if (image.size() != resource_->size)
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidImage, .message = "The image size must match the texture size"}};
+        }
+
+        constexpr auto code = ErrorCode::TextureUpdateFailed;
+        auto* device = resource_->device.get();
+
+        if (!resource_->transfer)
+        {
+            auto transfer = detail::CreateTextureTransfer<Pixel>(device, resource_->size, code);
+
+            if (!transfer)
+            {
+                return std::unexpected{std::move(transfer.error())};
+            }
+
+            resource_->transfer = std::move(*transfer);
+        }
+
+        std::unique_ptr<SDL_GPUCommandBuffer, detail::SDLDeleter<SDL_CancelGPUCommandBuffer>> commands{SDL_AcquireGPUCommandBuffer(device)};
+
+        if (!commands)
+        {
+            return detail::SDLError(code, "SDL_AcquireGPUCommandBuffer");
+        }
+
+        // Earlier frames may still use the texture and the staging buffer, and every texel is rewritten.
+        if (auto copied = detail::CopyPixels(device, commands.get(), resource_->transfer.get(), resource_->texture.get(), resource_->size,
+                                             image.pixels(), true, code);
+            !copied)
+        {
+            return std::unexpected{std::move(copied.error())};
+        }
+
+        if (!SDL_SubmitGPUCommandBuffer(commands.release()))
+        {
+            return detail::SDLError(code, "SDL_SubmitGPUCommandBuffer");
+        }
+
+        return {};
     }
 }
