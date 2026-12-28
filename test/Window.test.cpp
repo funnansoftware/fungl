@@ -348,8 +348,10 @@ GPU_TEST_F(Window, PacesDisplayWhileHidden)
     ASSERT_NO_FATAL_FAILURE(DisplayRepeatedly(window(), calls));
 
     // Only a lower bound, so a slow machine cannot fail. The first call may not wait.
+    // Each later call lasts at least the pacing target, however long presenting itself takes.
+    constexpr double target = 0.9;
     constexpr double tolerance = 0.9;
-    EXPECT_GE(std::chrono::steady_clock::now() - start, interval * (calls - 1) * tolerance);
+    EXPECT_GE(std::chrono::steady_clock::now() - start, interval * (calls - 1) * target * tolerance);
 }
 
 GPU_TEST_F(Window, RejectsAPresentModeOutsideTheEnum)

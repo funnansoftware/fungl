@@ -27,7 +27,7 @@ namespace fungl::detail
         ResolvedState resolved;
     };
 
-    // The rest of one display refresh interval, for pacing a frame that reaches no screen.
+    // The rest of most of one display refresh interval, for pacing a frame that reaches no screen.
     // NOLINTNEXTLINE(misc-use-internal-linkage)
     [[nodiscard]] auto PresentWait(std::chrono::nanoseconds elapsed, float refreshRate) noexcept -> std::chrono::nanoseconds
     {
@@ -38,14 +38,12 @@ namespace fungl::detail
         const float rate = !(refreshRate > 0) ? fallbackRate : std::max(refreshRate, slowestRate);
         const auto interval = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::duration<double>{1.0 / rate});
 
-        // Something else already paces this loop, such as another window's vsync. Topping it
-        // up to a reported rate that is slightly off would drift until that window drops a frame.
-        if (elapsed >= interval / 2)
-        {
-            return std::chrono::nanoseconds::zero();
-        }
-
-        return interval - std::max(elapsed, std::chrono::nanoseconds::zero());
+        // Aim a little short of the interval. A loop that another window's vsync already paces then
+        // gets no extra wait, and a wait left by a slow frame shrinks instead of drifting into a dropped frame.
+        constexpr std::chrono::nanoseconds::rep targetParts = 9;
+        constexpr std::chrono::nanoseconds::rep intervalParts = 10;
+        const auto target = interval * targetParts / intervalParts;
+        return target - std::clamp(elapsed, std::chrono::nanoseconds::zero(), target);
     }
 }
 

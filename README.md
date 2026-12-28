@@ -726,12 +726,12 @@ The vertex and upload buffers grow together when the batch exceeds capacity.
 A clear-only frame skips the upload and draw.
 
 When a window is minimized or hidden, or no frame reaches the screen, `display()`
-waits out the rest of one display refresh interval so a render loop does not
-spin. It skips the wait once half that interval has already passed since the
-window's last `display()`, as it has when another window's vsync paces the loop.
-A visible window's own frames are never delayed. A loop that also displays a
-minimized or hidden window runs no faster than the display refresh, even with
-`Immediate` or `Mailbox` on the visible one.
+waits so a render loop does not spin. It makes each `display()` of that window
+last at least nine tenths of one display refresh interval, measured from the
+previous one. A loop that another window's vsync already paces gets no extra
+wait. A visible window's own frames are never delayed. A loop that also displays
+a minimized or hidden window runs only a little faster than the display refresh,
+even with `Immediate` or `Mailbox` on the visible one.
 
 During a live resize, the OS can pause the main loop. `fungl` redraws the last
 submitted frame with its recorded camera and clips. A fixed layout fits the new
