@@ -128,6 +128,24 @@ text. `setClipboardText()` replaces it and rejects a null byte.
 A closed window ignores these calls and returns success. Its clipboard text is
 empty.
 
+`setPresentMode()` chooses how `display()` hands a frame to the screen.
+Ask `supportsPresentMode()` first, or keep the current mode when the call fails.
+
+```cpp
+if (auto changed = window->setPresentMode(fungl::PresentMode::Mailbox); !changed)
+{
+    // The window keeps VSync.
+    std::cerr << changed.error().message << '\n';
+}
+```
+
+- `PresentMode::VSync` waits for the display refresh. It is the default and always supported.
+- `PresentMode::Immediate` presents at once. It has the lowest latency and can tear.
+- `PresentMode::Mailbox` waits for the refresh and replaces a pending frame with the newest one.
+
+In a browser, `display()` still waits for the next animation frame in every mode.
+A closed window supports no present mode.
+
 ## Input events
 
 Pass one or more lambdas to `window.handleEvent()`. Each lambda declares

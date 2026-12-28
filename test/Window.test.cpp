@@ -270,6 +270,8 @@ GPU_TEST_F(Window, IgnoresSettersOnAClosedWindow)
     EXPECT_TRUE(window().setCursorVisible(!cursorVisible));
     EXPECT_TRUE(window().setRelativeMouse(true));
     EXPECT_TRUE(window().setTextInput(true));
+    EXPECT_FALSE(window().supportsPresentMode(fungl::PresentMode::VSync));
+    EXPECT_TRUE(window().setPresentMode(fungl::PresentMode::Immediate));
 
     EXPECT_STREQ(SDL_GetWindowTitle(handle), "fungl");
     EXPECT_EQ(SDL_GetWindowFlags(handle) & SDL_WINDOW_FULLSCREEN, 0U);
@@ -283,6 +285,46 @@ GPU_TEST_F(Window, IgnoresSettersOnAClosedWindow)
     EXPECT_TRUE(moved.setCursorVisible(false));
     EXPECT_TRUE(moved.setRelativeMouse(true));
     EXPECT_TRUE(moved.setTextInput(true));
+    EXPECT_FALSE(moved.supportsPresentMode(fungl::PresentMode::VSync));
+    EXPECT_TRUE(moved.setPresentMode(fungl::PresentMode::Immediate));
+}
+
+GPU_TEST_F(Window, SwitchesBetweenSupportedPresentModes)
+{
+    using fungl::PresentMode;
+    constexpr fungl::Size boxSize{.width = 16, .height = 16};
+    EXPECT_TRUE(window().supportsPresentMode(PresentMode::VSync));
+
+    // Which of the other modes exist depends on the graphics backend and the window system.
+    for (const auto mode : {PresentMode::Immediate, PresentMode::Mailbox, PresentMode::VSync})
+    {
+        SCOPED_TRACE(std::to_underlying(mode));
+        const bool supported = window().supportsPresentMode(mode);
+        const auto changed = window().setPresentMode(mode);
+        ASSERT_EQ(changed.has_value(), supported) << (changed ? "" : changed.error().message);
+
+        if (!changed)
+        {
+            EXPECT_EQ(changed.error().code, fungl::ErrorCode::WindowOperationFailed);
+            EXPECT_FALSE(std::empty(changed.error().message));
+        }
+
+        window().draw(fungl::Rectangle{.size = boxSize});
+        const auto shown = window().display();
+        EXPECT_TRUE(shown) << shown.error().message;
+    }
+}
+
+GPU_TEST_F(Window, RejectsAPresentModeOutsideTheEnum)
+{
+    const auto unknown = std::bit_cast<fungl::PresentMode>(std::uint8_t{7});
+    EXPECT_FALSE(window().supportsPresentMode(unknown));
+
+    const auto failed = window().setPresentMode(unknown);
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, fungl::ErrorCode::WindowOperationFailed);
+    EXPECT_FALSE(std::empty(failed.error().message));
+    EXPECT_TRUE(window().display());
 }
 
 GPU_TEST_F(Window, RoundTripsClipboardText)

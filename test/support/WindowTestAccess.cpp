@@ -38,6 +38,12 @@ namespace fungl::detail
                     .textureBinds = stats.textureBinds};
         }
 
+        [[nodiscard]] static auto keepsSwapchainFormat(const Window& window) noexcept -> bool
+        {
+            const auto& surface = *window.surface_;
+            return SDL_GetGPUSwapchainTextureFormat(surface.context->device.get(), surface.window.get()) == surface.target;
+        }
+
         [[nodiscard]] static auto selectFragmentOrder(Window& window, std::size_t lastOffset) noexcept -> bool
         {
             return window.surface_->pending.selectFragmentOrder(lastOffset);
@@ -191,6 +197,11 @@ namespace test
     extern "C++" auto LastRenderStats(const fungl::Window& window) noexcept -> RenderStats
     {
         return fungl::detail::WindowTestAccess::lastRenderStats(window);
+    }
+
+    extern "C++" auto KeepsSwapchainFormat(const fungl::Window& window) noexcept -> bool
+    {
+        return fungl::detail::WindowTestAccess::keepsSwapchainFormat(window);
     }
 
     extern "C++" auto SelectFragmentOrder(fungl::Window& window, std::size_t lastOffset) noexcept -> bool

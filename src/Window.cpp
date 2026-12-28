@@ -59,6 +59,22 @@ namespace fungl
 
                 return ClaimedWindow{window.release(), {device}};
             }
+
+            // SDL asserts on an unknown present mode, so only the listed values reach it.
+            [[nodiscard]] auto ToSDLPresentMode(PresentMode mode) noexcept -> std::optional<SDL_GPUPresentMode>
+            {
+                switch (mode)
+                {
+                    case PresentMode::VSync:
+                        return SDL_GPU_PRESENTMODE_VSYNC;
+                    case PresentMode::Immediate:
+                        return SDL_GPU_PRESENTMODE_IMMEDIATE;
+                    case PresentMode::Mailbox:
+                        return SDL_GPU_PRESENTMODE_MAILBOX;
+                }
+
+                return std::nullopt;
+            }
         }
     }
 
@@ -196,6 +212,35 @@ namespace fungl
         if (isOpen() && !SDL_SetWindowFullscreen(surface_->window.get(), fullscreen))
         {
             return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetWindowFullscreen");
+        }
+
+        return {};
+    }
+
+    auto Window::supportsPresentMode(PresentMode mode) const noexcept -> bool
+    {
+        const auto native = detail::ToSDLPresentMode(mode);
+        return isOpen() && native && SDL_WindowSupportsGPUPresentMode(surface_->context->device.get(), surface_->window.get(), *native);
+    }
+
+    auto Window::setPresentMode(PresentMode mode) -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        const auto native = detail::ToSDLPresentMode(mode);
+
+        if (!native || !supportsPresentMode(mode))
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "The window does not support this present mode"}};
+        }
+
+        // The composition stays SDR, so the swapchain keeps the format that shaders were checked against.
+        if (!SDL_SetGPUSwapchainParameters(surface_->context->device.get(), surface_->window.get(), SDL_GPU_SWAPCHAINCOMPOSITION_SDR, *native))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetGPUSwapchainParameters");
         }
 
         return {};

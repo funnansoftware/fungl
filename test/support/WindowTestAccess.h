@@ -17,6 +17,9 @@ namespace test
 
     extern "C++" [[nodiscard]] auto LastRenderStats(const fungl::Window& window) noexcept -> RenderStats;
 
+    // Shaders are checked against the format captured when the window was created.
+    extern "C++" [[nodiscard]] auto KeepsSwapchainFormat(const fungl::Window& window) noexcept -> bool;
+
     extern "C++" [[nodiscard]] auto SelectFragmentOrder(fungl::Window& window, std::size_t lastOffset) noexcept -> bool;
 
     // Compare queued submissions only while both snapshots are pending.
