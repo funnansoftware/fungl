@@ -2,13 +2,15 @@
 
 Use a [`Shader`](../src/Shader.ixx) to change the color of fills, sprites or
 text. fungl still handles vertex transforms, clipping, textures, blending
-and the draw schedule. A shader on a group runs for each draw. An effect that
-reads the whole composited group would need an offscreen render target.
+and the draw schedule. A shader on a group runs for each draw. To apply an
+effect to the whole group, draw it into a [render texture](../README.md#render-targets),
+call `display()`, then apply a sprite shader when drawing the result to another target.
 
 ## Tint a scene
 
-Build the shader once for an open window. The [tint shader](../test/support/Effect.slang)
-multiplies each fragment's RGBA by four floats. The
+Build the shader once for the target that receives the draw. The
+[tint shader](../test/support/Effect.slang) multiplies each fragment's RGBA
+by four floats. The
 [fixture](../test/support/Effect.cpp) shows how to supply all three variants.
 With a prepared shader, create a binding for each distinct set of parameters.
 
@@ -32,8 +34,10 @@ A binding retains the program that validated its parameters and owns a copy
 of the bytes. Reuse it for as many nodes and frames as needed.
 Changing the original array or creating another binding leaves
 previous draws intact. A binding keeps its GPU resources alive, even after
-the original shader and window are gone. Other windows can use it on the
-same shared device with the same color target format.
+the original shader and target are gone. Other targets can use it on the
+same shared device with the same color target format. A window's format can
+differ from a render texture's RGBA8 format. If `display()` reports
+`IncompatibleShader` for that reason, create the shader for the receiving target.
 
 ## Choose where it applies
 
@@ -60,10 +64,10 @@ compiled for fungl's vertex interface. The byte spans and entry point
 strings need only live until `create` returns.
 
 ```cpp
-auto CreateTint(const fungl::Window& window, std::span<const std::uint8_t> spirv,
-                std::span<const std::uint8_t> dxil) -> std::expected<fungl::Shader, fungl::Error>
+[[nodiscard]] auto CreateTint(const fungl::RenderTarget& target, std::span<const std::uint8_t> spirv,
+                              std::span<const std::uint8_t> dxil) -> std::expected<fungl::Shader, fungl::Error>
 {
-    return fungl::Shader::create(window, {
+    return fungl::Shader::create(target, {
         .fill = {.spirv = spirv, .dxil = dxil},
         .parameterSize = 16
     });
@@ -85,8 +89,13 @@ the drawing loop.
 
 Match the interpolants in [Triangle.slang](../src/Triangle.slang).
 A custom `sprite` shader samples slot 0 with the texture's own filter and wrap.
-Use straight alpha. Divide texel coordinates by the texture dimensions
-for normalized sampling. All supplied variants share one parameter layout.
+Divide texel coordinates by the texture dimensions for normalized sampling.
+Uploaded images use straight alpha. A `RenderTexture` stores premultiplied
+RGB. For ordinary alpha compositing, divide the sampled RGB by its alpha
+when positive and use zero RGB otherwise. Apply the tint and return straight
+alpha from the custom shader.
+
+All supplied variants share one parameter layout.
 Use `parameterSize = 0` and `shader.bind()` for no parameters. Otherwise
 provide a std140-compatible block at fragment uniform slot 0. fungl accepts
 multiples of 16 bytes through 4 KiB and requires an exact byte count.

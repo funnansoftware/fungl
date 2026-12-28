@@ -21,10 +21,9 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::InvalidImage, .message = "Cannot upload an empty image"}};
         }
 
-        // The renderer indexes its samplers by these values.
-        if (options.filter > TextureFilter::Linear || options.wrap > TextureWrap::Repeat)
+        if (auto valid = detail::ValidateTextureOptions(options); !valid)
         {
-            return std::unexpected{Error{.code = ErrorCode::TextureCreationFailed, .message = "Unknown texture filter or wrap mode"}};
+            return std::unexpected{std::move(valid.error())};
         }
 
         // A repeating sampler would tile the row padding along with the image.
@@ -37,7 +36,7 @@ namespace fungl
                       .message = std::format("A repeating texture's width must be a multiple of {}", detail::TextureWidthAlignment<Pixel>)}};
         }
 
-        auto context = Window::Context::acquire();
+        auto context = detail::Context::acquire();
 
         if (!context)
         {
@@ -83,6 +82,11 @@ namespace fungl
         if (!resource_)
         {
             return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Cannot update a moved-from texture"}};
+        }
+
+        if (resource_->renderTarget)
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Only the render target can write to this texture"}};
         }
 
         if (image.size() != resource_->size)

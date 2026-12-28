@@ -82,7 +82,7 @@
             [492, 80, 255, 0, 0], [520, 80, 0, 255, 0], [492, 120, 0, 0, 255], [520, 120, 128, 128, 128],
             // The cropped texel blends over green and black, then a cyan bar covers the center.
             [536, 80, 64, 223, 16], [548, 80, 64, 32, 16], [584, 120, 64, 32, 16], [560, 98, 0, 255, 255],
-            // The horizontal flip and clockwise quarter turn put white above blue and green above red.
+            // The offscreen sprite is flipped and rotated. Half-alpha white must blend only once.
             [424, 82, 132, 134, 141], [448, 82, 0, 255, 0], [424, 117, 0, 0, 255], [448, 117, 255, 0, 0],
             // The offset origin places the rotated bounds at (416, 68) with size 40 by 64.
             [412, 80, ...background], [460, 80, ...background], [426, 64, ...background], [426, 136, ...background],
@@ -100,7 +100,7 @@
             if (error) return fail(error);
         }
 
-        vscode.postMessage({ passed: true, log: 'Verified WebGPU fragment budget, batch order, clear, texture runs, retained layers, shapes, outlines, sprites and multiline UTF-8 text' });
+        vscode.postMessage({ passed: true, log: 'Verified WebGPU fragment budget, batch order, clear, texture runs, retained layers, shapes, outlines, sprites, render textures and multiline UTF-8 text' });
     }
 
     window.Module = {

@@ -634,12 +634,14 @@ namespace fungl
 
             if (view.clip && !detail::IsFinite(*view.clip))
             {
+                schedule.errorTriangle = first.offset;
                 schedule.error = Error{.code = ErrorCode::InvalidClip, .message = "Scene viewport edges must be finite"};
                 break;
             }
 
             if (!detail::IsFinite(view.transform))
             {
+                schedule.errorTriangle = first.offset;
                 schedule.error = Error{.code = ErrorCode::InvalidTransform, .message = "Scene view must be finite"};
                 break;
             }
@@ -714,6 +716,7 @@ namespace fungl
         schedule.draws.clear();
         schedule.finalOnly = false;
         schedule.error.reset();
+        schedule.errorTriangle = std::dynamic_extent;
 
         if (source)
         {

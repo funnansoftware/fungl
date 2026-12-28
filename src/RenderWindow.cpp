@@ -1,0 +1,522 @@
+module;
+
+#include <SDL3/SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/em_js.h>
+#endif
+
+module fungl;
+import std;
+import :context;
+import :render_surface;
+import :release_window;
+import :renderer;
+import :sdl_deleter;
+import :sdl_error;
+import :surface;
+
+namespace fungl
+{
+    namespace detail
+    {
+#ifdef __EMSCRIPTEN__
+        // Asyncify lets the browser composite the canvas before the next iteration.
+        EM_ASYNC_JS(void, funglWaitForFrame, (), { await new Promise(requestAnimationFrame); });
+#endif
+
+        namespace
+        {
+            [[nodiscard]] auto CreateClaimedWindow(SDL_GPUDevice* device, const WindowOptions& options) -> std::expected<ClaimedWindow, Error>
+            {
+                SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
+
+                if (options.flags.test(WindowFlags::Resizable))
+                {
+                    flags |= SDL_WINDOW_RESIZABLE;
+                }
+
+                if (options.flags.test(WindowFlags::Fullscreen))
+                {
+                    flags |= SDL_WINDOW_FULLSCREEN;
+                }
+
+                std::unique_ptr<SDL_Window, SDLDeleter<SDL_DestroyWindow>> window{
+                    SDL_CreateWindow(options.title.c_str(), options.size.width, options.size.height, flags)};
+
+                if (!window)
+                {
+                    return SDLError(ErrorCode::WindowCreationFailed, "SDL_CreateWindow");
+                }
+
+                if (!SDL_ClaimWindowForGPUDevice(device, window.get()))
+                {
+                    return SDLError(ErrorCode::WindowCreationFailed, "SDL_ClaimWindowForGPUDevice");
+                }
+
+                return ClaimedWindow{window.release(), {device}};
+            }
+
+            // SDL asserts on an unknown present mode, so only the listed values reach it.
+            [[nodiscard]] auto ToSDLPresentMode(PresentMode mode) noexcept -> std::optional<SDL_GPUPresentMode>
+            {
+                switch (mode)
+                {
+                    case PresentMode::VSync:
+                        return SDL_GPU_PRESENTMODE_VSYNC;
+                    case PresentMode::Immediate:
+                        return SDL_GPU_PRESENTMODE_IMMEDIATE;
+                    case PresentMode::Mailbox:
+                        return SDL_GPU_PRESENTMODE_MAILBOX;
+                }
+
+                return std::nullopt;
+            }
+
+#ifndef __EMSCRIPTEN__
+            // Without a frame on screen, presentation may return early and let a render loop spin.
+            auto PaceFrame(SDL_Window* window, bool drawn, std::chrono::steady_clock::time_point previous) noexcept -> void
+            {
+                const bool concealed = (SDL_GetWindowFlags(window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0;
+
+                if (drawn && !concealed)
+                {
+                    return;
+                }
+
+                const auto* const mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+                const float refreshRate = mode != nullptr ? mode->refresh_rate : 0.0F;
+                const auto wait = PresentWait(std::chrono::steady_clock::now() - previous, refreshRate);
+                SDL_DelayPrecise(static_cast<Uint64>(wait.count()));
+            }
+#endif
+        }
+    }
+
+    RenderWindow::RenderWindow(std::shared_ptr<Surface> surface) noexcept : RenderTarget{std::move(surface)}
+    {
+    }
+
+    auto RenderWindow::windowSurface() const noexcept -> std::shared_ptr<Surface>
+    {
+        // Only the window factory can supply or replace this target's surface.
+        return std::static_pointer_cast<Surface>(surface_);
+    }
+
+    auto RenderWindow::create() -> std::expected<RenderWindow, Error>
+    {
+        return create({});
+    }
+
+    auto RenderWindow::create(WindowOptions options) -> std::expected<RenderWindow, Error>
+    {
+        if (options.size.width <= 0 || options.size.height <= 0)
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = "Window dimensions must be positive"}};
+        }
+
+        if (options.logicalSize && (options.logicalSize->width <= 0 || options.logicalSize->height <= 0))
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = "Logical dimensions must be positive"}};
+        }
+
+        if (options.title.contains('\0'))
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = "Window title must not contain a null byte"}};
+        }
+
+        auto context = detail::Context::acquire();
+
+        if (!context)
+        {
+            return std::unexpected{std::move(context.error())};
+        }
+
+        auto* const device = (*context)->device.get();
+        auto window = detail::CreateClaimedWindow(device, options);
+
+        if (!window)
+        {
+            return std::unexpected{std::move(window.error())};
+        }
+
+        const auto format = SDL_GetGPUSwapchainTextureFormat(device, window->get());
+
+        if (format == SDL_GPU_TEXTUREFORMAT_INVALID)
+        {
+            return detail::SDLError(ErrorCode::PipelineCreationFailed, "SDL_GetGPUSwapchainTextureFormat");
+        }
+
+        auto pipelines = detail::CreateFillPipelines(device, format);
+
+        if (!pipelines)
+        {
+            return std::unexpected{std::move(pipelines.error())};
+        }
+
+        // Keep the device alive for the claimed window if surface construction throws.
+        auto surface = std::make_shared<Surface>(*context, std::move(*window), format, std::move(*pipelines));
+
+        if (surface->id == 0)
+        {
+            return detail::SDLError(ErrorCode::WindowCreationFailed, "SDL_GetWindowID");
+        }
+
+        surface->logicalSize = options.logicalSize;
+
+        if (auto dimensions = surface->size(); !dimensions)
+        {
+            return std::unexpected{std::move(dimensions.error())};
+        }
+
+        if (!SDL_AddEventWatch(Surface::watch, surface.get()))
+        {
+            return detail::SDLError(ErrorCode::WindowCreationFailed, "SDL_AddEventWatch");
+        }
+
+        surface->watching = true;
+        surface->context->windows.emplace(surface->id, surface.get());
+
+        // A new window may join after the shared queue delivered the connection events.
+        for (const auto id : surface->context->gamepads | std::views::keys)
+        {
+            surface->events.emplace_back(EventGamepad{.type = EventGamepad::Type::Connected, .device = id});
+        }
+
+        return RenderWindow{std::move(surface)};
+    }
+
+    auto RenderWindow::close() noexcept -> void
+    {
+        if (!surface_)
+        {
+            return;
+        }
+
+        surface_->closeRequested = true;
+
+        if (!windowSurface()->redrawing)
+        {
+            surface_.reset();
+        }
+    }
+
+    auto RenderWindow::size() const -> std::expected<Size, Error>
+    {
+        if (!isOpen())
+        {
+            return Size{};
+        }
+
+        return windowSurface()->size();
+    }
+
+    auto RenderWindow::pixelDensity() const -> std::expected<float, Error>
+    {
+        if (!isOpen())
+        {
+            return 0.0F;
+        }
+
+        const float density = SDL_GetWindowPixelDensity(windowSurface()->window.get());
+
+        if (density == 0.0F)
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_GetWindowPixelDensity");
+        }
+
+        return density;
+    }
+
+    auto RenderWindow::displayScale() const -> std::expected<float, Error>
+    {
+        if (!isOpen())
+        {
+            return 0.0F;
+        }
+
+        const float scale = SDL_GetWindowDisplayScale(windowSurface()->window.get());
+
+        if (scale == 0.0F)
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_GetWindowDisplayScale");
+        }
+
+        return scale;
+    }
+
+    auto RenderWindow::safeArea() const -> std::expected<Viewport, Error>
+    {
+        if (!isOpen())
+        {
+            return Viewport{};
+        }
+
+        SDL_Rect area{};
+
+        if (!SDL_GetWindowSafeArea(windowSurface()->window.get(), &area))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_GetWindowSafeArea");
+        }
+
+        return Viewport{.position = {.x = static_cast<float>(area.x), .y = static_cast<float>(area.y)}, .size = {.width = area.w, .height = area.h}};
+    }
+
+    auto RenderWindow::setTitle(std::string_view title) -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        if (title.contains('\0'))
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "Window title must not contain a null byte"}};
+        }
+
+        if (!SDL_SetWindowTitle(windowSurface()->window.get(), std::string{title}.c_str()))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetWindowTitle");
+        }
+
+        return {};
+    }
+
+    auto RenderWindow::setFullscreen(bool fullscreen) -> std::expected<void, Error>
+    {
+        if (isOpen() && !SDL_SetWindowFullscreen(windowSurface()->window.get(), fullscreen))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetWindowFullscreen");
+        }
+
+        return {};
+    }
+
+    auto RenderWindow::supportsPresentMode(PresentMode mode) const noexcept -> bool
+    {
+        const auto native = detail::ToSDLPresentMode(mode);
+        return isOpen() && native && SDL_WindowSupportsGPUPresentMode(surface_->context->device.get(), windowSurface()->window.get(), *native);
+    }
+
+    auto RenderWindow::setPresentMode(PresentMode mode) -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        const auto native = detail::ToSDLPresentMode(mode);
+
+        if (!native || !supportsPresentMode(mode))
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "The window does not support this present mode"}};
+        }
+
+        return windowSurface()->setPresentMode(*native, surface_->renderer.format());
+    }
+
+    auto RenderWindow::setCursorVisible(bool visible) const -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        if (!(visible ? SDL_ShowCursor() : SDL_HideCursor()))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, visible ? "SDL_ShowCursor" : "SDL_HideCursor");
+        }
+
+        return {};
+    }
+
+    auto RenderWindow::setRelativeMouse(bool enabled) -> std::expected<void, Error>
+    {
+        if (isOpen() && !SDL_SetWindowRelativeMouseMode(windowSurface()->window.get(), enabled))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetWindowRelativeMouseMode");
+        }
+
+        return {};
+    }
+
+    auto RenderWindow::setTextInput(bool enabled) -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        auto* const window = windowSurface()->window.get();
+
+        if (!(enabled ? SDL_StartTextInput(window) : SDL_StopTextInput(window)))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, enabled ? "SDL_StartTextInput" : "SDL_StopTextInput");
+        }
+
+        return {};
+    }
+
+    auto RenderWindow::getClipboardText() const -> std::expected<std::string, Error>
+    {
+        if (!isOpen())
+        {
+            return std::string{};
+        }
+
+        // SDL also returns an empty string when it cannot read the clipboard.
+        const std::unique_ptr<char, detail::SDLDeleter<SDL_free>> text{SDL_GetClipboardText()};
+
+        if (!text)
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_GetClipboardText");
+        }
+
+        return std::string{text.get()};
+    }
+
+    auto RenderWindow::setClipboardText(std::string_view text) const -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        if (text.contains('\0'))
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "Clipboard text must not contain a null byte"}};
+        }
+
+        if (!SDL_SetClipboardText(std::string{text}.c_str()))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetClipboardText");
+        }
+
+        return {};
+    }
+
+    auto RenderWindow::handleEvent(std::nullptr_t) noexcept -> void
+    {
+        if (isOpen())
+        {
+            windowSurface()->handler.reset();
+        }
+    }
+
+    auto RenderWindow::setEventHandler(EventHandler handler) -> void
+    {
+        if (isOpen())
+        {
+            windowSurface()->handler = std::make_shared<EventHandler>(std::move(handler));
+        }
+    }
+
+    auto RenderWindow::sendEvent(const Event& e) -> void
+    {
+        if (isOpen())
+        {
+            windowSurface()->events.push_back(e);
+        }
+    }
+
+    auto RenderWindow::processEvents() -> std::expected<void, Error>
+    {
+        const auto surface = windowSurface();
+
+        if (!surface || surface->redrawing)
+        {
+            return {};
+        }
+
+        auto polled = surface->context->pollEvents();
+
+        if (!polled)
+        {
+            return polled;
+        }
+
+        if (surface != surface_)
+        {
+            // A synchronous redraw moved the window. Leave its result for the new owner.
+            return {};
+        }
+
+        // A handler can close the surface and report an error in the same redraw.
+        auto redrawResult = std::exchange(surface->redrawResult, {});
+
+        if (surface->closeRequested)
+        {
+            close();
+            return redrawResult;
+        }
+
+        if (!redrawResult)
+        {
+            return redrawResult;
+        }
+
+        // Callbacks may close the window or enqueue events for the next poll.
+        const auto pending = std::exchange(surface->events, {});
+
+        for (auto current = std::begin(pending); current != std::end(pending); ++current)
+        {
+            auto result = surface->dispatchEvent(*current);
+
+            if (surface->closeRequested)
+            {
+                if (surface == surface_)
+                {
+                    close();
+                }
+
+                return result;
+            }
+
+            if (!result || surface != surface_)
+            {
+                // Resume with the undelivered events first, even after a move.
+                surface->events.insert(std::begin(surface->events), std::next(current), std::end(pending));
+                return result;
+            }
+        }
+
+        return {};
+    }
+
+    auto RenderWindow::display() -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        // Copying a deferred error or presenting can allocate. A new-handler
+        // may close or replace the window while we consume the original frame.
+        const auto surface = windowSurface();
+
+        if (auto result = surface->submit(); !result)
+        {
+            return result;
+        }
+
+        // During a synchronous redraw the event watch presents the frame once.
+        if (surface->redrawing)
+        {
+            return {};
+        }
+
+        auto drawn = surface->present();
+
+        if (!drawn)
+        {
+            return std::unexpected{std::move(drawn.error())};
+        }
+
+#ifdef __EMSCRIPTEN__
+        detail::funglWaitForFrame();
+#else
+        detail::PaceFrame(surface->window.get(), *drawn, surface->displayed);
+        surface->displayed = std::chrono::steady_clock::now();
+#endif
+        return {};
+    }
+}

@@ -42,19 +42,39 @@ auto main() -> int
             }
         });
 
+    auto target = fungl::RenderTexture::create({512, 512});
+    target->clear({.r = 0.5F, .g = 0.5F, .b = 0.5F});
+
+    const auto [tx, ty] = *target->size() / 2;
+    const auto tcenter = fungl::Transform2D::translation({.x = static_cast<float>(tx), .y = static_cast<float>(ty)});
+
+    std::ignore = scene.setTransform(root, tcenter);
+
+    target->draw(scene);
+    std::ignore = target->display();
+
     while (window->isOpen())
     {
         std::ignore = window->processEvents();
 
-        const auto size = window->size();
+        window->clear();
 
-        const auto [x, y] = *size / 2;
+        const auto [x, y] = *window->size() / 2;
         const auto center = fungl::Transform2D::translation({.x = static_cast<float>(x), .y = static_cast<float>(y)});
-
         std::ignore = scene.setTransform(root, center);
 
-        window->clear();
         window->draw(scene);
+
+        window->statePush({.transform = fungl::Transform2D::translation({
+                               .x = static_cast<float>(window->size()->width - 128),
+                               .y = 0.0F,
+                           })});
+        window->draw(fungl::Sprite{
+            .texture = target->texture(),
+            .size = {128, 128},
+        });
+
+        window->statePop();
 
         std::ignore = window->display();
     }

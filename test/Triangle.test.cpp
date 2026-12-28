@@ -42,7 +42,7 @@ namespace
         }
 
     private:
-        std::expected<fungl::Window, fungl::Error> window_{fungl::Window::create()};
+        std::expected<fungl::RenderWindow, fungl::Error> window_{fungl::RenderWindow::create()};
         std::optional<fungl::Text> label_;
         std::optional<fungl::Texture> texture_;
         fungl::RenderList level_;
@@ -140,9 +140,17 @@ namespace
                 .position = {.x = position.x + 76, .y = position.y}, .size = {.width = 8, .height = 64}, .color = {.r = 0, .g = 1, .b = 1}};
             window_->draw(stripe);
 
+            // The webview checks all four texels after an offscreen pass, including half-alpha white.
+            auto layer = fungl::RenderTexture::create(texture.size());
+            ASSERT_TRUE(layer) << layer.error().message;
+            layer->clear({.a = 0});
+            layer->draw(fungl::Sprite{.texture = texture});
+            const auto rendered = layer->display();
+            ASSERT_TRUE(rendered) << rendered.error().message;
+
             // Rotate around an off-center origin so the tall result lines up with the panel.
             const fungl::Sprite rotated{
-                .texture = texture,
+                .texture = layer->texture(),
                 .position = {.x = position.x - 32, .y = position.y + 16},
                 .size = {.width = 64, .height = 40},
                 .origin = {.x = 16, .y = 8},

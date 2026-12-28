@@ -1,0 +1,110 @@
+module;
+
+#include <SDL3/SDL.h>
+
+module fungl;
+
+import std;
+import :context;
+import :render_surface;
+import :renderer;
+import :sdl_error;
+import :texture_resource;
+import :texture_upload;
+
+namespace fungl
+{
+    RenderTexture::RenderTexture(std::shared_ptr<detail::RenderSurface> surface, Texture texture) noexcept
+        : RenderTarget{std::move(surface)}, texture_{std::move(texture)}
+    {
+    }
+
+    auto RenderTexture::create(Size size, TextureOptions options) -> std::expected<RenderTexture, Error>
+    {
+        constexpr auto code = ErrorCode::TextureCreationFailed;
+
+        if (auto valid = detail::ValidateTextureSize(size, code); !valid)
+        {
+            return std::unexpected{std::move(valid.error())};
+        }
+
+        if (auto valid = detail::ValidateTextureOptions(options); !valid)
+        {
+            return std::unexpected{std::move(valid.error())};
+        }
+
+        auto context = detail::Context::acquire();
+
+        if (!context)
+        {
+            return std::unexpected{std::move(context.error())};
+        }
+
+        // No transfer buffer is involved, so the target can use its exact width even with repeat wrapping.
+        std::shared_ptr<SDL_GPUDevice> device{*context, (*context)->device.get()};
+        SDL_GPUTextureCreateInfo info{};
+        info.type = SDL_GPU_TEXTURETYPE_2D;
+        info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        info.width = static_cast<Uint32>(size.width);
+        info.height = static_cast<Uint32>(size.height);
+        info.layer_count_or_depth = 1;
+        info.num_levels = 1;
+        detail::GPUTexture texture{SDL_CreateGPUTexture(device.get(), &info), {device.get()}};
+
+        if (!texture)
+        {
+            return detail::SDLError(code, "SDL_CreateGPUTexture");
+        }
+
+        auto pipelines = detail::CreateFillPipelines(device.get(), info.format);
+
+        if (!pipelines)
+        {
+            return std::unexpected{std::move(pipelines.error())};
+        }
+
+        auto surface = std::make_shared<detail::RenderSurface>(std::move(*context), info.format, std::move(*pipelines));
+        surface->root.extent = size;
+
+        // A sprite can sample this texture even before the first display().
+        if (auto initialized = surface->renderer.renderToTexture(device.get(), texture.get(), size); !initialized)
+        {
+            return std::unexpected{std::move(initialized.error())};
+        }
+
+        auto output = std::make_shared<detail::TextureResource>(std::move(device), std::move(texture), size, options);
+        output->renderTarget = true;
+        return RenderTexture{std::move(surface), Texture{std::move(output)}};
+    }
+
+    auto RenderTexture::size() const -> std::expected<Size, Error>
+    {
+        return texture_.size();
+    }
+
+    auto RenderTexture::texture() const noexcept -> const Texture&
+    {
+        return texture_;
+    }
+
+    auto RenderTexture::display() -> std::expected<void, Error>
+    {
+        const auto surface = surface_;
+
+        if (!surface)
+        {
+            return {};
+        }
+
+        // Keep both resources alive if an allocation moves or replaces the target.
+        const auto output = texture_.resource_;
+
+        if (auto result = surface->submit(output.get()); !result)
+        {
+            return result;
+        }
+
+        return surface->renderer.renderToTexture(output->device.get(), output->texture.get(), output->size);
+    }
+}

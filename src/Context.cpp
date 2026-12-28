@@ -11,16 +11,17 @@ import :renderer;
 import :sdl_deleter;
 import :sdl_error;
 import :video;
-import :window;
+import :render_window;
 
-namespace fungl
+namespace fungl::detail
 {
-    struct Window::Context
+    struct Context
     {
-        using Device = std::unique_ptr<SDL_GPUDevice, detail::SDLDeleter<SDL_DestroyGPUDevice>>;
-        using Gamepad = std::unique_ptr<SDL_Gamepad, detail::SDLDeleter<SDL_CloseGamepad>>;
+        using Surface = RenderWindow::Surface;
+        using Device = std::unique_ptr<SDL_GPUDevice, SDLDeleter<SDL_DestroyGPUDevice>>;
+        using Gamepad = std::unique_ptr<SDL_Gamepad, SDLDeleter<SDL_CloseGamepad>>;
 
-        detail::Video video;
+        Video video;
         Device device;
         std::unordered_map<SDL_WindowID, Surface*> windows;
         std::unordered_map<SDL_JoystickID, Gamepad> gamepads;
@@ -37,7 +38,7 @@ namespace fungl
         auto requestQuit() -> void;
         [[nodiscard]] auto findWindow(SDL_WindowID id) const -> Surface*;
 
-        // All windows on the main thread share one device and SDL event queue.
+        // Windows, render textures and uploaded textures share one device on the main thread.
         [[nodiscard]] static auto acquire() -> std::expected<std::shared_ptr<Context>, Error>
         {
             static std::weak_ptr<Context> current;
@@ -48,7 +49,7 @@ namespace fungl
             }
 
             const bool hostUsesGamepads = SDL_WasInit(SDL_INIT_GAMEPAD) != 0;
-            auto video = detail::Video::create();
+            auto video = Video::create();
 
             if (!video)
             {
@@ -61,11 +62,11 @@ namespace fungl
 #else
             constexpr bool validate = true;
 #endif
-            Device device{SDL_CreateGPUDevice(detail::ShaderFormats, validate, nullptr)};
+            Device device{SDL_CreateGPUDevice(ShaderFormats, validate, nullptr)};
 
             if (!device)
             {
-                return detail::SDLError(ErrorCode::DeviceCreationFailed, "SDL_CreateGPUDevice");
+                return SDLError(ErrorCode::DeviceCreationFailed, "SDL_CreateGPUDevice");
             }
 
             auto context = std::make_shared<Context>(std::move(*video), std::move(device));

@@ -24,6 +24,16 @@ namespace fungl::detail
     inline constexpr int MaxTextureDimension = 16384;
 #endif
 
+    [[nodiscard]] extern auto ValidateTextureSize(Size size, ErrorCode code) -> std::expected<void, Error>
+    {
+        if (size.width <= 0 || size.height <= 0 || size.width > MaxTextureDimension || size.height > MaxTextureDimension)
+        {
+            return std::unexpected{Error{.code = code, .message = std::format("Texture dimensions must be between 1 and {}", MaxTextureDimension)}};
+        }
+
+        return {};
+    }
+
     // SDL's WebGPU backend derives the row stride from the destination width.
     // Pad the texture to the transfer pitch and keep the padding outside the UVs.
     template <typename T>
@@ -128,9 +138,9 @@ namespace fungl::detail
     [[nodiscard]] extern auto UploadTexture(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, Size size, std::span<const T> pixels,
                                             ErrorCode code) -> std::expected<GPUTexture, Error>
     {
-        if (size.width <= 0 || size.height <= 0 || size.width > MaxTextureDimension || size.height > MaxTextureDimension)
+        if (auto valid = ValidateTextureSize(size, code); !valid)
         {
-            return std::unexpected{Error{.code = code, .message = std::format("Texture dimensions must be between 1 and {}", MaxTextureDimension)}};
+            return std::unexpected{std::move(valid.error())};
         }
 
         if (std::size(pixels) != static_cast<std::size_t>(size.width) * static_cast<std::size_t>(size.height))

@@ -6,27 +6,19 @@ module fungl:surface;
 
 import std;
 import :context;
-import :frame;
 import :error;
 import :events;
 import :graphics;
 import :release_window;
 import :renderer;
-import :render_state;
+import :render_surface;
 import :resolved_state;
 import :sdl_error;
 import :shader_program;
-import :window;
+import :render_window;
 
 namespace fungl::detail
 {
-    // NOLINTNEXTLINE(misc-use-internal-linkage)
-    struct StateEntry
-    {
-        RenderState local;
-        ResolvedState resolved;
-    };
-
     // The rest of most of one display refresh interval, for pacing a frame that reaches no screen.
     // NOLINTNEXTLINE(misc-use-internal-linkage)
     [[nodiscard]] auto PresentWait(std::chrono::nanoseconds elapsed, float refreshRate) noexcept -> std::chrono::nanoseconds
@@ -49,31 +41,22 @@ namespace fungl::detail
 
 namespace fungl
 {
-    struct Window::Surface : std::enable_shared_from_this<Surface>
+    struct RenderWindow::Surface : detail::RenderSurface, std::enable_shared_from_this<Surface>
     {
-        std::shared_ptr<Context> context;
         detail::ClaimedWindow window;
-        detail::TriangleRenderer renderer;
         const SDL_WindowID id{SDL_GetWindowID(window.get())};
-        const SDL_GPUTextureFormat target{SDL_GetGPUSwapchainTextureFormat(context->device.get(), window.get())};
         std::shared_ptr<EventHandler> handler;
         std::vector<Event> events;
-        Color clearColor{};
-        detail::Frame pending;
-        std::optional<Size> logicalSize;
-        detail::ResolvedState root;
-
-        std::vector<detail::StateEntry> states;
         std::expected<void, Error> redrawResult;
         // When display() last finished.
         std::chrono::steady_clock::time_point displayed;
         SDL_GPUPresentMode presentMode{SDL_GPU_PRESENTMODE_VSYNC};
         bool watching{};
         bool redrawing{};
-        bool closeRequested{};
 
-        Surface(std::shared_ptr<Context> sharedContext, detail::ClaimedWindow claimedWindow, detail::BlendPipelines fillPipelines)
-            : context{std::move(sharedContext)}, window{std::move(claimedWindow)}, renderer{std::move(fillPipelines)}
+        Surface(std::shared_ptr<detail::Context> sharedContext, detail::ClaimedWindow claimedWindow, detail::ShaderTarget format,
+                detail::BlendPipelines fill)
+            : RenderSurface{std::move(sharedContext), format, std::move(fill)}, window{std::move(claimedWindow)}
         {
         }
 
@@ -97,14 +80,6 @@ namespace fungl
         auto operator=(Surface&&) -> Surface& = delete;
 
         [[nodiscard]] auto dispatchEvent(const Event& event) -> std::expected<void, Error>;
-
-        auto statePop() noexcept -> void
-        {
-            if (!closeRequested && !std::empty(states))
-            {
-                states.pop_back();
-            }
-        }
 
         [[nodiscard]] auto size() -> std::expected<Size, Error>
         {
@@ -228,7 +203,7 @@ namespace fungl
         }
     };
 
-    auto Window::Surface::dispatchEvent(const Event& event) -> std::expected<void, Error>
+    auto RenderWindow::Surface::dispatchEvent(const Event& event) -> std::expected<void, Error>
     {
         // A callback can replace itself. Its captures must survive until it returns.
         const auto current = handler;

@@ -12,7 +12,7 @@ namespace fungl::detail
 
 export namespace fungl
 {
-    class Window;
+    class RenderTarget;
 
     class Shader
     {
@@ -27,7 +27,7 @@ export namespace fungl
             bool reorderable{};
         };
 
-        [[nodiscard]] static auto create(const Window& window, const Description& description) -> std::expected<Shader, Error>;
+        [[nodiscard]] static auto create(const RenderTarget& target, const Description& description) -> std::expected<Shader, Error>;
         [[nodiscard]] auto bind(std::span<const std::byte> parameters = {}) const -> std::expected<ShaderBinding, Error>;
 
     private:

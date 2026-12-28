@@ -10,7 +10,7 @@ import :sdl_error;
 
 namespace fungl::detail
 {
-    // Window::Context owns the SDL subsystem lifetime in the context partition.
+    // Context owns the SDL subsystem lifetime in the context partition.
     // NOLINTNEXTLINE(misc-use-internal-linkage)
     class Video
     {

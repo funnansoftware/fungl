@@ -36,7 +36,7 @@ export namespace fungl
 
     private:
         friend class RenderList;
-        friend class Window;
+        friend class RenderTarget;
 
         [[nodiscard]] auto segmentCount() const noexcept -> int
         {

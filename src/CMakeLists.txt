@@ -4,7 +4,7 @@ add_library(${PROJECT_NAME})
 set_target_properties(${PROJECT_NAME} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 target_sources(${PROJECT_NAME}
     PRIVATE EventPump.cpp Font.cpp Image.cpp Outline.cpp RenderGeometry.cpp RenderList.cpp Shader.cpp Text.cpp TextRasterization.cpp Texture.cpp
-        Transform2D.cpp ResolvedState.cpp ViewMapping.cpp Window.cpp
+        RenderTarget.cpp RenderTexture.cpp RenderWindow.cpp Transform2D.cpp ResolvedState.cpp ViewMapping.cpp
     PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES
         BitmapFont.cpp
         Context.cpp
@@ -19,6 +19,7 @@ target_sources(${PROJECT_NAME}
         RenderOrdering.cpp
         RenderSlots.cpp
         RenderSnapshot.cpp
+        RenderSurface.cpp
         SDLDeleter.cpp
         SDLError.cpp
         ShaderProgram.cpp
@@ -47,11 +48,11 @@ if(EMSCRIPTEN)
     target_link_options(fungl INTERFACE -sASYNCIFY -sASYNCIFY_STACK_SIZE=131072)
 elseif(APPLE)
     # Compile each entry separately so its Metal resource slots start at 0.
-    foreach(stage IN ITEMS vertex fragment textured mask)
+    foreach(stage IN ITEMS vertex fragment textured premultiplied mask)
         fungl_shader(${stage}Msl metal -entry ${stage}Main)
     endforeach()
 else()
-    foreach(stage IN ITEMS vertex fragment textured mask)
+    foreach(stage IN ITEMS vertex fragment textured premultiplied mask)
         fungl_shader(${stage}Spirv spirv -entry ${stage}Main -profile spirv_1_3
             -fvk-use-entrypoint-name)
     endforeach()
@@ -61,7 +62,7 @@ else()
         find_package(directx-dxc CONFIG REQUIRED)
         set(dxc_dir "$<TARGET_FILE_DIR:Microsoft::DirectXShaderCompiler>")
         target_compile_definitions(fungl PRIVATE FUNGL_HAS_DXIL)
-        foreach(stage IN ITEMS vertex fragment textured mask)
+        foreach(stage IN ITEMS vertex fragment textured premultiplied mask)
             fungl_shader(${stage}Dxil dxil -entry ${stage}Main -profile sm_6_0 -DSEPARATE_SAMPLER -dxc-path "${dxc_dir}")
         endforeach()
     endif()
@@ -106,6 +107,9 @@ target_sources(${PROJECT_NAME} PUBLIC
         RenderListSource.ixx
         RenderScope.ixx
         RenderState.ixx
+        RenderTarget.ixx
+        RenderTexture.ixx
+        RenderWindow.ixx
         ResolvedState.ixx
         SceneViews.ixx
         Shader.ixx
