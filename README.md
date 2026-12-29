@@ -319,9 +319,9 @@ particular window. Events queued by a typed handler wait until the next
 - [EventGamepad](src/EventGamepad.ixx) identifies a controller by `device`.
   Every open window receives connections, disconnections and remappings.
   New windows also receive a connection for each already open controller.
-  Only the focused window receives button and axis changes. Input is ignored
-  while no window has focus. Stick values range from −1 to 1 and triggers
-  from 0 to 1.
+  Only the focused window receives button and axis events. A window can
+  [restore held controls](#held-controls-after-focus-changes) when it gains
+  focus. Stick values range from −1 to 1 and triggers from 0 to 1.
 - [EventTouch](src/EventTouch.ixx) reports presses, motion, releases and
   cancellations. Track contacts by `device` and `finger`. Each event includes
   `pressure`, `position` and `delta`. Coordinates use window units and can
@@ -448,6 +448,7 @@ contains the same enum values you pass to the single-control queries.
 Each control appears once per list. Pressed and released lists follow the
 order of the first matching transition this frame. Held controls follow
 press order, with a released and re-pressed control moving to the end.
+Controls restored together on focus gain have no implied press order.
 Loop over `input.gamepads()` to check every controller. An unknown device
 returns empty spans.
 
@@ -461,7 +462,7 @@ focus. The last position persists.
 
 Keyboards share one set of keys and mice share one set of buttons,
 including emulated mouse buttons. A control stays held until the last
-device releases it. Gamepad queries take a device ID from `gamepads()`
+known device releases it. Gamepad queries take a device ID from `gamepads()`
 or `EventGamepad::device`. Each axis keeps its last reported value.
 Unknown controls and missing devices return false or zero.
 
@@ -603,10 +604,37 @@ controls. A closed window returns neutral input. The reference from
 `input()` is valid while the window stays open. Copy the state to keep a
 snapshot. Finish iterating input spans and `gamepads()` before processing more events.
 
-[Meteor Courier](example/meteorcourier/Controls.cpp) combines held keys,
-the D-pad and the left stick. For a custom event stream, create a
-`fungl::InputState`, call `beginFrame()` once per update and pass each
-event to `handleEvent()` in order.
+### Held controls after focus changes
+
+By default, controls stay neutral after focus loss until new input arrives.
+To pick up held directions when the player returns, opt in at window creation.
+
+```cpp
+auto window = fungl::Window::create({.restoreHeldInput = true});
+```
+
+When focus returns, the window restores the keys, mouse buttons and
+gamepad controls reported by SDL. It applies its own gamepad dead zones
+before calling your `Focused` handler. You can read `held()`, `axis()` and
+the active lists there. Restoration generates no input callbacks, presses,
+releases or changed axes. Later events still count, even in the same poll.
+Use `held()` for movement and `pressed()` for commands, as in
+[Meteor Courier](example/meteorcourier/Controls.cpp).
+
+Some systems clear keyboard or mouse state when you switch away. You may
+need to press those controls again. SDL reports keys and mouse buttons
+without device IDs at focus gain, so the next matching release clears a
+restored control unless another known device holds it. Mouse buttons
+require mouse focus. Restoration leaves touch contacts, motion and
+scrolling alone.
+
+For a custom event stream, create a `fungl::InputState`, call `beginFrame()`
+once per update and pass each event to `handleEvent()` in order. A
+`Focused` event supplied by the app, including through `sendEvent()`,
+doesn't sample hardware. Use `input.restoreHeld(snapshot)` on a standalone
+state to replace held keys, mouse buttons and connected gamepad readings
+and clear their transitions. It keeps the destination's device list and
+filters raw axes using the destination's dead zones.
 
 ### Waiting for events
 
@@ -702,7 +730,7 @@ arrival order with input.
 
 - `Closed` is a close request.
 - `Resized` means `size()` changed.
-- `Focused` and `LostFocus` report keyboard focus.
+- `Focused` and `LostFocus` report keyboard focus. See [held controls after focus changes](#held-controls-after-focus-changes).
 - `RedrawRequested` asks for a frame during a [live resize](#rendering).
 - `Minimized` and `Maximized` follow the window's state. `Restored` brings it back from either.
 - `Shown` and `Hidden` report visibility.

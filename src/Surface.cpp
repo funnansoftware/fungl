@@ -38,6 +38,21 @@ namespace fungl::detail
         const auto target = interval * targetParts / intervalParts;
         return target - std::clamp(elapsed, std::chrono::nanoseconds::zero(), target);
     }
+
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
+    struct QueuedEvent
+    {
+        Event event;
+        std::shared_ptr<const InputState> held;
+    };
+
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
+    struct FocusState
+    {
+        Uint64 timestamp{};
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
+        SDL_MouseButtonFlags buttons{};
+    };
 }
 
 namespace fungl
@@ -50,7 +65,9 @@ namespace fungl
         const SDL_WindowID id{SDL_GetWindowID(window.get())};
         std::weak_ptr<Surface> watchTarget;
         std::shared_ptr<EventHandler> handler;
-        std::vector<Event> events;
+        std::vector<detail::QueuedEvent> events;
+        bool restoreHeldInput{};
+        std::vector<detail::FocusState> focusStates;
         InputState input;
         std::expected<void, Error> redrawResult;
         // When display() last finished.
@@ -156,9 +173,47 @@ namespace fungl
             return renderer.present(context->device.get(), window.get(), *windowSize, logicalSize);
         }
 
-        // A modal resize can block SDL_PollEvent until the user lets go of the border.
+        // By the time we poll, SDL's keyboard and mouse may already include later presses.
+        auto captureFocus(const SDL_WindowEvent& event) noexcept -> void
+        {
+            if (!restoreHeldInput || event.windowID != id || closeRequested)
+            {
+                return;
+            }
+
+            try
+            {
+                auto& state = focusStates.emplace_back();
+                state.timestamp = event.timestamp;
+
+                if (SDL_GetKeyboardFocus() == window.get())
+                {
+                    int count{};
+                    const auto* keys = SDL_GetKeyboardState(&count);
+                    std::ranges::copy_n(keys, std::min(count, static_cast<int>(SDL_SCANCODE_COUNT)), std::begin(state.keys));
+                }
+
+                if (SDL_GetMouseFocus() == window.get())
+                {
+                    state.buttons = SDL_GetMouseState(nullptr, nullptr);
+                }
+            }
+            catch (...)
+            {
+                // Report the failure at the next dispatch. Exceptions cannot pass through SDL.
+                redrawResult = std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = {}}};
+            }
+        }
+
         static auto SDLCALL watch(void* userdata, SDL_Event* event) noexcept -> bool
         {
+            if (event->type == SDL_EVENT_WINDOW_FOCUS_GAINED && SDL_IsMainThread())
+            {
+                static_cast<Surface*>(userdata)->captureFocus(event->window);
+                return true;
+            }
+
+            // A modal resize can block SDL_PollEvent until the user lets go of the border.
             if (event->type != SDL_EVENT_WINDOW_EXPOSED || event->window.data1 != SynchronousRedraw || !SDL_IsMainThread())
             {
                 return true;

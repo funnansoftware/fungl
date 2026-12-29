@@ -722,6 +722,77 @@ UNIT_TEST(InputState, DisconnectAndRemapClearOnlyTheAffectedGamepad)
     CheckGamepadReset(EventGamepad::Type::Remapped);
 }
 
+UNIT_TEST(InputState, RestoringHeldControlsSkipsTransitionsAndAcceptsReleasesFromAnyDevice)
+{
+    fungl::InputState snapshot;
+    snapshot.handleEvent(EventKeyboard{.key = Key::W});
+    snapshot.handleEvent(EventKeyboard{.key = Key::Space});
+    snapshot.handleEvent(EventMouse{.type = EventMouse::Type::ButtonPressed, .button = MouseButton::Left});
+    snapshot.handleEvent(EventMouse{.type = EventMouse::Type::Moved, .delta = {.x = 1, .y = 2}});
+    snapshot.handleEvent(EventTouch{.type = EventTouch::Type::Pressed, .device = First, .finger = Second});
+
+    fungl::InputState input;
+    constexpr fungl::Point position{.x = 10, .y = 20};
+    input.handleEvent(EventMouse{.type = EventMouse::Type::Moved, .position = position});
+    input.handleEvent(fungl::EventWindow{.type = fungl::EventWindow::Type::LostFocus});
+    input.restoreHeld(snapshot);
+    EXPECT_TRUE(input.held(Key::W));
+    EXPECT_TRUE(input.held(Key::Space));
+    EXPECT_TRUE(input.held(MouseButton::Left));
+    EXPECT_TRUE(std::empty(input.keysPressed()));
+    EXPECT_TRUE(std::empty(input.keysReleased()));
+    EXPECT_TRUE(std::empty(input.mouseButtonsPressed()));
+    EXPECT_TRUE(std::empty(input.mouseButtonsReleased()));
+    EXPECT_EQ(input.mousePosition(), position);
+    EXPECT_EQ(input.mouseDelta(), fungl::Point{});
+    EXPECT_TRUE(std::empty(input.touches()));
+
+    input.beginFrame();
+    input.handleEvent(EventKeyboard{.device = First, .key = Key::Space, .repeat = true});
+    EXPECT_FALSE(input.pressed(Key::Space));
+    input.handleEvent(EventKeyboard{.device = First, .type = EventKeyboard::Type::Released, .key = Key::Space});
+    input.handleEvent(EventMouse{.type = EventMouse::Type::ButtonReleased, .device = Second, .button = MouseButton::Left});
+    EXPECT_TRUE(input.released(Key::Space));
+    EXPECT_FALSE(input.held(Key::Space));
+    EXPECT_TRUE(input.released(MouseButton::Left));
+    EXPECT_FALSE(input.held(MouseButton::Left));
+    input.handleEvent(EventKeyboard{.device = Second, .key = Key::Space});
+    EXPECT_TRUE(input.pressed(Key::Space));
+}
+
+UNIT_TEST(InputState, RestoringUsesConnectedDevicesAndTheirOwnDeadZones)
+{
+    using enum EventGamepad::Type;
+    fungl::InputState snapshot;
+    constexpr float tilt = 0.5F;
+    ASSERT_TRUE(snapshot.setGamepadDeadZones({.leftStick = 0.75F}));
+    snapshot.handleEvent(EventGamepad{.type = AxisMoved, .device = First, .axis = Axis::LeftX, .value = tilt});
+    snapshot.handleEvent(EventGamepad{.type = ButtonPressed, .device = First, .button = Button::Start});
+    snapshot.handleEvent(EventGamepad{.type = ButtonPressed, .device = Second, .button = Button::South});
+
+    fungl::InputState input;
+    input.handleEvent(EventGamepad{.type = Connected, .device = First});
+    ASSERT_TRUE(input.setGamepadDeadZones(First, {.leftStick = 0.25F}));
+    input.restoreHeld(snapshot);
+    EXPECT_TRUE(input.held(First, Button::Start));
+    EXPECT_FALSE(input.held(Second, Button::South));
+    EXPECT_TRUE(std::ranges::equal(input.gamepads(), std::array{First}));
+    EXPECT_TRUE(std::empty(input.gamepadButtonsPressed(First)));
+    EXPECT_TRUE(std::empty(input.gamepadButtonsReleased(First)));
+    EXPECT_FLOAT_EQ(input.axis(First, Axis::LeftX), 1.0F / 3);
+    EXPECT_EQ(std::size(input.gamepadAxesActive(First)), 1U);
+    EXPECT_TRUE(std::empty(input.gamepadAxesChanged(First)));
+
+    input.clearGamepadDeadZones(First);
+    EXPECT_FLOAT_EQ(input.axis(First, Axis::LeftX), tilt);
+    input.beginFrame();
+    input.restoreHeld({});
+    EXPECT_FALSE(input.held(First, Button::Start));
+    EXPECT_TRUE(std::empty(input.gamepadButtonsReleased(First)));
+    EXPECT_TRUE(std::empty(input.gamepadAxesActive(First)));
+    EXPECT_TRUE(std::empty(input.gamepadAxesChanged(First)));
+}
+
 UNIT_TEST(InputState, FocusLossClearsHeldButtonsTransitionsAndAxes)
 {
     fungl::InputState input;

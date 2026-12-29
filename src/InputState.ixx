@@ -16,6 +16,9 @@ export namespace fungl
         // Windows do this automatically. A standalone state can follow a custom event stream.
         auto beginFrame() noexcept -> void;
         auto handleEvent(const Event& event) -> void;
+        // Replace aggregate keys, mouse buttons and connected gamepad readings and clear their transitions.
+        // Keep this state's device list and apply its dead zones to the snapshot's raw axes.
+        auto restoreHeld(const InputState& snapshot) noexcept -> void;
 
         // Transitions accumulate until beginFrame(), so a tap can report both pressed and released.
         [[nodiscard]] auto held(EventKeyboard::Key key) const noexcept -> bool;

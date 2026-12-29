@@ -1,20 +1,19 @@
 # fungl development roadmap
 
 **Starting point** — Build [Meteor Courier](../example/README.md#meteor-courier)
-with the [Windows shared Release preset](../README.md#windows). The game
-links against the core, scene and audio DLLs. Load a custom ship with **L**
-and launch to hear the pickup and impact effects.
+with the [Windows shared Release preset](../README.md#windows). Launch,
+hold a direction on the D-pad and switch windows. Return and press **Space**
+to resume. The ship should follow the held direction without a second tap.
 
-**Next game PR** — Check [held controls after focus changes](#controls-and-animation)
-in Meteor Courier. Define what happens when a player holds a direction
-while switching windows. Returning to the game should never trigger a
-launch or pause command on its own.
+**Next game PR** — Try [picking and bounds](#rendering-and-scene-tools)
+in a small editor example. Start with overlapping sprites and a transformed
+view. Check which visible sprite a click selects before adding a scene API.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Audio and controller checks, focus handling, gestures, assets and rendering tools | Push to Talk, Meteor Courier and Pixel Painter |
+| [2. Game readiness](#2-game-readiness) | Audio and controller checks, gestures, assets and rendering tools | Push to Talk, Meteor Courier and Pixel Painter |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -191,8 +190,19 @@ the pinned `emsdk` submodule.
   pulse per lost heart on the steering pad. Pickups and shielded collisions
   should give no pulse. Unplug the pad during a hit and keep flying with
   the keyboard. Check that play continues when rumble is unavailable.
-- [ ] Decide whether to resynchronize held controls on focus gain without
-  inventing presses.
+- [x] **[Held controls after focus changes](../README.md#held-controls-after-focus-changes).**
+  Opt in with `WindowOptions::restoreHeldInput` to restore reported keys,
+  mouse buttons and filtered gamepad readings before the focus callback.
+  [Meteor Courier](../example/meteorcourier/Controls.cpp) restores steering
+  and waits for a fresh resume command. [State tests](../test/InputState.test.cpp)
+  and [virtual controllers](../test/EventGamepad.test.cpp) cover transitions,
+  device overrides, remapping and windows that poll at different times.
+  The focus tests passed on Direct3D 12 and Vulkan. Meteor Courier also
+  built for WebAssembly and the unit tests passed in Node.js.
+- [ ] Try the [focus switch](../example/README.md#meteor-courier) with a
+  physical gamepad and keyboard on desktop and in a browser. Check a
+  direction held throughout, a release while away and a held launch button.
+  Record which platforms require a fresh key press.
 - [ ] **Touch gestures.** If a sample needs pan, pinch or rotation, build it
   on contact IDs and snapshots first. Verify finger replacement, cancellation
   and duplicate synthetic mouse input before promoting a reusable API.
@@ -407,8 +417,8 @@ text exactly once. Canceling leaves the document unchanged.
   suites passed. In a WebGPU webview, simulated file selections changed the
   hull, preserved it after a wrong-sized PNG and changed it again on retry.
   Check the real browser picker, Metal and Android on their target devices.
-- [x] Fix [Windows audio DLL exports](../src/audio/Module.ixx). The public
-  audio declarations and definitions use `extern "C++"` to keep the dotted
+- [x] Fix [Windows audio DLL exports](https://github.com/funnansoftware/fungl/pull/39). The public
+  [audio declarations](../src/audio/Module.ixx) and definitions use `extern "C++"` to keep the dotted
   module name out of MSVC symbols. Meteor Courier now imports all 15 audio
   functions from `fungl_audio.dll`. [Windows CI](../.github/workflows/windows.yml)
   builds the game with [`BUILD_SHARED_LIBS=ON`](../cmake/platform/windows.json)

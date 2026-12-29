@@ -8,17 +8,50 @@ auto Controls::getBindings() const -> const Bindings&
 auto Controls::setBindings(Bindings bindings) -> void
 {
     bindings_ = std::move(bindings);
-    reset();
+    device_.reset();
 }
 
-auto Controls::reset() -> void
+auto Controls::loseFocus() -> void
 {
+    focused_ = false;
+}
+
+auto Controls::steers(Bindings::Button button) const -> bool
+{
+    const auto matches = [&](const Bindings::Digital& binding) { return std::ranges::contains(binding.buttons, button); };
+    return matches(bindings_.left) || matches(bindings_.right) || matches(bindings_.up) || matches(bindings_.down);
+}
+
+auto Controls::gainFocus(const fungl::InputState& input) -> void
+{
+    focused_ = true;
+    const auto steering = [&](std::uint32_t device)
+    {
+        return input.axis(device, bindings_.horizontal) != 0.0F || input.axis(device, bindings_.vertical) != 0.0F
+               || std::ranges::any_of(input.gamepadButtonsHeld(device), [this](auto button) { return steers(button); });
+    };
+
+    // The snapshot has no press order. Prefer the last pilot, then connection order.
+    if (device_ && steering(*device_))
+    {
+        return;
+    }
+
     device_.reset();
+
+    for (const auto device : input.gamepads())
+    {
+        if (steering(device))
+        {
+            device_ = device;
+            break;
+        }
+    }
 }
 
 auto Controls::rumbleTarget(FlightEvents events) const -> std::optional<std::uint32_t>
 {
-    return events.hit ? device_ : std::nullopt;
+    return focused_ && events.hit ? device_ : std::nullopt;
 }
 
 auto Controls::handle(const fungl::EventGamepad& event, const fungl::InputState& input) -> void
@@ -29,27 +62,26 @@ auto Controls::handle(const fungl::EventGamepad& event, const fungl::InputState&
     {
         if (device_ == event.device)
         {
-            reset();
+            device_.reset();
         }
 
         return;
     }
 
+    if (!focused_)
+    {
+        return;
+    }
+
     // Only intentional steering can take over. A command on another pad
     // or stick drift inside its dead zone leaves the current pilot in control.
-    if (event.type == Type::AxisMoved && (event.axis == bindings_.horizontal || event.axis == bindings_.vertical)
-        && input.axis(event.device, event.axis) != 0.0F)
+    const bool moved = event.type == Type::AxisMoved && (event.axis == bindings_.horizontal || event.axis == bindings_.vertical)
+                       && input.axis(event.device, event.axis) != 0.0F;
+    const bool pressed = event.type == Type::ButtonPressed && input.pressed(event.device, event.button) && steers(event.button);
+
+    if (moved || pressed)
     {
         device_ = event.device;
-    }
-    else if (event.type == Type::ButtonPressed && input.pressed(event.device, event.button))
-    {
-        const auto matches = [&](const Bindings::Digital& binding) { return std::ranges::contains(binding.buttons, event.button); };
-
-        if (matches(bindings_.left) || matches(bindings_.right) || matches(bindings_.up) || matches(bindings_.down))
-        {
-            device_ = event.device;
-        }
     }
 }
 
@@ -85,6 +117,11 @@ auto Controls::direction(const fungl::InputState& input) const -> fungl::Point
 
 auto Controls::read(const fungl::InputState& input) const -> Actions
 {
+    if (!focused_)
+    {
+        return {};
+    }
+
     // Read transitions from every pad, including a tap that finished before
     // another controller took over steering in the same poll.
     const auto pressed = [&](const Bindings::Digital& binding)

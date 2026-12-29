@@ -59,8 +59,12 @@ next flight.
 | Cycle music volume with a track loaded | M | Left shoulder (LB) |
 | Cycle sound effects volume | F | Right shoulder (RB) |
 
-The game pauses when the window loses focus. Stick movement is proportional
-to how far you push it beyond the dead zone.
+The game pauses when the window loses focus. To try
+[held controls](../README.md#held-controls-after-focus-changes), hold the
+D-pad to the right, switch away and return. The flight stays paused.
+Press **Space** while still holding right and the ship should move right.
+Restoring a held launch or pause button leaves the game paused.
+Some platforms clear held keys and require a fresh key press.
 
 Listen for a rising chirp when you collect a crystal and a low thud when a
 meteor takes a heart. The game [generates both sounds](meteorcourier/Effects.cpp)
@@ -78,6 +82,9 @@ Meteor Courier is a single-player game. The last gamepad to press a
 steering button or move a bound stick beyond its dead zone steers the
 ship and receives collision feedback. A second pad can pause or change
 volume without taking over or receiving the pulse.
+When focus returns, the previous steering pad keeps control if it still
+reports a direction. Otherwise the game picks the first connected pad
+with a held direction or a bound stick beyond its dead zone.
 Disconnecting or remapping the steering pad clears its selection.
 Move a stick or press a direction to take over again.
 

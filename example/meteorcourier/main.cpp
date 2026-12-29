@@ -121,8 +121,12 @@ namespace
                 }
                 else if (event.type == WindowEvent::Type::LostFocus)
                 {
-                    controls.reset();
+                    controls.loseFocus();
                     simulation.loseFocus();
+                }
+                else if (event.type == WindowEvent::Type::Focused)
+                {
+                    controls.gainFocus(window.input());
                 }
             },
             [&](const fungl::EventGamepad& pad)
@@ -269,8 +273,8 @@ try
     }
 
     constexpr float stickDeadZone = 0.2F;
-    auto window =
-        fungl::Window::create({.logicalSize = Game::Playfield, .gamepadDeadZones = {.leftStick = stickDeadZone, .rightStick = stickDeadZone}});
+    auto window = fungl::Window::create(
+        {.logicalSize = Game::Playfield, .gamepadDeadZones = {.leftStick = stickDeadZone, .rightStick = stickDeadZone}, .restoreHeldInput = true});
 
     if (!window)
     {

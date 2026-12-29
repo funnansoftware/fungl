@@ -114,10 +114,35 @@ namespace fungl
                 buttons.set(button, true);
             }
         }
-        else if (std::erase(sources, source) != 0 && !std::ranges::contains(sources, button, &Source::first))
+        else
         {
-            // Only the last device to let go releases the shared control.
-            buttons.set(button, false);
+            std::ignore = std::erase(sources, source);
+
+            // A restored control has no device ID. Otherwise only the last device can release it.
+            if (!std::ranges::contains(sources, button, &Source::first))
+            {
+                buttons.set(button, false);
+            }
+        }
+    }
+
+    auto InputState::restoreHeld(const InputState& snapshot) noexcept -> void
+    {
+        keyboard_.sources.clear();
+        keyboard_.buttons.held = snapshot.keyboard_.buttons.held;
+        keyboard_.buttons.beginFrame();
+        mouse_.sources.clear();
+        mouse_.buttons.held = snapshot.mouse_.buttons.held;
+        mouse_.buttons.beginFrame();
+
+        for (auto& pad : gamepads_)
+        {
+            const auto& reading = snapshot.gamepad(pad.device);
+            pad.buttons.held = reading.buttons.held;
+            pad.buttons.beginFrame();
+            pad.rawAxes = reading.rawAxes;
+            pad.applyDeadZones(getGamepadDeadZones(pad.device));
+            pad.axesChanged.count = 0;
         }
     }
 

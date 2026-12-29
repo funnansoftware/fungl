@@ -215,6 +215,7 @@ namespace fungl
 
         surface->logicalSize = options.logicalSize;
         surface->input = std::move(inputState);
+        surface->restoreHeldInput = options.restoreHeldInput;
 
         if (auto dimensions = surface->size(); !dimensions)
         {
@@ -486,7 +487,7 @@ namespace fungl
     {
         if (isOpen())
         {
-            windowSurface()->events.push_back(e);
+            windowSurface()->events.emplace_back(e);
         }
     }
 
@@ -596,7 +597,12 @@ namespace fungl
         {
             try
             {
-                surface->input.handleEvent(*current);
+                if (current->held)
+                {
+                    surface->input.restoreHeld(*current->held);
+                }
+
+                surface->input.handleEvent(current->event);
             }
             catch (const std::exception& error)
             {
@@ -605,7 +611,7 @@ namespace fungl
                 return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = error.what()}};
             }
 
-            auto result = surface->dispatchEvent(*current);
+            auto result = surface->dispatchEvent(current->event);
 
             if (surface->closeRequested)
             {

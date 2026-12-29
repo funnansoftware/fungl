@@ -100,6 +100,8 @@ namespace fungl
 
         if (event.type == ButtonPressed || event.type == ButtonReleased || event.type == AxisMoved)
         {
+            gamepadInput.handleEvent(event);
+
             if (auto* target = findWindow(focused))
             {
                 target->events.emplace_back(event);
@@ -131,11 +133,19 @@ namespace fungl
                 return error;
             }
 
+            gamepadInput.handleEvent(event);
+            detail::ReadGamepad(gamepadInput, event.device, gamepad.get());
             gamepads.emplace(event.device, std::move(gamepad));
         }
-        else if (event.type == Disconnected)
+        else
         {
-            gamepads.erase(existing);
+            // Remapping clears the old readings. Polling here could include presses later in this batch.
+            gamepadInput.handleEvent(event);
+
+            if (event.type == Disconnected)
+            {
+                gamepads.erase(existing);
+            }
         }
 
         for (auto* target : windows | std::views::values)
@@ -175,7 +185,7 @@ namespace fungl
         // SDL may also send a close request for the last window.
         for (auto* target : windows | std::views::values)
         {
-            if (!std::ranges::any_of(target->events, detail::IsCloseRequest))
+            if (!std::ranges::any_of(target->events, detail::IsCloseRequest, &detail::QueuedEvent::event))
             {
                 target->events.emplace_back(EventWindow{EventWindow::Type::Closed});
             }
@@ -196,6 +206,37 @@ namespace fungl
         }
 
         return {};
+    }
+
+    auto detail::Context::routeFocus(const SDL_WindowEvent& event) -> void
+    {
+        // Follow queue order even if several windows gained focus before polling.
+        focused = event.windowID;
+        auto* target = findWindow(focused);
+
+        if (target == nullptr)
+        {
+            return;
+        }
+
+        std::shared_ptr<InputState> held;
+
+        if (target->restoreHeldInput)
+        {
+            // A different window may pump more events before this one dispatches its callback.
+            held = std::make_shared<InputState>(gamepadInput);
+            auto& states = target->focusStates;
+            const auto state = std::ranges::find(states, event.timestamp, &detail::FocusState::timestamp);
+
+            if (state != std::end(states))
+            {
+                detail::ReadKeys(*held, state->keys);
+                detail::ReadMouseButtons(*held, state->buttons);
+                states.erase(std::begin(states), std::next(state));
+            }
+        }
+
+        target->events.emplace_back(EventWindow{EventWindow::Type::Focused}, std::move(held));
     }
 
     auto detail::Context::routeText(const SDL_TextInputEvent& event) const -> void
@@ -238,7 +279,7 @@ namespace fungl
         {
             if (auto* target = findWindow(id))
             {
-                target->events.push_back(value);
+                target->events.emplace_back(value);
             }
         };
 
@@ -253,9 +294,7 @@ namespace fungl
             case SDL_EVENT_WINDOW_RESIZED:
                 return routeResize(event.window.windowID);
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
-                // Track focus in queue order, even if several switches happened before polling.
-                focused = event.window.windowID;
-                enqueue(focused, EventWindow{EventWindow::Type::Focused});
+                routeFocus(event.window);
                 break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
                 if (focused == event.window.windowID)

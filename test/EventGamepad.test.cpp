@@ -101,12 +101,46 @@ namespace
             };
         }
 
-        [[nodiscard]] static auto focus(SDL_WindowID id) -> bool
+        [[nodiscard]] auto secondWindowId() const -> SDL_WindowID
+        {
+            int count{};
+            const WindowList windows{SDL_GetWindows(&count), SDL_free};
+
+            if (!windows || count != 2)
+            {
+                return 0;
+            }
+
+            const std::span openWindows{windows.get(), static_cast<std::size_t>(count)};
+            const auto firstId = SDL_GetWindowID(openWindows.front());
+            return firstId == windowId() ? SDL_GetWindowID(openWindows.back()) : firstId;
+        }
+
+        [[nodiscard]] static auto focus(SDL_WindowID id, SDL_EventType type = SDL_EVENT_WINDOW_FOCUS_GAINED) -> bool
         {
             SDL_Event event{};
-            event.window.type = SDL_EVENT_WINDOW_FOCUS_GAINED;
+            event.window.type = type;
             event.window.windowID = id;
             return SDL_PushEvent(&event);
+        }
+
+        [[nodiscard]] auto setControls(bool held) const -> bool
+        {
+            auto* joystick = SDL_GetJoystickFromID(device());
+
+            // Pushed focus events change fungl's routing without changing the desktop's keyboard focus.
+            if (joystick == nullptr || !SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1", SDL_HINT_OVERRIDE))
+            {
+                return false;
+            }
+
+            const Sint16 tilt = held ? SDL_JOYSTICK_AXIS_MIN / 2 : 0;
+            const bool updated = SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, held)
+                                 && SDL_SetJoystickVirtualButton(joystick, SDL_GAMEPAD_BUTTON_START, held)
+                                 && SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, tilt)
+                                 && SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_RIGHTX, tilt);
+            SDL_UpdateJoysticks();
+            return SDL_ResetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS) && updated;
         }
 
         [[nodiscard]] auto pushAxis(SDL_GamepadAxis axis, Sint16 value) const -> bool
@@ -146,13 +180,7 @@ GPU_TEST_F(EventGamepad, BroadcastsConnectionsAndRoutesButtonsByFocus)
     std::vector<Event> secondEvents;
     auto second = fungl::Window::create();
     ASSERT_TRUE(second) << second.error().message;
-    int count{};
-    const WindowList windows{SDL_GetWindows(&count), SDL_free};
-    ASSERT_TRUE(windows) << SDL_GetError();
-    ASSERT_EQ(count, 2);
-    const std::span openWindows{windows.get(), static_cast<std::size_t>(count)};
-    const auto firstId = SDL_GetWindowID(openWindows.front());
-    const auto secondId = firstId == windowId() ? SDL_GetWindowID(openWindows.back()) : firstId;
+    const auto secondId = secondWindowId();
     ASSERT_NE(secondId, 0U) << SDL_GetError();
 
     window().handleEvent(collect(firstEvents));
@@ -376,10 +404,7 @@ GPU_TEST_F(EventGamepad, IgnoresInputWhileNoWindowHasFocus)
     events.clear();
 
     ASSERT_TRUE(focus(windowId())) << SDL_GetError();
-    SDL_Event lost{};
-    lost.window.type = SDL_EVENT_WINDOW_FOCUS_LOST;
-    lost.window.windowID = windowId();
-    ASSERT_TRUE(SDL_PushEvent(&lost)) << SDL_GetError();
+    ASSERT_TRUE(focus(windowId(), SDL_EVENT_WINDOW_FOCUS_LOST)) << SDL_GetError();
     ASSERT_TRUE(pushAxis(SDL_GAMEPAD_AXIS_LEFTX, SDL_JOYSTICK_AXIS_MIN));
     ASSERT_TRUE(focus(windowId())) << SDL_GetError();
     ASSERT_TRUE(pushAxis(SDL_GAMEPAD_AXIS_LEFTX, SDL_JOYSTICK_AXIS_MAX));
@@ -387,6 +412,118 @@ GPU_TEST_F(EventGamepad, IgnoresInputWhileNoWindowHasFocus)
     ASSERT_EQ(std::size(events), 1U);
     EXPECT_EQ(events.front().type, Event::Type::AxisMoved);
     EXPECT_FLOAT_EQ(events.front().value, 1.0F);
+}
+
+GPU_TEST_F(EventGamepad, RestoresHeldControlsAndFilteredAxesOnlyWhenRequested)
+{
+    constexpr fungl::GamepadDeadZones zones{.leftStick = 0.25F, .rightStick = 0.75F};
+    constexpr float filtered = -1.0F / 3;
+    std::vector<Event> events;
+    auto second = fungl::Window::create({.restoreHeldInput = true});
+    ASSERT_TRUE(second) << second.error().message;
+    const auto secondId = secondWindowId();
+    ASSERT_NE(secondId, 0U) << SDL_GetError();
+    ASSERT_TRUE(attachGamepad()) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(second->processEvents());
+    ASSERT_TRUE(second->setGamepadDeadZones(device(), zones));
+    const auto& input = second->input();
+    ASSERT_TRUE(focus(secondId)) << SDL_GetError();
+    ASSERT_TRUE(setControls(true)) << SDL_GetError();
+    ASSERT_TRUE(second->processEvents());
+    ASSERT_TRUE(input.held(device(), Event::Button::DPadRight));
+
+    ASSERT_TRUE(focus(secondId, SDL_EVENT_WINDOW_FOCUS_LOST)) << SDL_GetError();
+    ASSERT_TRUE(second->processEvents());
+    EXPECT_TRUE(std::empty(input.gamepadButtonsHeld(device())));
+    EXPECT_TRUE(std::empty(input.gamepadAxesActive(device())));
+    second->handleEvent(collect(events));
+    ASSERT_TRUE(setControls(false)) << SDL_GetError();
+    ASSERT_TRUE(setControls(true)) << SDL_GetError();
+    ASSERT_TRUE(second->processEvents());
+    EXPECT_TRUE(std::empty(input.gamepadButtonsHeld(device())));
+    EXPECT_TRUE(std::empty(input.gamepadAxesActive(device())));
+
+    ASSERT_TRUE(focus(windowId())) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_TRUE(std::empty(window().input().gamepadButtonsHeld(device())));
+    EXPECT_TRUE(std::empty(window().input().gamepadAxesActive(device())));
+
+    ASSERT_TRUE(focus(secondId)) << SDL_GetError();
+    ASSERT_TRUE(second->processEvents());
+    EXPECT_TRUE(std::empty(events));
+    EXPECT_TRUE(input.held(device(), Event::Button::DPadRight));
+    EXPECT_TRUE(input.held(device(), Event::Button::Start));
+    EXPECT_TRUE(std::empty(input.gamepadButtonsPressed(device())));
+    EXPECT_TRUE(std::empty(input.gamepadButtonsReleased(device())));
+    EXPECT_FLOAT_EQ(input.axis(device(), Event::Axis::LeftX), filtered);
+    EXPECT_FLOAT_EQ(input.axis(device(), Event::Axis::RightX), 0.0F);
+    EXPECT_TRUE(std::empty(input.gamepadAxesChanged(device())));
+
+    ASSERT_TRUE(setControls(false)) << SDL_GetError();
+    ASSERT_TRUE(second->processEvents());
+    EXPECT_TRUE(input.released(device(), Event::Button::Start));
+    EXPECT_FALSE(input.held(device(), Event::Button::DPadRight));
+    EXPECT_FLOAT_EQ(input.axis(device(), Event::Axis::LeftX), 0.0F);
+
+    // Re-reading live hardware at remap or focus would consume this later press.
+    ASSERT_TRUE(focus(secondId, SDL_EVENT_WINDOW_FOCUS_LOST)) << SDL_GetError();
+    SDL_Event remap{};
+    remap.gdevice.type = SDL_EVENT_GAMEPAD_REMAPPED;
+    remap.gdevice.which = device();
+    ASSERT_TRUE(SDL_PushEvent(&remap)) << SDL_GetError();
+    ASSERT_TRUE(focus(secondId)) << SDL_GetError();
+    ASSERT_TRUE(setControls(true)) << SDL_GetError();
+    ASSERT_TRUE(second->processEvents());
+    EXPECT_TRUE(input.pressed(device(), Event::Button::Start));
+    EXPECT_TRUE(input.pressed(device(), Event::Button::DPadRight));
+}
+
+GPU_TEST_F(EventGamepad, RestoresTheControlsAtFocusBeforeDispatchingALaterRelease)
+{
+    constexpr float tilt = -0.5F;
+    bool heldOnFocus{};
+    auto second = fungl::Window::create({.restoreHeldInput = true});
+    ASSERT_TRUE(second) << second.error().message;
+    const auto secondId = secondWindowId();
+    ASSERT_NE(secondId, 0U) << SDL_GetError();
+    ASSERT_TRUE(attachGamepad()) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(second->processEvents());
+    ASSERT_TRUE(focus(secondId, SDL_EVENT_WINDOW_FOCUS_LOST)) << SDL_GetError();
+    ASSERT_TRUE(focus(windowId())) << SDL_GetError();
+    ASSERT_TRUE(setControls(true)) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
+
+    const auto& input = second->input();
+    // A local notification must not sample hardware or change the shared focus.
+    second->sendEvent(fungl::EventWindow{fungl::EventWindow::Type::Focused});
+    ASSERT_TRUE(second->processEvents());
+    EXPECT_FALSE(input.held(device(), Event::Button::Start));
+    EXPECT_FLOAT_EQ(input.axis(device(), Event::Axis::LeftX), 0.0F);
+
+    second->handleEvent(
+        [&](const fungl::EventWindow& event)
+        {
+            if (event.type == fungl::EventWindow::Type::Focused)
+            {
+                heldOnFocus = input.held(device(), Event::Button::Start);
+                EXPECT_FLOAT_EQ(input.axis(device(), Event::Axis::LeftX), tilt);
+                EXPECT_TRUE(std::empty(input.gamepadButtonsPressed(device())));
+                EXPECT_TRUE(std::empty(input.gamepadAxesChanged(device())));
+            }
+        });
+
+    // The first window routes the focus event. The second polls only after the physical release.
+    ASSERT_TRUE(focus(secondId)) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_FALSE(input.held(device(), Event::Button::Start));
+    ASSERT_TRUE(setControls(false)) << SDL_GetError();
+    ASSERT_TRUE(second->processEvents());
+    EXPECT_TRUE(heldOnFocus);
+    EXPECT_TRUE(input.released(device(), Event::Button::Start));
+    EXPECT_FALSE(input.held(device(), Event::Button::Start));
+    EXPECT_FLOAT_EQ(input.axis(device(), Event::Axis::LeftX), 0.0F);
 }
 
 GPU_TEST_F(EventGamepad, NormalizesSignedSticksAndUnipolarTriggers)

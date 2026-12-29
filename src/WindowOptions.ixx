@@ -23,5 +23,7 @@ export namespace fungl
         // Setting this replaces the default, so include Resizable to keep it.
         EnumFlags<WindowFlags> flags{WindowFlags::Resizable};
         GamepadDeadZones gamepadDeadZones{};
+        // Restore reported keys, mouse buttons and gamepad controls before a native Focused callback, without presses.
+        bool restoreHeldInput{};
     };
 }

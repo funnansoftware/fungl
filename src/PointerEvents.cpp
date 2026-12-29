@@ -7,6 +7,7 @@ module fungl:pointer_events;
 import std;
 import :event_mouse;
 import :event_touch;
+import :input_state;
 import :size;
 
 namespace fungl::detail
@@ -50,6 +51,19 @@ namespace fungl::detail
                     return Canceled;
                 default:
                     std::unreachable();
+            }
+        }
+    }
+
+    extern auto ReadMouseButtons(InputState& input, SDL_MouseButtonFlags buttons) -> void
+    {
+        constexpr std::array<Uint8, 5> indices{SDL_BUTTON_LEFT, SDL_BUTTON_MIDDLE, SDL_BUTTON_RIGHT, SDL_BUTTON_X1, SDL_BUTTON_X2};
+
+        for (const auto index : indices)
+        {
+            if ((buttons & SDL_BUTTON_MASK(index)) != 0)
+            {
+                input.handleEvent(EventMouse{.type = EventMouse::Type::ButtonPressed, .button = MouseButton(index)});
             }
         }
     }
