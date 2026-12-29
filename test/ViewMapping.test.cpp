@@ -171,6 +171,29 @@ UNIT_TEST(ViewMapping, CameraLooksClockwiseAndComposesModelsBeforeProjection)
     EXPECT_NEAR(placed->y, 1, 0.00001F);
 }
 
+UNIT_TEST(ViewMapping, HitsOnlyTheTileStartingAtASharedEdgeThroughTheCamera)
+{
+    constexpr Size window{.width = 100, .height = 80};
+    constexpr Camera camera{.position = Point{.x = 12, .y = 4}, .zoom = 2};
+    constexpr fungl::Bounds left{.left = 8, .top = 0, .right = 16, .bottom = 8};
+    constexpr fungl::Bounds right{.left = 16, .top = 0, .right = 24, .bottom = 8};
+    const auto mapping = test::ResolveMapping(window, {}, {{.camera = camera}});
+
+    // The shared edge is four units to the right of the camera, eight in the window.
+    const auto before = mapping.toLocal({.x = 57, .y = 40}, window);
+    const auto edge = mapping.toLocal({.x = 58, .y = 40}, window);
+
+    if (!before || !edge)
+    {
+        FAIL() << "Expected both pointers to map into the view";
+    }
+
+    EXPECT_TRUE(left.contains(*before));
+    EXPECT_FALSE(right.contains(*before));
+    EXPECT_FALSE(left.contains(*edge));
+    EXPECT_TRUE(right.contains(*edge));
+}
+
 UNIT_TEST(ViewMapping, CameraErrorsCanBeOverriddenAndInvalidClipsRemainInvalid)
 {
     for (const auto& camera : {Camera{.zoom = 0}, Camera{.zoom = -1}, Camera{.zoom = Invalid}, Camera{.rotation = Invalid},

@@ -292,6 +292,11 @@ Press Ctrl+C in the terminal to stop the server.
   The FPS counter uses the built-in font. Assigning the new reading to
   `labels.counter.text` updates its measured width and the next draw.
 - **Pixel Painter** [edits the pixels](pixelpainter/Painter.cpp) of a `fungl::Image`.
+  The [layout](pixelpainter/Layout.cpp) uses the same rectangles for drawing
+  and [hit tests](../README.md#bounds-and-hit-tests). A click on a grid line
+  selects the tile to its right or below. The right and bottom edges of the
+  canvas fall outside the grid. Swatches and tools use their full rectangular
+  bounds, including rounded corners.
   After an edit, [the main loop](pixelpainter/main.cpp) updates the texture.
   Between frames it waits for events, with a timeout while the export message is visible.
   The [view](pixelpainter/View.cpp) draws the same sprite at two scales using

@@ -943,6 +943,41 @@ The squared measurements use `float` arithmetic. Use `Length` and `Distance`
 when squaring a component could overflow or underflow. [Meteor Courier](example/README.md#action-bindings)
 uses `ClampLength` to cap diagonal speed while preserving a partial stick tilt.
 
+## Bounds and hit tests
+
+[`fungl::Bounds`](src/Bounds.ixx) stores the four floating-point edges of an
+axis-aligned box. The left and top edges are inside. The right and bottom
+edges are outside. A point on the vertical edge between two tiles belongs
+to the tile on the right.
+
+```cpp
+constexpr fungl::Rectangle tile{.position = {8, 0}, .size = {8, 8}};
+constexpr auto first = tile.bounds();
+constexpr fungl::Bounds second{.left = 16, .top = 0, .right = 24, .bottom = 8};
+
+static_assert(!first.contains({16, 4}));
+static_assert(second.contains({16, 4}));
+static_assert(!first.intersects(second));
+```
+
+Use `rectangle.bounds()` to get the outer box before drawing transforms.
+It includes the corners even if a radius rounds them off. An inward outline
+leaves the box unchanged. [Pixel Painter](example/pixelpainter/Painter.cpp)
+uses these boxes for the canvas, swatches and buttons.
+
+| Query | Result |
+| --- | --- |
+| `a.empty()` | True for zero or reversed spans on either axis, or any nonfinite edge. |
+| `a.contains(point)` | True for points inside the box, including the left and top edges only. |
+| `a.encloses(b)` | True when all of `b` fits inside `a`. Matching edges are allowed. |
+| `a.intersects(b)` | True when the boxes share positive area. Touching edges and corners give false. |
+| `a.intersection(b)` | The shared box, or `fungl::Bounds{}` if there is no overlap. |
+
+Empty boxes contain no points and never count as enclosed or intersecting.
+Keep both sides of a hit test in the same coordinate space. For a
+[camera or viewport](#moving-the-view), first use `ViewMapping::toLocal`.
+Pass the returned point to `contains`. If the mapping returns no point, the hit test fails.
+
 ## Drawing shapes
 
 Use `clear(color)` to start a frame, `draw(shape)` to record each shape in
@@ -962,7 +997,8 @@ immediately, so you can reuse or change a shape before presenting it.
 - `Rectangle` takes a top-left position, an integer `Size` and a fill color.
   Set `radius` in window units to round all four corners. The radius
   defaults to zero and is capped at half the shorter side. Negative and
-  nonfinite values keep the corners square.
+  nonfinite values keep the corners square. Use [`bounds()`](#bounds-and-hit-tests)
+  for a rectangular hit test.
 - `Triangle` takes three points and a fill color, or three `Vertex` objects
   for interpolated colors. To edit a vertex, use `triangle.vertices[i]`.
 
@@ -1373,7 +1409,7 @@ result and `window->size()`, use `mapping->toLocal(event.position, *size)`
 to get an optional local point. A point in a margin or outside the active
 clip, or a singular transform, gives no point. `mapping->size()` reports the
 captured logical extent. `Transform2D::apply` and `inverse` support additional
-object-local hit testing.
+object-local [hit testing](#bounds-and-hit-tests).
 
 To move related objects together, link `fungl::scene` and use
 `import fungl.scene;` alongside `import fungl;`. The

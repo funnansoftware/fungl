@@ -120,6 +120,7 @@ else()
 endif()
 
 target_sources(${discovery_target} PRIVATE
+    Bounds.test.cpp
     Circle.test.cpp
     DrawList.test.cpp
     Ellipse.test.cpp
@@ -152,6 +153,13 @@ if(TARGET meteorcourier)
         Game.test.cpp
         ../example/meteorcourier/Controls.cpp
         ../example/meteorcourier/Game.cpp
+    )
+endif()
+
+if(TARGET pixelpainter)
+    target_sources(${discovery_target} PRIVATE
+        Layout.test.cpp
+        ../example/pixelpainter/Layout.cpp
     )
 endif()
 
