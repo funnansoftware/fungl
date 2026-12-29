@@ -54,6 +54,7 @@ next flight.
 | --- | --- | --- |
 | Steer | WASD or arrow keys | Left stick or D-pad |
 | Launch, resume or fly again | Space or Enter | Bottom face button (`South`) |
+| Load a ship on the launch screen | L | — |
 | Pause or resume | P or Escape | Start |
 | Cycle music volume with a track loaded | M | Left shoulder (LB) |
 | Cycle sound effects volume | F | Right shoulder (RB) |
@@ -147,12 +148,18 @@ and keeps your volume settings. A **WAV ERROR** leaves effects available.
    cockpit near the center. Erase the background to keep it transparent.
 2. Choose **Export PNG**. The game accepts a 16×16 image with at least one
    visible pixel. Every design uses the same collision radius.
-3. On the launch screen, press **L**. The desktop game loads
-   `pixel-painter.png` from the working directory. The browser opens a
-   file picker and reads the selected PNG locally.
+3. On the launch screen, press **L**. The desktop game reads
+   `pixel-painter.png` from the working directory in the background. In a
+   browser, choose a local PNG and wait for **CUSTOM SHIP**.
+
+On desktop, press **L** again during **READING PNG** to cancel. Launching
+before the read completes cancels it and flies the current ship. If the file
+is missing or invalid, the built-in rocket or your last good ship stays
+available. Fix the file and press **L** to retry.
 
 For a numbered export or a file in another directory, pass its path when
-starting the desktop game. Press **L** on the launch screen to reload that path.
+starting the desktop game. The game starts the read automatically. Press
+**L** on the launch screen to reload that path.
 
 ```powershell
 .\build\windows-debug\example\meteorcourier.exe ".\pixel-painter-1.png"
@@ -331,6 +338,9 @@ Press Ctrl+C in the terminal to stop the server.
   switches the exhaust between two 8 × 8 regions every 80 ms of simulation
   time. Pausing holds the current frame and preserves the time left on it.
   The ship updates the flame node's sprite only when the region changes.
+  [`fungl::AssetLoader`](../README.md#background-asset-loading) delivers file
+  bytes to the main loop. The ship decodes and checks the image, uploads
+  it and replaces only the hull, keeping the exhaust animation in phase.
   The [window](meteorcourier/main.cpp) uses
   `Game::Playfield` as its logical size so the 1280 × 720 game and HUD
   scale together on resize. The [renderer](meteorcourier/View.cpp) gives each

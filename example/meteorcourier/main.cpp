@@ -49,6 +49,7 @@ EM_JS(int, fileSelection, (int music), {
 namespace
 {
     using Clock = std::chrono::steady_clock;
+    constexpr std::string_view ReadingShip = "READING PNG   L TO CANCEL";
 
     [[nodiscard]] auto ParseFiles(auto remaining, std::filesystem::path& ship, std::filesystem::path& track) -> bool
     {
@@ -131,17 +132,69 @@ namespace
             });
     }
 
-    [[nodiscard]] auto ReloadShip(Ship& ship, const std::filesystem::path& path, const fungl::Texture& sheet) -> std::string_view
+    [[nodiscard]] auto LoadShip(std::optional<fungl::AssetLoader>& loader, const std::filesystem::path& path) -> std::string_view
     {
-        auto replacement = Ship::create(std::empty(path) ? std::filesystem::path{"pixel-painter.png"} : path, sheet);
-
-        if (!replacement)
+        if (!loader)
         {
-            std::cerr << replacement.error().message << '\n';
-            return "NEED A VISIBLE 16 X 16 PNG   L TO RETRY";
+            auto created = fungl::AssetLoader::create();
+
+            if (!created)
+            {
+                std::cerr << created.error().message << '\n';
+                return "COULD NOT START LOADER   L TO RETRY";
+            }
+
+            loader = std::move(*created);
         }
 
-        ship = std::move(*replacement);
+        if (loader->pending())
+        {
+            loader->cancel();
+            return "LOAD CANCELLED   L TO RETRY";
+        }
+
+        if (auto started = loader->load(path); !started)
+        {
+            std::cerr << started.error().message << '\n';
+            return "COULD NOT LOAD PNG   L TO RETRY";
+        }
+
+        return ReadingShip;
+    }
+
+    [[nodiscard]] auto UpdateShip(std::optional<fungl::AssetLoader>& loader, Ship& ship, const std::filesystem::path& path, bool load,
+                                  std::string_view notice) -> std::string_view
+    {
+        if (load)
+        {
+            notice = LoadShip(loader, path);
+        }
+
+        if (!loader || !loader->pending())
+        {
+            return notice;
+        }
+
+        const auto bytes = loader->poll();
+
+        if (!bytes)
+        {
+            std::cerr << bytes.error().message << '\n';
+            return "COULD NOT READ PNG   L TO RETRY";
+        }
+
+        if (!*bytes)
+        {
+            return ReadingShip;
+        }
+
+        if (auto changed = ship.replaceHull(**bytes); !changed)
+        {
+            std::cerr << changed.error().message << '\n';
+            return changed.error().code == fungl::ErrorCode::InvalidImage ? "NEED A VISIBLE 16 X 16 PNG   L TO RETRY"
+                                                                          : "COULD NOT LOAD SHIP   L TO RETRY";
+        }
+
         return "CUSTOM SHIP   L TO RELOAD";
     }
 
@@ -233,12 +286,30 @@ try
         return 1;
     }
 
-    auto ship = Ship::create(path, *sheet);
+    auto ship = Ship::create(*sheet);
 
     if (!ship)
     {
         std::cerr << ship.error().message << '\n';
         return 1;
+    }
+
+    std::optional<fungl::AssetLoader> loader;
+#ifdef __EMSCRIPTEN__
+    std::string_view notice = "L TO CHOOSE A PIXEL PAINTER PNG";
+    std::string_view musicNotice = "B TO CHOOSE A WAV";
+#else
+    std::string_view notice = "L TO LOAD PIXEL-PAINTER.PNG";
+    const std::string_view musicNotice = std::empty(track) ? "" : "WAV SELECTED";
+#endif
+
+    if (std::empty(path))
+    {
+        path = "pixel-painter.png";
+    }
+    else
+    {
+        notice = LoadShip(loader, path);
     }
 
     auto sky = MakeSky();
@@ -256,13 +327,6 @@ try
     RegisterHandlers(*window, simulation, controls);
 
     auto previous = Clock::now();
-#ifdef __EMSCRIPTEN__
-    std::string_view notice = "L TO CHOOSE A PIXEL PAINTER PNG";
-    std::string_view musicNotice = "B TO CHOOSE A WAV";
-#else
-    std::string_view notice = ship->custom() ? "CUSTOM SHIP   L TO RELOAD" : "L TO LOAD PIXEL-PAINTER.PNG";
-    const std::string_view musicNotice = std::empty(track) ? "" : "WAV SELECTED";
-#endif
 
     while (window->isOpen())
     {
@@ -294,7 +358,7 @@ try
         }
 
         const int selection = fileSelection(false);
-        const bool load = selection == 1;
+        const bool load = ready && selection == 1;
         const int music = fileSelection(true);
         const bool loading = music == 2 || selection == 2;
 
@@ -313,7 +377,11 @@ try
             musicNotice = "COULD NOT READ WAV   B TO RETRY";
         }
 
-        if (selection < 0)
+        if (selection == 2)
+        {
+            notice = "READING PNG";
+        }
+        else if (selection < 0)
         {
             notice = "COULD NOT READ PNG   L TO RETRY";
         }
@@ -322,14 +390,17 @@ try
         constexpr bool loading = false;
 #endif
 
-        if (load)
-        {
-            notice = ReloadShip(*ship, path, *sheet);
-        }
-
+        notice = UpdateShip(loader, *ship, path, load, notice);
         const auto now = Clock::now();
         const auto events = simulation.advance(now - previous, actions, loading);
         previous = now;
+
+        // Launch with the current hull. A late read must never change it mid-flight.
+        if (ready && simulation.state().phase != Flight::Phase::Ready && loader)
+        {
+            loader->cancel();
+        }
+
         RumbleOnHit(*window, controls, events);
         const auto status = UpdateEffects(effects, previousPhase, simulation.state().phase, events, track, actions);
         const auto& frame = simulation.renderState();

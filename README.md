@@ -651,6 +651,8 @@ A wake stays queued until the next poll or wait, even if posted before the
 wait begins. Several wakes may be drained together. Check for completed
 work after each dispatch. A wake carries no data and calls no event handler.
 When fungl's video subsystem is inactive the call does nothing.
+For file reads, [`AssetLoader`](#background-asset-loading) handles both
+synchronization and the wake.
 
 ### Handling unrecognized events
 
@@ -1167,6 +1169,86 @@ in the frame loop. The sprite keeps the texture alive. Editing or destroying
 the original image has no effect on the texture until you call `update`.
 Create, update and release textures on the main thread, including the last
 sprite or draw list that holds a copy.
+
+### Background asset loading
+
+Use [`fungl::AssetLoader`](src/AssetLoader.ixx) to read a regular file while the
+game keeps drawing. Each native loader owns one worker. It opens the file,
+reads the bytes, publishes the result and calls `RenderWindow::wakeEventLoop()`.
+The main thread decides when to decode the bytes and upload the texture.
+
+For example, keep drawing an existing `fungl::Sprite ship` while its
+replacement loads. In a function returning `std::expected<void, fungl::Error>`,
+start the request once and call `pollShip()` after each `processEvents()` or
+timed `waitEvents()`. A failed load leaves the current texture in place.
+
+```cpp
+// Run once, keeping the loader alive across frames.
+auto loader = fungl::AssetLoader::create();
+
+if (!loader)
+{
+    return std::unexpected{std::move(loader.error())};
+}
+
+if (auto started = loader->load("ship.png"); !started)
+{
+    return std::unexpected{std::move(started.error())};
+}
+
+// Call after each event dispatch on the main thread.
+auto pollShip = [&]() -> std::expected<void, fungl::Error>
+{
+    auto bytes = loader->poll();
+
+    if (!bytes)
+    {
+        return std::unexpected{std::move(bytes.error())};
+    }
+
+    if (!*bytes)
+    {
+        return {};
+    }
+
+    auto image = fungl::Image::create(**bytes);
+
+    if (!image)
+    {
+        return std::unexpected{std::move(image.error())};
+    }
+
+    auto texture = fungl::Texture::create(*image);
+
+    if (!texture)
+    {
+        return std::unexpected{std::move(texture.error())};
+    }
+
+    ship.texture = std::move(*texture);
+    return {};
+};
+```
+
+- `load(path)` copies the path. A second request returns `InvalidOperation`
+  while `pending()` is true, including when a result is waiting for collection.
+- `poll()` returns an empty optional while idle or reading. It delivers
+  the owned bytes or an `AssetLoadFailed` error once. An empty file gives
+  an engaged optional with an empty vector. Call `load()` again to retry.
+- `cancel()` discards the request or its unread result immediately. You can
+  queue a replacement while the old read finishes its current I/O operation.
+  Moving a loader transfers pending work. Destruction cancels and joins the
+  worker, so it can wait for an in-progress filesystem call.
+
+A wake carries no data and can fail if the event queue is full. Use a timed
+wait if the window would otherwise sleep indefinitely. The result stays
+available even without a window.
+
+The single-threaded WebAssembly build reads a **staged virtual file**
+synchronously in `load()`. [Meteor Courier](example/meteorcourier/main.cpp)
+first reads the selected browser file asynchronously with `File.arrayBuffer()`,
+then uses the same `poll()` and [hull replacement](example/meteorcourier/Ship.cpp)
+code as the desktop game.
 
 ### Updating a texture
 

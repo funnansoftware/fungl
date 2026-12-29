@@ -13,41 +13,46 @@ namespace
         fungl::SpriteFrame{.source = {.x = 0, .y = 48, .width = 8, .height = 8}, .duration = 80ms},
         fungl::SpriteFrame{.source = {.x = 8, .y = 48, .width = 8, .height = 8}, .duration = 80ms},
     };
+
+    [[nodiscard]] auto MakeHull(const fungl::Image& image) -> std::expected<fungl::Sprite, fungl::Error>
+    {
+        const auto [width, height] = image.size();
+
+        if (width != art::TileSize || height != art::TileSize)
+        {
+            return std::unexpected{
+                fungl::Error{.code = fungl::ErrorCode::InvalidImage, .message = "Use a 16x16 ship PNG exported from Pixel Painter."}};
+        }
+
+        if (std::ranges::none_of(image.pixels(), [](fungl::Pixel pixel) { return pixel.a != 0; }))
+        {
+            return std::unexpected{
+                fungl::Error{.code = fungl::ErrorCode::InvalidImage, .message = "The ship is fully transparent. Paint at least one pixel."}};
+        }
+
+        auto uploaded = fungl::Texture::create(image);
+
+        if (!uploaded)
+        {
+            return std::unexpected{std::move(uploaded.error())};
+        }
+
+        return fungl::Sprite{.texture = std::move(*uploaded), .size = Unit, .origin = Center};
+    }
 }
 
-Ship::Ship(const fungl::Texture& sheet, fungl::SpriteAnimation animation, bool useCustom)
-    : exhaust_{.texture = sheet, .size = Unit, .source = animation.source(), .origin = Center}, animation_{std::move(animation)}, custom_{useCustom}
+Ship::Ship(const fungl::Texture& sheet, fungl::SpriteAnimation animation)
+    : exhaust_{.texture = sheet, .size = Unit, .source = animation.source(), .origin = Center}, animation_{std::move(animation)}
 {
 }
 
-auto Ship::create(const std::filesystem::path& path, const fungl::Texture& sheet) -> std::expected<Ship, fungl::Error>
+auto Ship::create(const fungl::Texture& sheet) -> std::expected<Ship, fungl::Error>
 {
-    const bool useCustom = !std::empty(path);
-    auto image = useCustom ? fungl::Image::create(path) : art::Rocket();
+    auto hull = art::Rocket().and_then(MakeHull);
 
-    if (!image)
+    if (!hull)
     {
-        return std::unexpected{std::move(image.error())};
-    }
-
-    const auto [width, height] = image->size();
-
-    if (width != art::TileSize || height != art::TileSize)
-    {
-        return std::unexpected{fungl::Error{.code = fungl::ErrorCode::InvalidImage, .message = "Use a 16x16 ship PNG exported from Pixel Painter."}};
-    }
-
-    if (std::ranges::none_of(image->pixels(), [](fungl::Pixel pixel) { return pixel.a != 0; }))
-    {
-        return std::unexpected{
-            fungl::Error{.code = fungl::ErrorCode::InvalidImage, .message = "The ship is fully transparent. Paint at least one pixel."}};
-    }
-
-    auto uploaded = fungl::Texture::create(*image);
-
-    if (!uploaded)
-    {
-        return std::unexpected{std::move(uploaded.error())};
+        return std::unexpected{std::move(hull.error())};
     }
 
     auto animation = fungl::SpriteAnimation::create(Exhaust);
@@ -58,7 +63,7 @@ auto Ship::create(const std::filesystem::path& path, const fungl::Texture& sheet
     }
 
     // The root moves both sprites. Draw the hull over the base of the flame.
-    Ship ship{sheet, std::move(*animation), useCustom};
+    Ship ship{sheet, std::move(*animation)};
     const auto root = ship.scene_.root();
     auto flame = ship.scene_.add(root, ship.exhaust_);
 
@@ -68,19 +73,39 @@ auto Ship::create(const std::filesystem::path& path, const fungl::Texture& sheet
     }
 
     ship.flame_ = *flame;
-    const fungl::Sprite hull{.texture = std::move(*uploaded), .size = Unit, .origin = Center};
+    auto body = ship.scene_.add(root, *hull);
 
-    if (auto body = ship.scene_.add(root, hull); !body)
+    if (!body)
     {
         return std::unexpected{std::move(body.error())};
     }
 
+    ship.hull_ = *body;
     return ship;
+}
+
+auto Ship::replaceHull(std::span<const std::byte> bytes) -> std::expected<void, fungl::Error>
+{
+    auto hull = fungl::Image::create(bytes).and_then(MakeHull);
+
+    if (!hull)
+    {
+        return std::unexpected{std::move(hull.error())};
+    }
+
+    // Only commit the replacement after validation and upload. The flame stays in phase.
+    if (auto changed = scene_.update(hull_, *hull); !changed)
+    {
+        return changed;
+    }
+
+    custom_ = true;
+    return {};
 }
 
 auto Ship::update(const Flight& state, std::chrono::nanoseconds time) -> std::expected<void, fungl::Error>
 {
-    // Simulation time freezes on pause and keeps a replacement ship in phase.
+    // Simulation time freezes on pause.
     animation_.advance(time - previousTime_);
     previousTime_ = time;
     const auto frame = animation_.source();
