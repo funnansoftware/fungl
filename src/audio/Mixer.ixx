@@ -2,6 +2,7 @@ export module fungl.audio:mixer;
 
 import std;
 import fungl;
+import :audio_device;
 import :music_options;
 import :playback;
 import :sound;
@@ -29,7 +30,7 @@ export namespace fungl::audio
         auto mix(std::span<std::array<float, 2>> frames) noexcept -> void;
 
     private:
-        friend class AudioDevice;
+        friend AudioDevice;
         struct Effect;
         struct Music;
 
