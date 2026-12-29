@@ -1,19 +1,18 @@
 # fungl development roadmap
 
-**Starting point** — Meteor Courier now checks its bindings against
-[gamepad capabilities](../README.md#gamepad-information) on connection and remapping.
-[Keyboard and gamepad action bindings](../example/README.md#action-bindings) landed in
-[PR #28](https://github.com/funnansoftware/fungl/pull/28) on
-[`main` at `a85bb14`](https://github.com/funnansoftware/fungl/commit/a85bb14799bc8e85d0338dff9c089879be9146f5).
+**Starting point** — Meteor Courier sends one [rumble pulse](../README.md#gamepad-rumble)
+to the steering controller when a collision costs a heart. This builds on
+[action bindings](https://github.com/funnansoftware/fungl/pull/28) and
+[gamepad capabilities](https://github.com/funnansoftware/fungl/pull/29).
 
-**Next game PR** — Add [controller rumble](#controls-and-animation) for collisions in Meteor Courier.
-For a smaller change in the core library, start with [geometry helpers](#1-core-completeness).
+**Next game PR** — Add [vector math](#1-core-completeness) and use it for
+steering and collision checks in Meteor Courier.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Math, bounds and timing | Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Audio device checks, controller feedback, gestures, animation, assets and texture updates | Push to Talk, Meteor Courier and Pixel Painter |
+| [2. Game readiness](#2-game-readiness) | Audio and controller checks, focus handling, gestures, animation, assets and texture updates | Push to Talk, Meteor Courier and Pixel Painter |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -66,7 +65,7 @@ the pinned `emsdk` submodule.
 | Windows | [`RenderWindow`](../src/RenderWindow.ixx), also called `Window`, supports multiple windows, logical sizing, resizable and fullscreen flags, title changes, presentation modes, scale and safe-area queries, state notifications and live redraws. |
 | Events | [Polling, timed or indefinite waits and thread-safe wakeups](../README.md#waiting-for-events) share one pump. [`NativeEvent`](../src/NativeEvent.ixx) lets a library inspect otherwise unrecognized events inside a fallback callback. |
 | Input | [`InputState`](../src/InputState.ixx) provides single-control and list queries for held, pressed and released keys and buttons, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. |
-| Gamepads | Device IDs, [names and capabilities](../src/GamepadInfo.ixx), connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
+| Gamepads | Device IDs, [names and capabilities](../src/GamepadInfo.ixx), [timed rumble](../README.md#gamepad-rumble), connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
 | Audio | Optional [sound effects](../README.md#sound-effects), [WAV streaming](../README.md#streaming-music), independent playback controls, offline stereo mixing and concurrent [microphone capture](../README.md#microphone-capture). |
 | Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), text input toggling, clipboard text, built-in bitmap text, loadable fonts, measurement and editable multiline [labels](../src/Text.ixx). |
 | Drawing | [Window and texture targets](../README.md#render-targets), shapes, outlines, custom geometry, images, PNG export, sprites, full texture updates, sampling options, blend modes and [fragment shaders](shaders.md). |
@@ -174,9 +173,16 @@ the pinned `emsdk` submodule.
   input and windows that process a disconnect at different times.
 - [ ] Check names and available controls against physical controllers on
   desktop and in a browser. Confirm that the example reports an unplug.
-- [ ] **Controller feedback.** Use the [shared gamepad handles](../src/Context.cpp)
-  to rumble on a damaging collision. Check support first and test stale IDs,
-  unsupported feedback and unplugging during an effect.
+- [x] **Controller feedback.** [Check live rumble support](../src/GamepadEvent.cpp)
+  on the shared device and send one pulse to [the steering pad](../example/meteorcourier/Controls.cpp)
+  on a damaging collision. [Virtual gamepad tests](../test/EventGamepad.test.cpp)
+  cover replacement, stopping, invalid requests, unsupported feedback, retry,
+  stale IDs and unplugging during an effect.
+- [ ] Check physical controllers on desktop and in a browser. Where the
+  connection report shows rumble support, turn off audio and verify one
+  pulse per lost heart on the steering pad. Pickups and shielded collisions
+  should give no pulse. Unplug the pad during a hit and keep flying with
+  the keyboard. Check that play continues when rumble is unavailable.
 - [ ] Decide whether to resynchronize held controls on focus gain without
   inventing presses.
 - [ ] **Touch gestures.** If a sample needs pan, pinch or rotation, build it
@@ -338,8 +344,14 @@ text exactly once. Canceling leaves the document unchanged.
 - [x] Confirm the [Apple Silicon build and unit tests](https://github.com/funnansoftware/fungl/actions/runs/52456442761/job/162274719078)
   after the roadmap merge. The debug unit and Metal GPU suites also passed
   locally with the sound effects changes.
-- [ ] Run the Windows GPU suite on Direct3D 12 and Vulkan where available.
-  Manually check live resize, two windows, a physical gamepad, touch and IME.
+- [x] Run the Windows GPU suite on Direct3D 12 and Vulkan. The Release unit
+  and Vulkan suites passed with controller feedback. The [virtual gamepad
+  tests](../test/EventGamepad.test.cpp) also passed on Direct3D 12 in Debug and Release.
+- [ ] Investigate the [camera submission allocation check](../test/SceneAllocation.test.cpp)
+  on MSVC Debug. It counted six allocations instead of zero on Direct3D 12,
+  including on [`main` at `ac10b58`](https://github.com/funnansoftware/fungl/commit/ac10b58c9e2b82bd1ea3417abfcce8efed03941d).
+  The same check passed in Release on both backends.
+- [ ] Manually check Windows live resize, two windows, a physical gamepad, touch and IME.
   Linux CI already runs window and rendering tests under Xvfb with software Vulkan.
 - [ ] Run the [WebGPU tests](../README.md#tests) and the examples in a browser.
   Check idle waits, clipboard, file selection, touch and controller behavior.

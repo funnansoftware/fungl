@@ -8,6 +8,7 @@ import std;
 import :error;
 import :event_gamepad;
 import :gamepad_info;
+import :gamepad_rumble;
 import :sdl_error;
 
 namespace fungl::detail
@@ -112,15 +113,43 @@ namespace fungl::detail
         }
     }
 
-    [[nodiscard]] extern auto DescribeGamepad(SDL_Gamepad* gamepad, std::uint32_t device) -> std::expected<GamepadInfo, Error>
+    [[nodiscard]] extern auto RumbleGamepad(SDL_Gamepad* gamepad, SDL_PropertiesID properties, GamepadRumble rumble) -> std::expected<void, Error>
     {
-        const auto properties = SDL_GetGamepadProperties(gamepad);
+        const auto valid = [](float strength) { return strength >= 0.0F && strength <= 1.0F; };
 
-        if (properties == 0)
+        if (!valid(rumble.lowFrequency) || !valid(rumble.highFrequency))
         {
-            return SDLError(ErrorCode::GamepadQueryFailed, "SDL_GetGamepadProperties");
+            return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Gamepad rumble strengths must be between zero and one"}};
         }
 
+        // SDL caps timed effects at 65535 ms. Reject longer requests instead of silently shortening them.
+        constexpr std::chrono::milliseconds maxDuration{65535};
+
+        if (rumble.duration < std::chrono::milliseconds::zero() || rumble.duration > maxDuration)
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Gamepad rumble duration must be between 0 and 65535 ms"}};
+        }
+
+        if (!SDL_GetBooleanProperty(properties, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false))
+        {
+            return std::unexpected{Error{.code = ErrorCode::GamepadRumbleUnsupported, .message = "This gamepad does not support rumble"}};
+        }
+
+        // A zero timeout with nonzero motors would leave them running indefinitely.
+        const auto duration = static_cast<Uint32>(rumble.duration.count());
+        const auto motor = [duration](float strength) -> Uint16
+        { return duration == 0 ? Uint16{} : static_cast<Uint16>(std::lround(double{strength} * std::numeric_limits<Uint16>::max())); };
+
+        if (!SDL_RumbleGamepad(gamepad, motor(rumble.lowFrequency), motor(rumble.highFrequency), duration))
+        {
+            return SDLError(ErrorCode::GamepadRumbleFailed, "SDL_RumbleGamepad");
+        }
+
+        return {};
+    }
+
+    [[nodiscard]] extern auto DescribeGamepad(std::uint32_t device, SDL_Gamepad* gamepad, SDL_PropertiesID properties) -> GamepadInfo
+    {
         const auto* name = SDL_GetGamepadName(gamepad);
         GamepadInfo info{.device = device,
                          .name = name != nullptr ? name : "",

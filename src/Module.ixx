@@ -15,6 +15,7 @@ export import :font;
 export import :gamepad_axis_state;
 export import :gamepad_dead_zones;
 export import :gamepad_info;
+export import :gamepad_rumble;
 export import :graphics;
 export import :image;
 export import :input_state;

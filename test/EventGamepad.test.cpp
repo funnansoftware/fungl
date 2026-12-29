@@ -9,6 +9,13 @@ import fungl;
 
 namespace
 {
+    using namespace std::chrono_literals;
+    using Motors = std::pair<Uint16, Uint16>;
+
+    constexpr fungl::GamepadRumble Pulse{.lowFrequency = 1, .highFrequency = 0.5F, .duration = 1s};
+    constexpr Uint16 FullStrength = std::numeric_limits<Uint16>::max();
+    constexpr Motors PulseMotors{FullStrength, 32768};
+
     class EventGamepad : public test::InputWindow
     {
     protected:
@@ -35,14 +42,40 @@ namespace
             return description;
         }
 
-        [[nodiscard]] auto attachGamepad(const SDL_VirtualJoystickDesc& description = gamepadDescription()) -> bool
+        [[nodiscard]] auto attachGamepad(SDL_VirtualJoystickDesc description = gamepadDescription()) -> bool
         {
+            description.userdata = this;
             device_ = SDL_AttachVirtualJoystick(&description);
             return device_ != 0;
         }
 
-        static auto SDLCALL rumble(void* /*userdata*/, Uint16 /*low*/, Uint16 /*high*/) noexcept -> bool
+        [[nodiscard]] auto attachRumbleGamepad() -> bool
         {
+            auto description = gamepadDescription();
+            description.Rumble = rumble;
+            return attachGamepad(description);
+        }
+
+        [[nodiscard]] auto motors() const -> Motors
+        {
+            return motors_;
+        }
+
+        auto failNextRumble() -> void
+        {
+            failRumble_ = true;
+        }
+
+        static auto SDLCALL rumble(void* userdata, Uint16 low, Uint16 high) noexcept -> bool
+        {
+            auto& pad = *static_cast<EventGamepad*>(userdata);
+
+            if (std::exchange(pad.failRumble_, false))
+            {
+                return false;
+            }
+
+            pad.motors_ = {low, high};
             return true;
         }
 
@@ -51,6 +84,10 @@ namespace
             const auto info = target.gamepadInfo(id);
             ASSERT_FALSE(info);
             EXPECT_EQ(info.error().code, fungl::ErrorCode::GamepadNotConnected);
+
+            const auto result = target.gamepadRumble(id, Pulse);
+            ASSERT_FALSE(result);
+            EXPECT_EQ(result.error().code, fungl::ErrorCode::GamepadNotConnected);
         }
 
         [[nodiscard]] auto collect(std::vector<Event>& events) const
@@ -98,6 +135,8 @@ namespace
     private:
         SDL_JoystickID device_{};
         bool hostInitialized_{};
+        Motors motors_;
+        bool failRumble_{};
     };
 }
 
@@ -188,6 +227,71 @@ GPU_TEST_F(EventGamepad, ReportsIdleControlsAndRefreshesTheMapping)
     EXPECT_TRUE(original->hasButton(Event::Button::South));
 }
 
+GPU_TEST_F(EventGamepad, WindowsCanReplaceAndStopTheSameRumble)
+{
+    ASSERT_TRUE(attachRumbleGamepad()) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
+    auto second = fungl::Window::create();
+    ASSERT_TRUE(second) << second.error().message;
+
+    ASSERT_TRUE(window().gamepadRumble(device(), Pulse));
+    EXPECT_EQ(motors(), PulseMotors);
+    ASSERT_TRUE(second->gamepadRumble(device(), {.highFrequency = 1, .duration = 65535ms}));
+    EXPECT_EQ(motors(), (Motors{0, FullStrength}));
+    ASSERT_TRUE(window().gamepadRumble(device(), {}));
+    EXPECT_EQ(motors(), Motors{});
+
+    for (const auto stop : {fungl::GamepadRumble{.duration = 1s}, fungl::GamepadRumble{.lowFrequency = 1, .duration = 0ms}})
+    {
+        ASSERT_TRUE(second->gamepadRumble(device(), Pulse));
+        EXPECT_EQ(motors(), PulseMotors);
+        ASSERT_TRUE(window().gamepadRumble(device(), stop));
+        EXPECT_EQ(motors(), Motors{});
+    }
+}
+
+GPU_TEST_F(EventGamepad, InvalidRumblePreservesTheActiveEffect)
+{
+    using fungl::GamepadRumble;
+    constexpr std::array invalid{
+        GamepadRumble{.lowFrequency = -1, .duration = 1s},
+        GamepadRumble{.highFrequency = 2, .duration = 1s},
+        GamepadRumble{.lowFrequency = std::numeric_limits<float>::quiet_NaN(), .duration = 1s},
+        GamepadRumble{.highFrequency = std::numeric_limits<float>::infinity(), .duration = 1s},
+        GamepadRumble{.lowFrequency = 1, .duration = -1ms},
+        GamepadRumble{.lowFrequency = 1, .duration = 65536ms},
+    };
+    ASSERT_TRUE(attachRumbleGamepad()) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(window().gamepadRumble(device(), Pulse));
+
+    for (const auto& effect : invalid)
+    {
+        const auto result = window().gamepadRumble(device(), effect);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code, fungl::ErrorCode::InvalidOperation);
+        EXPECT_EQ(motors(), PulseMotors);
+    }
+}
+
+GPU_TEST_F(EventGamepad, CanRetryFailedRumbleAndUnplugDuringPlayback)
+{
+    ASSERT_TRUE(attachRumbleGamepad()) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
+    failNextRumble();
+    const auto result = window().gamepadRumble(device(), Pulse);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, fungl::ErrorCode::GamepadRumbleFailed);
+    EXPECT_EQ(motors(), Motors{});
+    ASSERT_TRUE(window().gamepadRumble(device(), Pulse));
+    EXPECT_EQ(motors(), PulseMotors);
+
+    ASSERT_TRUE(SDL_DetachVirtualJoystick(device())) << SDL_GetError();
+    expectNotConnected(window(), device());
+    ASSERT_TRUE(window().processEvents());
+    expectNotConnected(window(), device());
+}
+
 GPU_TEST_F(EventGamepad, RejectsDisconnectedIdsBeforeEveryWindowHasPolled)
 {
     expectNotConnected(window(), 0);
@@ -203,6 +307,10 @@ GPU_TEST_F(EventGamepad, RejectsDisconnectedIdsBeforeEveryWindowHasPolled)
     ASSERT_TRUE(info) << info.error().message;
     EXPECT_FALSE(info->rumble);
     EXPECT_TRUE(info->triggerRumble);
+    const auto result = second->gamepadRumble(device(), Pulse);
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, fungl::ErrorCode::GamepadRumbleUnsupported);
+    EXPECT_EQ(motors(), Motors{});
 
     ASSERT_TRUE(SDL_DetachVirtualJoystick(device())) << SDL_GetError();
     expectNotConnected(window(), device());
