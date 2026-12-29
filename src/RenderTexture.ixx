@@ -2,6 +2,7 @@ export module fungl:render_texture;
 
 import std;
 import :error;
+import :image;
 import :render_target;
 import :size;
 import :texture;
@@ -24,6 +25,9 @@ export namespace fungl
 
         // Starts opaque black. Copies share the last displayed frame and keep it alive after this target is destroyed.
         [[nodiscard]] auto texture() const noexcept -> const Texture&;
+
+        // Wait for a top-down, straight-alpha copy of the last displayed frame. Pending draws stay queued.
+        [[nodiscard]] auto capture() const -> std::expected<Image, Error>;
 
     private:
         RenderTexture(std::shared_ptr<detail::RenderSurface> surface, Texture texture) noexcept;

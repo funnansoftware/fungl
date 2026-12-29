@@ -1,5 +1,7 @@
 #pragma once
 
+#include "exportPng.h"
+
 import std;
 import fungl;
 
@@ -27,9 +29,11 @@ struct Painter
     std::chrono::steady_clock::time_point statusUntil;
 
     [[nodiscard]] auto previewSource() const -> fungl::TextureRect;
+    [[nodiscard]] auto upload() -> std::expected<fungl::Texture, fungl::Error>;
+    [[nodiscard]] auto capturePreview() -> std::expected<fungl::Image, fungl::Error>;
     auto togglePreview() -> void;
     auto undo() -> void;
-    auto save() -> void;
+    auto save(Png output = Png::Artwork) -> void;
     auto endStroke() -> void;
     auto move(const Layout& layout, fungl::Point point) -> void;
     auto press(const Layout& layout, fungl::Point point, bool rightClick = false) -> void;

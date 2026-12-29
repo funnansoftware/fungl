@@ -130,6 +130,41 @@ Use a second target for effects that read the previous frame. Drawing a target's
 own texture into it reports `InvalidOperation` at `display()`. Calling
 `Texture::update()` on a copy of the output also returns `InvalidOperation`.
 
+### Capturing a render texture
+
+Call [`RenderTexture::capture()`](src/RenderTexture.ixx) on the main thread
+to copy the last displayed frame into an independent [`Image`](src/Image.ixx).
+Before the first `display()`, the image is opaque black. Queued clears and
+draws stay pending. Call `display()` first to include them. Changing a sprite's
+source texture after display leaves the captured frame unchanged.
+
+```cpp
+[[nodiscard]] auto SaveFrame(const fungl::RenderTexture& target, const std::filesystem::path& path)
+    -> std::expected<void, fungl::Error>
+{
+    auto image = target.capture();
+
+    if (!image)
+    {
+        return std::unexpected{std::move(image.error())};
+    }
+
+    return image->savePng(path);
+}
+```
+
+The image has the target's exact dimensions, with the first row at the top.
+Capture converts premultiplied RGBA8 to straight alpha, rounding to the
+nearest byte. A zero-alpha pixel becomes transparent black. Additive colors
+that exceed what the alpha can represent clamp to 255. Very low alpha can
+lose color precision.
+
+Capture blocks until the GPU finishes copying the pixels. Use it for an
+occasional export, such as [Pixel Painter's preview PNG](example/README.md#pixel-painter).
+For drawing the result every frame, use `texture()` directly. Capturing a
+moved-from target returns `InvalidOperation`. GPU readback failures return
+`TextureCaptureFailed`.
+
 ## Window options
 
 Pass `WindowOptions` to choose the window's title and initial state. Unset
@@ -1950,6 +1985,8 @@ It also compares a scene drawn into a render texture with the same scene
 drawn directly to a window. On a mismatch it writes the scene, reference and
 difference PNGs to the test working directory. Separate [render texture tests](test/RenderTextureRendering.test.cpp)
 check alpha blending, deferred updates and the lifetime of copied textures.
+[Capture tests](test/RenderTexture.test.cpp) check row alignment, the last
+displayed frame, transparent and additive pixels, and a PNG round trip.
 
 `UNIT_` tests run without a display and cover shape geometry, image decoding,
 pixel edits, PNG round trips, font loading, text measurement and composition.
@@ -1985,9 +2022,10 @@ at the triangle's tip. It samples the foreground, gaps and accent in multiline
 UTF-8 text and checks sprite cropping, tint, alpha blending, flipping and
 rotation around an off-center origin. It samples across both wrap boundaries
 of a 2 × 2 repeating texture after a [right-column update](#updating-a-texture).
-The rotated sprite comes from a render texture with a transparent background.
-The test also checks that a frame with
-5,001 texture runs reaches the screen. At the fragment uniform limit, the runner
+The test [captures](#capturing-a-render-texture) both rows of the offscreen
+texture, including a half-transparent texel, before drawing it rotated.
+It also checks that a frame with 5,001 texture runs reaches the screen.
+At the fragment uniform limit, the runner
 samples two six-box scenes. One fits only after grouping draws by color.
 The other fits only when the renderer falls back to painter order.
 

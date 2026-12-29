@@ -148,7 +148,9 @@ nested lists or cycles. Each target observes the revision it captured.
 Snapshots share texture handles. A [full or partial texture update](../README.md#updating-a-texture)
 changes the pixels a retained sprite draws without a list edit. If the sprite
 uses a render texture, call `display()` on that texture before displaying the
-receiving target.
+receiving target. To keep a copy of the displayed pixels across later edits,
+call [`RenderTexture::capture()`](../README.md#capturing-a-render-texture).
+The returned image owns its pixels.
 
 ## Drawing a collection owned by another library
 

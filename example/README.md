@@ -33,12 +33,15 @@ the image repeats. Painting along an edge updates all nine tiles.
 | Paint | Select a swatch, then click, tap or drag on the grid. Press **P** to return to the pencil. |
 | Erase | Choose **Eraser** or press **E**. Right-drag to erase temporarily. |
 | Undo | Choose **Undo** or press **Z**. A stroke or Clear counts as one step. The editor keeps up to 32 steps. |
-| Toggle tiled preview | Press **T**, choose **Tile**, or click or tap the preview. The canvas and exported PNG stay 16×16. |
-| Save | Choose **Export PNG** or press **S** to export the 16×16 image with transparency. |
+| Toggle tiled preview | Press **T**, choose **Tile**, or click or tap the preview. |
+| Export artwork | Choose **Export PNG** or press **S** for the original 16×16 image, even in tiled mode. |
+| Export preview | Choose **PNG [V]** above the preview or press **V** for a 192×192 image of the single tile or the 3 × 3 pattern. |
 
-On desktop, exports go to the working directory as `pixel-painter.png`,
-`pixel-painter-1.png` and so on. The terminal shows the filename. In a
-browser, export starts a PNG download.
+Both PNGs keep transparency and omit the grid and controls. On desktop,
+exports go to the working directory as `pixel-painter.png` for artwork and
+`pixel-painter-preview.png` for the preview. Subsequent exports add a number
+to the filename. The terminal shows the path. In a browser, export starts
+a PNG download.
 
 ## [Meteor Courier](meteorcourier/main.cpp)
 
@@ -303,7 +306,7 @@ Press Ctrl+C in the terminal to stop the server.
   canvas fall outside the grid. Swatches and tools use their full rectangular
   bounds, including rounded corners.
   The painter tracks the smallest rectangle covering the cells changed by
-  pencil, eraser, clear and undo. Before drawing, [the main loop](pixelpainter/main.cpp)
+  pencil, eraser, clear and undo. Before drawing or exporting a preview, it
   [uploads that region](../README.md#updating-a-texture) once, even when a
   stroke spans several events. Painting a cell its current color skips the upload.
   Between frames it waits for events, with a timeout while the export message is visible.
@@ -311,8 +314,9 @@ Press Ctrl+C in the terminal to stop the server.
   between the canvas and preview. The canvas shares its transform with a retained
   checkerboard. The preview draws one sprite with a 16 × 16 or 48 × 48 source
   rectangle. Switching views requires no texture upload.
-  [PNG export](pixelpainter/exportPng.cpp) reads the original image using
-  `savePng` on desktop or `encodePng` in the browser.
+  **V** draws the same source rectangle onto a transparent render texture
+  and [captures the displayed frame](../README.md#capturing-a-render-texture).
+  **S** reads the original image directly. Both use [the same PNG writer](pixelpainter/exportPng.cpp).
 - **Meteor Courier** [maps keyboard and gamepad input](meteorcourier/Controls.cpp)
   to [actions](meteorcourier/Actions.h) once per poll. The [simulation](meteorcourier/Simulation.cpp)
   runs at 120 Hz with up to six steps per frame. Launch and pause commands

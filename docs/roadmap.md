@@ -1,13 +1,14 @@
 # fungl development roadmap
 
 **Starting point** — [Pixel Painter](../example/README.md#pixel-painter)
-shares a 16 × 16 [repeating texture](../README.md#filtering-and-wrapping)
-between its canvas and live preview. Press **T** to see a 3 × 3 grid.
-One partial upload updates every copy of an edit.
+uses [render texture capture](../README.md#capturing-a-render-texture)
+to export a transparent 192 × 192 preview with **V**. Press **T** to switch
+between one image and nine tiles. **S** still exports the 16 × 16 artwork.
 
-**Next game PR** — [Capture a render texture to an image](#rendering-and-scene-tools).
-Start with the last displayed frame. Check transparency, orientation and a
-PNG round trip before considering window screenshots.
+**Next game PR** — Demonstrate [background asset loading](#asset-loading)
+with a custom ship in Meteor Courier. Read the file on a worker, wake the
+event loop and create the texture on the main thread. Keep the current ship
+usable if loading fails.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
@@ -71,7 +72,7 @@ the pinned `emsdk` submodule.
 | Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), text input toggling, clipboard text, built-in bitmap text, loadable fonts, measurement and editable multiline [labels](../src/Text.ixx). |
 | Geometry | [Vector math](../README.md#vector-math) on [Point](../src/Point.ixx), [bounds and hit tests](../README.md#bounds-and-hit-tests) and [2D transforms](../src/Transform2D.ixx) with checked inversion. |
 | Timing | [FixedStepClock](../src/FixedStepClock.ixx) turns elapsed time into a bounded step count and an interpolation fraction. [SpriteAnimation](../README.md#sprite-animation) plays timed sprite frames independently of presentation. |
-| Drawing | [Window and texture targets](../README.md#render-targets), shapes, outlines, custom geometry, images, PNG export, sprites, [full and partial texture updates](../README.md#updating-a-texture), sampling options, blend modes and [fragment shaders](shaders.md). |
+| Drawing | [Window and texture targets](../README.md#render-targets), [render texture capture](../README.md#capturing-a-render-texture), shapes, outlines, custom geometry, images, PNG export, sprites, [full and partial texture updates](../README.md#updating-a-texture), sampling options, blend modes and [fragment shaders](shaders.md). |
 | Scene composition | Immediate drawing, [retained lists](retained-rendering.md), scoped transforms, cameras, viewports, clipping, [pointer mapping](../src/ViewMapping.ixx) and the optional [`fungl.scene` module](../src/scene/Scene.ixx). |
 
 ### Contracts to preserve
@@ -221,17 +222,22 @@ the pinned `emsdk` submodule.
   events. Tests cover [strokes, clear and undo](../test/Painter.test.cpp),
   [invalid regions](../test/Texture.test.cpp), [shared sprites, odd row widths
   and filtering](../test/TextureRendering.test.cpp) and [WebGPU](../test/Triangle.test.cpp).
-- [x] **Repeating tiles.** [Uploaded images](../src/TextureUpload.cpp) and render
+- [x] **[Repeating tiles](https://github.com/funnansoftware/fungl/pull/36).** [Uploaded images](../src/TextureUpload.cpp) and render
   textures [repeat](../README.md#filtering-and-wrapping) at any supported width.
   [Pixel Painter](../example/pixelpainter/View.cpp) switches between one image
-  and nine tiles without changing the canvas or PNG. [Rendering tests](../test/TextureRendering.test.cpp)
+  and nine tiles without changing the artwork. [Rendering tests](../test/TextureRendering.test.cpp)
   check negative source coordinates and nearest and linear filtering across
   16-, 32- and 65-pixel tile boundaries after a right-edge update.
-- [ ] **Capture to an image.** Start with the last displayed frame of a
-  [render texture](../src/RenderTexture.ixx). Specify origin, dimensions,
-  alpha conversion and whether capture blocks. Test transparent pixels and
-  PNG round trips. The [test readback helper](../test/support/WindowTestAccess.cpp)
-  is private. Assess window screenshots once offscreen capture works.
+- [x] **Capture to an image.** [RenderTexture::capture()](../src/RenderTexture.ixx)
+  waits for a copy of the last displayed frame and returns a top-down,
+  straight-alpha image at the original size. [Tests](../test/RenderTexture.test.cpp)
+  cover pending draws, row alignment, transparency, additive colors and PNG
+  round trips. [Pixel Painter](../example/pixelpainter/Painter.cpp) renders the
+  current preview only on export, including edits since the last window draw.
+- [ ] **Window screenshots.** Decide whether to expose window capture and how
+  resizing, display scaling and occlusion should affect the result. The private
+  [test helper](../test/support/WindowTestAccess.cpp) replays draws into a
+  separate target and can see textures changed after presentation.
 - [ ] **Picking and bounds.** Build an editor example with
   [`ViewMapping::toLocal()`](../src/ViewMapping.ixx) and inverse node transforms.
   Include clipping, hidden nodes, overlapping layers, singular transforms
@@ -378,6 +384,13 @@ text exactly once. Canceling leaves the document unchanged.
   after undo. Pixel Painter linked against `fungl.dll` and built for WebAssembly.
   The Node.js unit suite and [WebGPU wrap test](../test/Triangle.test.cpp)
   passed. Check the preview on Metal and Android when devices are available.
+- [x] Verify [render texture capture](../README.md#capturing-a-render-texture).
+  The Windows Release unit and Direct3D 12 suites passed. On Direct3D 12 and
+  Vulkan, a temporary Pixel Painter test reopened the artwork and both
+  preview PNGs and compared every pixel, including a pending corner edit.
+  Pixel Painter linked against `fungl.dll` and built for WebAssembly. The Node.js
+  unit suite and WebGPU tests passed. An isolated webview checked the PNG
+  data and filenames generated by **S** and **V** in both preview modes.
 - [ ] Check the [audio DLL exports](../src/audio/CMakeLists.txt) on Windows.
   With `BUILD_SHARED_LIBS=ON`, linking Meteor Courier in MSVC Release failed
   on the same 15 audio symbols with vector math and on [`main` at `2fa51ff`](https://github.com/funnansoftware/fungl/commit/2fa51ff846b0da2f3d3d953db5f178ce018cca23).
@@ -394,6 +407,7 @@ text exactly once. Canceling leaves the document unchanged.
   two rows where the upload splits.
 - [ ] Run the examples in a browser.
   Check idle waits, clipboard, file selection, touch and controller behavior.
+  Confirm that Pixel Painter's artwork and preview downloads reach disk.
   Falling Sand and Meteor Courier built for WebAssembly with the fixed-step
   clock. Meteor Courier also built with sprite animation and the Release unit
   suite passed in Node.js. Check that the exhaust freezes and resumes in

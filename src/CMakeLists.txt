@@ -27,6 +27,7 @@ target_sources(${PROJECT_NAME}
         TextLayout.cpp
         TextLines.cpp
         TextureBindings.cpp
+        TextureDownload.cpp
         TextureResource.cpp
         TextureUpload.cpp
         TriangleRenderer.cpp

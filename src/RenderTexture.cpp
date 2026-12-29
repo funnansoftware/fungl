@@ -6,14 +6,47 @@ module fungl;
 
 import std;
 import :context;
+import :image;
+import :pixel;
 import :render_surface;
 import :renderer;
 import :sdl_error;
+import :texture_download;
 import :texture_resource;
 import :texture_upload;
 
 namespace fungl
 {
+    namespace
+    {
+        constexpr int MaxChannel = std::numeric_limits<std::uint8_t>::max();
+
+        auto Unpremultiply(Pixel& pixel) noexcept -> void
+        {
+            if (pixel.a == MaxChannel)
+            {
+                return;
+            }
+
+            if (pixel.a == 0)
+            {
+                pixel = {.a = 0};
+                return;
+            }
+
+            // Round to the nearest byte. Additive drawing can leave a channel brighter than alpha.
+            const auto straight = [alpha = pixel.a](std::uint8_t channel)
+            {
+                const int value = ((channel * MaxChannel) + (alpha / 2)) / alpha;
+                return static_cast<std::uint8_t>(std::min(value, MaxChannel));
+            };
+
+            pixel.r = straight(pixel.r);
+            pixel.g = straight(pixel.g);
+            pixel.b = straight(pixel.b);
+        }
+    }
+
     RenderTexture::RenderTexture(std::shared_ptr<detail::RenderSurface> surface, Texture texture) noexcept
         : RenderTarget{std::move(surface)}, texture_{std::move(texture)}
     {
@@ -85,6 +118,40 @@ namespace fungl
     auto RenderTexture::texture() const noexcept -> const Texture&
     {
         return texture_;
+    }
+
+    auto RenderTexture::capture() const -> std::expected<Image, Error>
+    {
+        // Keep the displayed texture alive across the GPU wait, including a yield on WebGPU.
+        const auto output = texture_.resource_;
+
+        if (!output)
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Cannot capture a moved-from render texture"}};
+        }
+
+        constexpr auto code = ErrorCode::TextureCaptureFailed;
+        auto* device = output->device.get();
+        detail::CommandBuffer commands{SDL_AcquireGPUCommandBuffer(device), SDL_CancelGPUCommandBuffer};
+
+        if (!commands)
+        {
+            return detail::SDLError(code, "SDL_AcquireGPUCommandBuffer");
+        }
+
+        auto image = detail::DownloadTexture(device, std::move(commands), output->texture.get(), output->size, code);
+
+        if (!image)
+        {
+            return image;
+        }
+
+        for (auto& pixel : image->pixels())
+        {
+            Unpremultiply(pixel);
+        }
+
+        return image;
     }
 
     auto RenderTexture::display() -> std::expected<void, Error>

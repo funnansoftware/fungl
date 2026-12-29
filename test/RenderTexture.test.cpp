@@ -63,6 +63,9 @@ GPU_TEST(RenderTexture, ScopeFollowsMovesWithoutAnOpenWindow)
         EXPECT_EQ(mapping->toLocal(pane.position, size), fungl::Point{});
     }
 
+    const auto stale = original->capture();
+    ASSERT_FALSE(stale);
+    EXPECT_EQ(stale.error().code, fungl::ErrorCode::InvalidOperation);
     const auto dimensions = replacement->size();
     ASSERT_TRUE(dimensions) << dimensions.error().message;
     EXPECT_EQ(*dimensions, size);
@@ -74,6 +77,77 @@ GPU_TEST(RenderTexture, ScopeFollowsMovesWithoutAnOpenWindow)
     replacement->clear();
     const auto displayed = replacement->display();
     EXPECT_TRUE(displayed) << displayed.error().message;
+}
+
+GPU_TEST(RenderTexture, CapturesTheLastDisplayWithoutReplayingOrConsumingDraws)
+{
+    // Each row crosses a transfer alignment boundary by one pixel.
+    constexpr fungl::Size size{.width = 65, .height = 2};
+    constexpr fungl::Pixel red{.r = 255};
+    constexpr fungl::Pixel blue{.b = 255};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    auto image = fungl::Image::create(size, red);
+    ASSERT_TRUE(image) << image.error().message;
+    auto texture = fungl::Texture::create(*image);
+    ASSERT_TRUE(texture) << texture.error().message;
+    const fungl::Sprite sprite{.texture = *texture};
+    target->draw(sprite);
+    const auto initial = target->capture();
+    ASSERT_TRUE(initial) << initial.error().message;
+    EXPECT_EQ(initial->size(), size);
+    EXPECT_TRUE(std::ranges::all_of(initial->pixels(), [](fungl::Pixel pixel) { return pixel == fungl::Pixel{}; }));
+    ASSERT_TRUE(target->display());
+
+    // Replaying the displayed sprite would now sample blue instead of red.
+    std::ranges::fill(image->pixels(), blue);
+    ASSERT_TRUE(texture->update(*image));
+    target->clear({.g = 1});
+    target->draw(sprite);
+    const auto first = target->capture();
+    ASSERT_TRUE(first) << first.error().message;
+    ASSERT_TRUE(target->display());
+
+    target->draw(fungl::Sprite{.texture = target->texture()});
+    ASSERT_FALSE(target->display());
+    const auto second = target->capture();
+    ASSERT_TRUE(second) << second.error().message;
+    EXPECT_TRUE(std::ranges::equal(second->pixels(), image->pixels()));
+    EXPECT_TRUE(std::ranges::all_of(first->pixels(), [red](fungl::Pixel pixel) { return pixel == red; }));
+}
+
+GPU_TEST(RenderTexture, CapturesStraightAlphaInTopDownRowsAndRoundTripsThroughPng)
+{
+    constexpr fungl::Size size{.width = 3, .height = 2};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    target->clear({.a = 0});
+    constexpr fungl::Color orange{.r = 1, .g = 0.5F, .a = 128.0F / 255.0F};
+    target->draw(fungl::Rectangle{.size = {.width = 2, .height = 1}, .color = orange});
+
+    // Add blue without raising alpha. Clamp it on the top row and discard it at zero alpha.
+    constexpr fungl::Rectangle stripe{.position = {.x = 1}, .size = {.width = 1, .height = 2}, .color = {.b = 1}};
+    target->draw(stripe, {.blend = fungl::BlendMode::Additive});
+    target->draw(fungl::Rectangle{.position = {.x = 2, .y = 1}, .size = {.width = 1, .height = 1}, .color = {.g = 1}});
+    ASSERT_TRUE(target->display());
+    const auto captured = target->capture();
+    ASSERT_TRUE(captured) << captured.error().message;
+    EXPECT_EQ(captured->size(), size);
+    constexpr fungl::Pixel transparent{.a = 0};
+    constexpr std::array expected{fungl::Pixel{.r = 255, .g = 128, .a = 128},
+                                  fungl::Pixel{.r = 255, .g = 128, .b = 255, .a = 128},
+                                  transparent,
+                                  transparent,
+                                  transparent,
+                                  fungl::Pixel{.g = 255}};
+    EXPECT_TRUE(std::ranges::equal(captured->pixels(), expected));
+
+    const auto png = captured->encodePng();
+    ASSERT_TRUE(png) << png.error().message;
+    const auto decoded = fungl::Image::create(*png);
+    ASSERT_TRUE(decoded) << decoded.error().message;
+    EXPECT_EQ(decoded->size(), size);
+    EXPECT_TRUE(std::ranges::equal(decoded->pixels(), captured->pixels()));
 }
 
 GPU_TEST(RenderTexture, ATextureCopyCannotOverwriteTheTarget)
