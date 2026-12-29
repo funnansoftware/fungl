@@ -50,8 +50,8 @@ next flight.
 | Steer | WASD or arrow keys | Left stick or D-pad |
 | Launch, resume or fly again | Space or Enter | Bottom face button (`South`) |
 | Pause or resume | P or Escape | Start |
-| Cycle music volume with a track loaded | M | — |
-| Cycle sound effects volume | F | — |
+| Cycle music volume with a track loaded | M | Left shoulder (LB) |
+| Cycle sound effects volume | F | Right shoulder (RB) |
 
 The game pauses when the window loses focus. Stick movement is proportional
 to how far you push it beyond the dead zone.
@@ -60,6 +60,40 @@ Listen for a rising chirp when you collect a crystal and a low thud when a
 meteor takes a heart. The game [generates both sounds](meteorcourier/Effects.cpp)
 when you launch. Effects can overlap and stop when you pause or restart.
 If audio is unavailable, the game continues silently.
+
+### Action bindings
+
+Meteor Courier is a single-player game. The last gamepad to press a
+steering button or move a bound stick beyond its dead zone steers the
+ship. A second pad can pause or change volume without taking over.
+Disconnecting or remapping the steering pad clears its selection.
+Move a stick or press a direction to take over again.
+
+You can combine the keyboard and D-pad. Holding **A** and **Left** moves
+at the same speed as holding either alone. Opposite directions cancel.
+Digital directions take priority over the stick until you release them.
+Diagonal speed stays capped and a partial stick tilt gives partial speed.
+
+To change the layout in code, copy the [bindings](meteorcourier/Bindings.h)
+and replace them before polling. For example, add **Z** for launch and
+steer with the right stick.
+
+```cpp
+Controls controls;
+auto bindings = controls.getBindings();
+bindings.start.keys.push_back(Bindings::Key::Z);
+bindings.horizontal = Bindings::Axis::RightX;
+bindings.vertical = Bindings::Axis::RightY;
+controls.setBindings(std::move(bindings));
+```
+
+Each digital action accepts a list of keys and a list of buttons. Empty
+a list to unbind that input type. [Controls](meteorcourier/Controls.cpp)
+reads held directions and per-frame command presses after the window
+processes events. Pressing two controls for one command in the same poll
+fires it once. Focus loss clears active input and keeps the layout.
+Bindings live in memory for the session. The on-screen hints describe
+the defaults.
 
 ### Stream a local WAV
 
@@ -78,8 +112,9 @@ In a browser, press **B** on the launch screen to choose a WAV. The page
 copies the file into its local virtual filesystem. Wait for **WAV SELECTED**
 before launching. No file is uploaded.
 
-Launch to start the track. **M** and **F** lower the corresponding volume
-in 25% steps from full to silent and back to full. The flight display shows
+Launch to start the track. Use **M** or **LB** for music and **F** or **RB**
+for effects. Each press lowers the corresponding volume in 25% steps
+from full to silent and back to full. The flight display shows
 both levels. Pausing keeps the music position and stops the effects.
 Resuming continues from that position. Each new flight restarts the track
 and keeps your volume settings. A **WAV ERROR** leaves effects available.
@@ -246,8 +281,8 @@ Press Ctrl+C in the terminal to stop the server.
   `fungl::RenderState`. The canvas shares its transform with a retained checkerboard.
   [PNG export](pixelpainter/exportPng.cpp) reads the original image using
   `savePng` on desktop or `encodePng` in the browser.
-- **Meteor Courier** [queries held keys, D-pad buttons and stick axes](meteorcourier/Controls.cpp)
-  through `window.input()` to steer. The [game loop](meteorcourier/Game.cpp) handles
+- **Meteor Courier** [maps keyboard and gamepad input](meteorcourier/Controls.cpp)
+  to [actions](meteorcourier/Actions.h) once per poll. The [game loop](meteorcourier/Game.cpp) handles
   collisions in fixed coordinates. The [ship](meteorcourier/Ship.cpp) groups
   its hull and exhaust under one scene root so they bank together. Only the
   flame changes frames. The [window](meteorcourier/main.cpp) uses

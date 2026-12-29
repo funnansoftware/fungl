@@ -7,6 +7,8 @@ import fungl.audio;
 #include "Flight.h"
 #include "FlightEvents.h"
 
+struct Actions;
+
 struct Effects
 {
     fungl::audio::AudioDevice device;
@@ -20,7 +22,7 @@ struct Effects
 
     [[nodiscard]] static auto create() -> std::expected<Effects, fungl::Error>;
     auto transition(Flight::Phase before, Flight::Phase after, const std::filesystem::path& track) -> void;
-    auto update(const fungl::InputState& input) -> void;
+    auto update(const Actions& actions) -> void;
     auto play(FlightEvents events) -> void;
     [[nodiscard]] auto status() const -> std::string;
 };
