@@ -12,11 +12,45 @@ import :pointer_events;
 import :sdl_deleter;
 import :sdl_error;
 import :surface;
+import :video;
 
 namespace fungl
 {
     namespace
     {
+        [[nodiscard]] auto NextEvent(SDL_Event& event, std::optional<std::chrono::milliseconds> timeout) -> std::expected<bool, Error>
+        {
+            if (!timeout)
+            {
+                if (!SDL_WaitEvent(&event))
+                {
+                    return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_WaitEvent");
+                }
+
+                return true;
+            }
+
+            if (*timeout <= std::chrono::milliseconds::zero())
+            {
+                return SDL_PollEvent(&event);
+            }
+
+            // Only narrow durations that fit SDL's signed millisecond count.
+            constexpr std::chrono::milliseconds limit{std::numeric_limits<Sint32>::max()};
+
+            while (*timeout > limit)
+            {
+                if (SDL_WaitEventTimeout(&event, std::numeric_limits<Sint32>::max()))
+                {
+                    return true;
+                }
+
+                *timeout -= limit;
+            }
+
+            return SDL_WaitEventTimeout(&event, static_cast<Sint32>(timeout->count()));
+        }
+
         [[nodiscard]] auto WindowStateType(Uint32 type) noexcept -> std::optional<EventWindow::Type>
         {
             using enum EventWindow::Type;
@@ -166,128 +200,167 @@ namespace fungl
         }
     }
 
-    auto detail::Context::routeWindowState(const SDL_Event& event) const -> void
+    auto detail::Context::routeUnhandled(const SDL_Event& event) const -> std::expected<void, Error>
     {
-        const auto type = WindowStateType(event.type);
-
-        if (!type)
+        if (!unhandledHandler || findWindow(unhandledOwner) == nullptr || Video::isWakeEvent(event))
         {
-            return;
+            return {};
         }
 
-        if (auto* target = findWindow(event.window.windowID))
+        // SDL owns pointer payloads. Invoke the fallback before polling again, even for another window.
+        // A copy keeps the callback alive if it clears its registration or closes its window.
+        const auto handler = unhandledHandler;
+
+        try
         {
-            target->events.emplace_back(EventWindow{*type});
+            return (*handler)(NativeEvent{event});
+        }
+        catch (const std::exception& error)
+        {
+            return std::unexpected{Error{.code = ErrorCode::EventHandlerFailed, .message = error.what()}};
+        }
+        catch (...)
+        {
+            return std::unexpected{Error{.code = ErrorCode::EventHandlerFailed, .message = "Native event handler threw an unknown exception"}};
         }
     }
 
-    auto detail::Context::pollEvents() -> std::expected<void, Error>
+    auto detail::Context::routeEvent(const SDL_Event& event) -> std::expected<void, Error>
+    {
+        const auto enqueue = [this](SDL_WindowID id, const Event& value)
+        {
+            if (auto* target = findWindow(id))
+            {
+                target->events.push_back(value);
+            }
+        };
+
+        switch (event.type)
+        {
+            case SDL_EVENT_QUIT:
+                requestQuit();
+                break;
+            case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+                enqueue(event.window.windowID, EventWindow{EventWindow::Type::Closed});
+                break;
+            case SDL_EVENT_WINDOW_RESIZED:
+                return routeResize(event.window.windowID);
+            case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                // Track focus in queue order, even if several switches happened before polling.
+                focused = event.window.windowID;
+                enqueue(focused, EventWindow{EventWindow::Type::Focused});
+                break;
+            case SDL_EVENT_WINDOW_FOCUS_LOST:
+                if (focused == event.window.windowID)
+                {
+                    focused = 0;
+                }
+
+                enqueue(event.window.windowID, EventWindow{EventWindow::Type::LostFocus});
+                break;
+            case SDL_EVENT_WINDOW_MOUSE_ENTER:
+            case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+                enqueue(event.window.windowID, detail::MouseEvent(event));
+                break;
+            case SDL_EVENT_MOUSE_MOTION:
+                enqueue(event.motion.windowID, detail::MouseEvent(event));
+                break;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_BUTTON_UP:
+                enqueue(event.button.windowID, detail::MouseEvent(event));
+                break;
+            case SDL_EVENT_MOUSE_WHEEL:
+                enqueue(event.wheel.windowID, detail::MouseEvent(event));
+                break;
+            case SDL_EVENT_KEY_DOWN:
+            case SDL_EVENT_KEY_UP:
+                enqueue(event.key.windowID, detail::KeyboardEvent(event.key));
+                break;
+            case SDL_EVENT_TEXT_INPUT:
+                routeText(event.text);
+                break;
+            case SDL_EVENT_FINGER_DOWN:
+            case SDL_EVENT_FINGER_MOTION:
+            case SDL_EVENT_FINGER_UP:
+            case SDL_EVENT_FINGER_CANCELED:
+                if (auto* target = findWindow(event.tfinger.windowID))
+                {
+                    auto dimensions = target->size();
+
+                    if (!dimensions)
+                    {
+                        return std::unexpected{std::move(dimensions.error())};
+                    }
+
+                    target->events.emplace_back(detail::TouchEvent(event.tfinger, *dimensions));
+                }
+
+                break;
+            case SDL_EVENT_GAMEPAD_ADDED:
+            case SDL_EVENT_GAMEPAD_REMOVED:
+            case SDL_EVENT_GAMEPAD_REMAPPED:
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            case SDL_EVENT_GAMEPAD_BUTTON_UP:
+            case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+                return routeGamepad(detail::GamepadEvent(event));
+            case SDL_EVENT_WINDOW_EXPOSED:
+                // The event watch already handled a synchronous resize.
+                if (event.window.data1 == Surface::SynchronousRedraw)
+                {
+                    break;
+                }
+
+                return routeUnhandled(event);
+            default:
+                if (const auto type = WindowStateType(event.type))
+                {
+                    enqueue(event.window.windowID, EventWindow{*type});
+                    break;
+                }
+
+                return routeUnhandled(event);
+        }
+
+        return {};
+    }
+
+    auto detail::Context::pumpEvents(std::optional<std::chrono::milliseconds> timeout) -> std::expected<bool, Error>
     {
         // A host that initialized gamepads before fungl may have consumed the initial connection events.
         if (std::exchange(scanGamepads, false))
         {
             if (auto result = connectExistingGamepads(); !result)
             {
-                return result;
+                return std::unexpected{std::move(result.error())};
             }
         }
 
-        const auto enqueue = [this](SDL_WindowID id, const Event& event)
-        {
-            if (auto* target = findWindow(id))
-            {
-                target->events.push_back(event);
-            }
-        };
+        // Another window may already have routed the event that should wake us.
+        const bool pending = std::ranges::any_of(windows | std::views::values, [](const Surface* target)
+                                                 { return !target->closeRequested && (!std::empty(target->events) || !target->redrawResult); });
 
         SDL_Event event{};
+        auto ready = NextEvent(event, pending ? std::chrono::milliseconds::zero() : timeout);
 
-        while (SDL_PollEvent(&event))
+        if (!ready)
         {
-            switch (event.type)
+            return std::unexpected{std::move(ready.error())};
+        }
+
+        // Route the event removed by the wait before polling for the rest of this batch.
+        for (bool available = *ready; available; available = SDL_PollEvent(&event))
+        {
+            if (auto result = routeEvent(event); !result)
             {
-                case SDL_EVENT_QUIT:
-                    requestQuit();
-                    break;
-                case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-                    enqueue(event.window.windowID, EventWindow{EventWindow::Type::Closed});
-                    break;
-                case SDL_EVENT_WINDOW_RESIZED:
-                    if (auto result = routeResize(event.window.windowID); !result)
-                    {
-                        return result;
-                    }
-
-                    break;
-                case SDL_EVENT_WINDOW_FOCUS_GAINED:
-                    // Track focus in queue order, even if several switches happened before polling.
-                    focused = event.window.windowID;
-                    enqueue(focused, EventWindow{EventWindow::Type::Focused});
-                    break;
-                case SDL_EVENT_WINDOW_FOCUS_LOST:
-                    if (focused == event.window.windowID)
-                    {
-                        focused = 0;
-                    }
-
-                    enqueue(event.window.windowID, EventWindow{EventWindow::Type::LostFocus});
-                    break;
-                case SDL_EVENT_WINDOW_MOUSE_ENTER:
-                case SDL_EVENT_WINDOW_MOUSE_LEAVE:
-                    enqueue(event.window.windowID, detail::MouseEvent(event));
-                    break;
-                case SDL_EVENT_MOUSE_MOTION:
-                    enqueue(event.motion.windowID, detail::MouseEvent(event));
-                    break;
-                case SDL_EVENT_MOUSE_BUTTON_DOWN:
-                case SDL_EVENT_MOUSE_BUTTON_UP:
-                    enqueue(event.button.windowID, detail::MouseEvent(event));
-                    break;
-                case SDL_EVENT_MOUSE_WHEEL:
-                    enqueue(event.wheel.windowID, detail::MouseEvent(event));
-                    break;
-                case SDL_EVENT_KEY_DOWN:
-                case SDL_EVENT_KEY_UP:
-                    enqueue(event.key.windowID, detail::KeyboardEvent(event.key));
-                    break;
-                case SDL_EVENT_TEXT_INPUT:
-                    routeText(event.text);
-                    break;
-                case SDL_EVENT_FINGER_DOWN:
-                case SDL_EVENT_FINGER_MOTION:
-                case SDL_EVENT_FINGER_UP:
-                case SDL_EVENT_FINGER_CANCELED:
-                    if (auto* target = findWindow(event.tfinger.windowID))
-                    {
-                        auto dimensions = target->size();
-
-                        if (!dimensions)
-                        {
-                            return std::unexpected{std::move(dimensions.error())};
-                        }
-
-                        target->events.emplace_back(detail::TouchEvent(event.tfinger, *dimensions));
-                    }
-
-                    break;
-                case SDL_EVENT_GAMEPAD_ADDED:
-                case SDL_EVENT_GAMEPAD_REMOVED:
-                case SDL_EVENT_GAMEPAD_REMAPPED:
-                case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
-                case SDL_EVENT_GAMEPAD_BUTTON_UP:
-                case SDL_EVENT_GAMEPAD_AXIS_MOTION:
-                    if (auto result = routeGamepad(detail::GamepadEvent(event)); !result)
-                    {
-                        return result;
-                    }
-
-                    break;
-                default:
-                    routeWindowState(event);
-                    break;
+                return std::unexpected{std::move(result.error())};
             }
         }
 
-        return {};
+        return pending || *ready;
+    }
+
+    auto RenderWindow::wakeEventLoop() -> std::expected<void, Error>
+    {
+        return detail::Video::wakeEventLoop();
     }
 }

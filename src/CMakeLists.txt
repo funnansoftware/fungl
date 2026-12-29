@@ -3,8 +3,8 @@ project(fungl)
 add_library(${PROJECT_NAME})
 set_target_properties(${PROJECT_NAME} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 target_sources(${PROJECT_NAME}
-    PRIVATE EventPump.cpp Font.cpp Image.cpp Outline.cpp RenderGeometry.cpp RenderList.cpp Shader.cpp Text.cpp TextRasterization.cpp Texture.cpp
-        RenderTarget.cpp RenderTexture.cpp RenderWindow.cpp Transform2D.cpp ResolvedState.cpp ViewMapping.cpp
+    PRIVATE EventPump.cpp Font.cpp Image.cpp InputState.cpp Outline.cpp RenderGeometry.cpp RenderList.cpp Shader.cpp Text.cpp TextRasterization.cpp
+        Texture.cpp RenderTarget.cpp RenderTexture.cpp RenderWindow.cpp Transform2D.cpp ResolvedState.cpp ViewMapping.cpp
     PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES
         BitmapFont.cpp
         Context.cpp
@@ -90,10 +90,14 @@ target_sources(${PROJECT_NAME} PUBLIC
         EventTouch.ixx
         EventWindow.ixx
         Font.ixx
+        GamepadAxisState.ixx
+        GamepadDeadZones.ixx
         Graphics.ixx
         Image.ixx
+        InputState.ixx
         Line.ixx
         Module.ixx
+        NativeEvent.ixx
         Outline.ixx
         OutlinePoint.ixx
         Overloaded.ixx
@@ -125,6 +129,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         TextureRect.ixx
         TextureRun.ixx
         TextureWrap.ixx
+        TouchState.ixx
         Transform2D.ixx
         Triangle.ixx
         Vertex.ixx

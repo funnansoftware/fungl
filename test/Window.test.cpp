@@ -12,6 +12,8 @@ import fungl;
 
 namespace
 {
+    using namespace std::chrono_literals;
+
     constexpr int SynchronousRedraw = 1;
 
     struct ListSource
@@ -159,9 +161,68 @@ namespace
         std::unique_ptr<char, decltype(&SDL_free)> previous_{SDL_GetClipboardText(), SDL_free};
     };
 
+    // Keep real input and window-system notifications from waking an idle test.
+    class QuietEventQueue
+    {
+    public:
+        QuietEventQueue()
+        {
+            std::ignore = SDL_GetEventFilter(&previous_, &data_);
+            SDL_SetEventFilter(allowUserEvents, nullptr);
+        }
+
+        ~QuietEventQueue()
+        {
+            SDL_SetEventFilter(previous_, data_);
+        }
+
+        QuietEventQueue(const QuietEventQueue&) = delete;
+        QuietEventQueue(QuietEventQueue&&) = delete;
+        auto operator=(const QuietEventQueue&) -> QuietEventQueue& = delete;
+        auto operator=(QuietEventQueue&&) -> QuietEventQueue& = delete;
+
+    private:
+        static auto SDLCALL allowUserEvents(void* /*userdata*/, SDL_Event* event) noexcept -> bool
+        {
+            return event->type == SDL_EVENT_POLL_SENTINEL || event->type >= SDL_EVENT_USER;
+        }
+
+        SDL_EventFilter previous_{};
+        void* data_{};
+    };
+
     class Window : public test::InputWindow
     {
     protected:
+        struct UserEvent
+        {
+            Uint32 type{};
+            Sint32 code{};
+        };
+
+        [[nodiscard]] static auto pushUserEvent(UserEvent user) -> bool
+        {
+            SDL_Event event{.user = {}};
+            event.user.type = user.type;
+            event.user.code = user.code;
+            return SDL_PushEvent(&event);
+        }
+
+        static auto recordUnhandled(const fungl::NativeEvent& native, std::vector<Sint32>& received) -> void
+        {
+            const auto* event = native.as<SDL_Event>();
+            ASSERT_NE(event, nullptr);
+            EXPECT_EQ(native.as<SDL_UserEvent>(), nullptr);
+
+            if (event->type >= SDL_EVENT_USER)
+            {
+                received.push_back(event->user.code);
+            }
+
+            EXPECT_NE(event->type, SDL_EVENT_WINDOW_MINIMIZED);
+            EXPECT_FALSE(event->type == SDL_EVENT_WINDOW_EXPOSED && event->window.data1 == SynchronousRedraw);
+        }
+
         [[nodiscard]] auto pushWindowEvent(SDL_EventType type, Sint32 data1 = 0) const -> bool
         {
             SDL_Event event{};
@@ -214,6 +275,15 @@ UNIT_TEST(Window, RejectsNonPositiveSizeBeforeInitializingVideo)
         EXPECT_FALSE(std::empty(failed.error().message));
     }
 
+    EXPECT_FALSE(SDL_WasInit(SDL_INIT_VIDEO));
+}
+
+UNIT_TEST(Window, RejectsInvalidGamepadDeadZonesBeforeInitializingVideo)
+{
+    ASSERT_FALSE(SDL_WasInit(SDL_INIT_VIDEO));
+    const auto failed = fungl::Window::create({.gamepadDeadZones = {.leftStick = 1}});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, fungl::ErrorCode::WindowCreationFailed);
     EXPECT_FALSE(SDL_WasInit(SDL_INIT_VIDEO));
 }
 
@@ -511,6 +581,406 @@ GPU_TEST_F(Window, InputOnlyHandlerPreservesDefaultCloseBehavior)
     ASSERT_TRUE(window().processEvents());
     EXPECT_EQ(presses, 1);
     EXPECT_FALSE(window().isOpen());
+}
+
+GPU_TEST_F(Window, InputUpdatesBeforeEachHandler)
+{
+    const QuietEventQueue quiet;
+    using Keyboard = fungl::EventKeyboard;
+    constexpr auto key = Keyboard::Key::Space;
+    const auto& input = window().input();
+    std::vector<fungl::InputState> snapshots;
+    window().handleEvent([&](const Keyboard&) { snapshots.push_back(input); });
+
+    window().sendEvent(Keyboard{.type = Keyboard::Type::Pressed, .key = key});
+    window().sendEvent(Keyboard{.type = Keyboard::Type::Released, .key = key});
+    EXPECT_FALSE(input.pressed(key));
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_EQ(std::size(snapshots), 2U);
+    EXPECT_TRUE(snapshots.front().held(key));
+    EXPECT_FALSE(snapshots.front().released(key));
+    EXPECT_TRUE(snapshots.back().released(key));
+}
+
+GPU_TEST_F(Window, InputTracksMouseAcrossPollsAndWaitsWithoutAHandler)
+{
+    const QuietEventQueue quiet;
+    using Mouse = fungl::EventMouse;
+    constexpr auto button = Mouse::Button::Left;
+    const auto& input = window().input();
+    window().sendEvent(Mouse{.type = Mouse::Type::ButtonPressed, .button = button});
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_TRUE(input.pressed(button));
+    ASSERT_EQ(window().waitEvents(0ms), false);
+    EXPECT_FALSE(input.pressed(button));
+    EXPECT_TRUE(input.held(button));
+    EXPECT_TRUE(std::empty(input.mouseButtonsPressed()));
+    EXPECT_TRUE(std::ranges::equal(input.mouseButtonsHeld(), std::array{button}));
+
+    window().sendEvent(Mouse{.type = Mouse::Type::ButtonReleased, .button = button});
+    ASSERT_EQ(window().waitEvents(0ms), true);
+    EXPECT_TRUE(input.released(button));
+    EXPECT_FALSE(input.held(button));
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_FALSE(input.released(button));
+}
+
+GPU_TEST_F(Window, InputKeepsMousePositionButClearsDeltasOnAnIdleWait)
+{
+    const QuietEventQueue quiet;
+    using Mouse = fungl::EventMouse;
+    constexpr fungl::Point position{.x = 32, .y = 12};
+    constexpr fungl::Point motion{.x = -2, .y = 1};
+    constexpr fungl::Point wheel{.x = 0.5F, .y = -1};
+    const auto& input = window().input();
+    window().sendEvent(Mouse{.type = Mouse::Type::Moved, .position = position, .delta = motion});
+    window().sendEvent(Mouse{.type = Mouse::Type::WheelScrolled, .position = position, .delta = wheel});
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_EQ(input.mousePosition(), position);
+    EXPECT_EQ(input.mouseDelta(), motion);
+    EXPECT_EQ(input.wheelDelta(), wheel);
+
+    ASSERT_EQ(window().waitEvents(0ms), false);
+    EXPECT_EQ(input.mousePosition(), position);
+    EXPECT_EQ(input.mouseDelta(), fungl::Point{});
+    EXPECT_EQ(input.wheelDelta(), fungl::Point{});
+}
+
+GPU_TEST_F(Window, InputRetainsCompletedTouchesUntilTheNextWait)
+{
+    const QuietEventQueue quiet;
+    using Touch = fungl::EventTouch;
+    const auto& input = window().input();
+    window().sendEvent(Touch{.type = Touch::Type::Pressed, .finger = 1});
+    window().sendEvent(Touch{.type = Touch::Type::Pressed, .finger = 2});
+    window().sendEvent(Touch{.type = Touch::Type::Released, .finger = 1});
+    window().sendEvent(Touch{.type = Touch::Type::Canceled, .finger = 2});
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_TRUE(std::empty(input.touches()));
+    EXPECT_TRUE(input.pressed(0, 1));
+    EXPECT_TRUE(input.released(0, 1));
+    EXPECT_TRUE(input.canceled(0, 2));
+
+    ASSERT_EQ(window().waitEvents(0ms), false);
+    EXPECT_TRUE(std::empty(input.touchesPressed()));
+    EXPECT_TRUE(std::empty(input.touchesReleased()));
+    EXPECT_TRUE(std::empty(input.touchesCanceled()));
+}
+
+GPU_TEST_F(Window, InputDefersTheRestOfTheBatchAfterAHandlerError)
+{
+    const QuietEventQueue quiet;
+    using Keyboard = fungl::EventKeyboard;
+    constexpr auto key = Keyboard::Key::Enter;
+    window().handleEvent([](const Keyboard&) -> std::expected<void, fungl::Error>
+                         { return std::unexpected{fungl::Error{.code = fungl::ErrorCode::EventHandlerFailed, .message = "failed"}}; });
+    window().sendEvent(Keyboard{.key = key});
+    window().sendEvent(Keyboard{.type = Keyboard::Type::Released, .key = key});
+    EXPECT_FALSE(window().processEvents());
+    EXPECT_TRUE(window().input().held(key));
+    EXPECT_FALSE(window().input().released(key));
+
+    window().handleEvent(nullptr);
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_FALSE(window().input().pressed(key));
+    EXPECT_TRUE(window().input().released(key));
+}
+
+GPU_TEST_F(Window, InputOnlyAdvancesForThePollingWindow)
+{
+    auto second = fungl::Window::create();
+    ASSERT_TRUE(second) << second.error().message;
+    const QuietEventQueue quiet;
+    constexpr auto key = fungl::EventKeyboard::Key::W;
+    window().sendEvent(fungl::EventKeyboard{.key = key});
+    ASSERT_TRUE(second->processEvents());
+    EXPECT_FALSE(window().input().held(key));
+    EXPECT_FALSE(second->input().held(key));
+
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(second->processEvents());
+    EXPECT_TRUE(window().input().pressed(key));
+    EXPECT_FALSE(second->input().held(key));
+}
+
+GPU_TEST_F(Window, InputFiltersGamepadQueriesPerWindowAndPreservesEventValues)
+{
+    using Gamepad = fungl::EventGamepad;
+    constexpr fungl::GamepadDeadZones zones{.leftStick = 0.5F};
+    constexpr Gamepad motion{.type = Gamepad::Type::AxisMoved, .device = 42, .axis = Gamepad::Axis::LeftX, .value = 0.25F};
+    auto filtered = fungl::Window::create({.gamepadDeadZones = zones});
+    ASSERT_TRUE(filtered) << filtered.error().message;
+    const QuietEventQueue quiet;
+    float reported{};
+    filtered->handleEvent([&](const Gamepad& event) { reported = event.value; });
+    filtered->sendEvent(motion);
+    window().sendEvent(motion);
+    ASSERT_TRUE(filtered->processEvents());
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_FLOAT_EQ(reported, motion.value);
+    EXPECT_FLOAT_EQ(filtered->input().axis(motion.device, motion.axis), 0);
+    EXPECT_FLOAT_EQ(window().input().axis(motion.device, motion.axis), motion.value);
+
+    ASSERT_TRUE(filtered->setGamepadDeadZones({}));
+    EXPECT_FLOAT_EQ(filtered->input().axis(motion.device, motion.axis), motion.value);
+}
+
+GPU_TEST_F(Window, InputOverridesGamepadDeadZonesOnlyInTheSelectedWindow)
+{
+    using Gamepad = fungl::EventGamepad;
+    constexpr fungl::GamepadDeadZones defaults{.leftStick = 0.5F};
+    constexpr Gamepad motion{.type = Gamepad::Type::AxisMoved, .device = 42, .axis = Gamepad::Axis::LeftX, .value = 0.25F};
+    auto second = fungl::Window::create({.gamepadDeadZones = defaults});
+    ASSERT_TRUE(second) << second.error().message;
+    const QuietEventQueue quiet;
+    ASSERT_TRUE(window().setGamepadDeadZones(defaults));
+    window().sendEvent(motion);
+    second->sendEvent(motion);
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(second->processEvents());
+
+    const auto& input = window().input();
+    ASSERT_TRUE(window().setGamepadDeadZones(motion.device, {}));
+    EXPECT_TRUE(input.hasGamepadDeadZoneOverride(motion.device));
+    EXPECT_EQ(input.getGamepadDeadZones(), defaults);
+    EXPECT_FLOAT_EQ(input.axis(motion.device, motion.axis), motion.value);
+    EXPECT_FLOAT_EQ(second->input().axis(motion.device, motion.axis), 0);
+
+    window().clearGamepadDeadZones(motion.device);
+    EXPECT_FALSE(input.hasGamepadDeadZoneOverride(motion.device));
+    EXPECT_EQ(input.getGamepadDeadZones(motion.device), defaults);
+    EXPECT_FLOAT_EQ(input.axis(motion.device, motion.axis), 0);
+}
+
+GPU_TEST_F(Window, InputKeepsAllActiveGamepadAxesAcrossAnIdleWait)
+{
+    const QuietEventQueue quiet;
+    using Gamepad = fungl::EventGamepad;
+    using enum Gamepad::Axis;
+    constexpr std::uint32_t device = 42;
+    constexpr std::array axes{LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger};
+    const auto& input = window().input();
+
+    for (const auto axis : axes)
+    {
+        window().sendEvent(Gamepad{.type = Gamepad::Type::AxisMoved, .device = device, .axis = axis, .value = 1});
+    }
+
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_TRUE(std::ranges::equal(input.gamepadAxesChanged(device), axes, {}, &fungl::GamepadAxisState::axis));
+    ASSERT_EQ(window().waitEvents(0ms), false);
+    EXPECT_TRUE(std::empty(input.gamepadAxesChanged(device)));
+    EXPECT_TRUE(std::ranges::equal(input.gamepadAxesActive(device), axes, {}, &fungl::GamepadAxisState::axis));
+}
+
+GPU_TEST_F(Window, InputFollowsTheWindowAcrossMovesAndClearsOnClose)
+{
+    using Gamepad = fungl::EventGamepad;
+    constexpr auto button = Gamepad::Button::South;
+    constexpr std::uint32_t device = 42;
+
+    {
+        const QuietEventQueue quiet;
+        window().sendEvent(Gamepad{.type = Gamepad::Type::ButtonPressed, .device = device, .button = button});
+        ASSERT_TRUE(window().processEvents());
+    }
+
+    auto moved = std::move(window());
+    EXPECT_FALSE(window().input().held(device, button));
+    EXPECT_TRUE(moved.input().held(device, button));
+    EXPECT_TRUE(moved.input().pressed(device, button));
+    EXPECT_TRUE(std::ranges::equal(moved.input().gamepadButtonsHeld(device), std::array{button}));
+    moved.close();
+    EXPECT_FALSE(moved.input().held(device, button));
+    EXPECT_FALSE(moved.input().pressed(device, button));
+    EXPECT_TRUE(std::empty(moved.input().gamepadButtonsHeld(device)));
+}
+
+GPU_TEST_F(Window, WaitDispatchesTheNativeEventThatEndedIt)
+{
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_CLOSE_REQUESTED)) << SDL_GetError();
+    const auto ready = window().waitEvents();
+    ASSERT_TRUE(ready) << ready.error().message;
+    EXPECT_TRUE(*ready);
+    EXPECT_FALSE(window().isOpen());
+    EXPECT_EQ(window().waitEvents(), false);
+}
+
+GPU_TEST_F(Window, WaitTimesOutAndNonpositiveTimeoutsPoll)
+{
+    ASSERT_TRUE(window().processEvents());
+    const QuietEventQueue quiet;
+    EXPECT_EQ(window().waitEvents(0ms), false);
+    EXPECT_EQ(window().waitEvents(-1ms), false);
+    const auto start = std::chrono::steady_clock::now();
+    const auto ready = window().waitEvents(20ms);
+    ASSERT_TRUE(ready) << ready.error().message;
+    EXPECT_FALSE(*ready);
+    // A generous lower bound distinguishes waiting from just polling.
+    EXPECT_GE(std::chrono::steady_clock::now() - start, 10ms);
+}
+
+GPU_TEST_F(Window, WaitSeesQueuedWorkButOnlyDispatchesItsOwnWindow)
+{
+    auto second = fungl::Window::create();
+    ASSERT_TRUE(second) << second.error().message;
+    const QuietEventQueue quiet;
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(second->processEvents());
+    int delivered{};
+    second->handleEvent(countUnknownEvents(delivered));
+    second->sendEvent(fungl::EventWindow{});
+
+    EXPECT_EQ(window().waitEvents(1s), true);
+    EXPECT_EQ(delivered, 0);
+    EXPECT_EQ(second->waitEvents(), true);
+    EXPECT_EQ(delivered, 1);
+    EXPECT_EQ(window().waitEvents(0ms), false);
+}
+
+GPU_TEST_F(Window, WorkerWakesWaitWithoutDispatchingAnInputEvent)
+{
+    ASSERT_TRUE(window().processEvents());
+    const QuietEventQueue quiet;
+    int delivered{};
+    window().handleEvent([&delivered](const fungl::Event&) { ++delivered; });
+    auto worker = std::async(std::launch::async, fungl::RenderWindow::wakeEventLoop);
+    const auto ready = window().waitEvents(2s);
+    const auto posted = worker.get();
+    ASSERT_TRUE(posted) << posted.error().message;
+    ASSERT_TRUE(ready) << ready.error().message;
+    EXPECT_TRUE(*ready);
+    EXPECT_EQ(window().waitEvents(0ms), false);
+
+    // A wake posted before entering the wait must also be observed.
+    ASSERT_TRUE(fungl::RenderWindow::wakeEventLoop());
+    EXPECT_EQ(window().waitEvents(), true);
+    EXPECT_EQ(delivered, 0);
+}
+
+GPU_TEST_F(Window, WaitReportsDeferredRedrawFailureWithoutMoreInput)
+{
+    auto other = fungl::Window::create();
+    ASSERT_TRUE(other) << other.error().message;
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(other->processEvents());
+    window().handleEvent(
+        [this](const fungl::EventWindow& event)
+        {
+            if (event.type == fungl::EventWindow::Type::RedrawRequested)
+            {
+                window().close();
+                throw std::runtime_error{"redraw failed"};
+            }
+        });
+
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw)) << SDL_GetError();
+    // Drop the queued expose. Only the error from the synchronous redraw remains.
+    const QuietEventQueue quiet;
+    EXPECT_EQ(other->waitEvents(0ms), false);
+    const auto result = window().waitEvents();
+    ASSERT_FALSE(result);
+    EXPECT_EQ(result.error().code, fungl::ErrorCode::EventHandlerFailed);
+    EXPECT_EQ(result.error().message, "redraw failed");
+    EXPECT_EQ(window().waitEvents(0ms), false);
+}
+
+GPU_TEST_F(Window, UnhandledEventsReachOneFallbackAcrossWindows)
+{
+    auto other = fungl::Window::create();
+    ASSERT_TRUE(other) << other.error().message;
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(other->processEvents());
+    const auto type = SDL_RegisterEvents(1);
+    ASSERT_NE(type, 0U);
+    std::vector<Sint32> received;
+    window().setUnhandledEventHandler([&received](const fungl::NativeEvent& event) { recordUnhandled(event, received); });
+
+    ASSERT_TRUE(pushUserEvent({.type = type, .code = 1}));
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_MINIMIZED));
+    ASSERT_TRUE(pushWindowEvent(SDL_EVENT_WINDOW_EXPOSED, SynchronousRedraw));
+    ASSERT_TRUE(fungl::Window::wakeEventLoop());
+    ASSERT_TRUE(pushUserEvent({.type = SDL_EVENT_USER, .code = 2}));
+    EXPECT_EQ(other->waitEvents(1s), true);
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_EQ(received, (std::vector<Sint32>{1, 2}));
+
+    auto moved = std::move(window());
+    ASSERT_TRUE(pushUserEvent({.type = type, .code = 3}));
+    ASSERT_TRUE(other->processEvents());
+    moved.close();
+    ASSERT_TRUE(pushUserEvent({.type = type, .code = 4}));
+    ASSERT_TRUE(other->processEvents());
+    EXPECT_EQ(received, (std::vector<Sint32>{1, 2, 3}));
+}
+
+GPU_TEST_F(Window, UnhandledEventCallbackCanReplaceAndClearItself)
+{
+    const auto type = SDL_RegisterEvents(1);
+    ASSERT_NE(type, 0U);
+    const QuietEventQueue quiet;
+    std::vector<Sint32> received;
+    window().setUnhandledEventHandler(
+        [this, &received, first = std::make_unique<Sint32>()](const fungl::NativeEvent& event)
+        {
+            if (const auto* value = event.as<SDL_Event>())
+            {
+                *first = value->user.code;
+            }
+
+            window().setUnhandledEventHandler(
+                [this, &received](const fungl::NativeEvent& next)
+                {
+                    window().setUnhandledEventHandler(nullptr);
+                    recordUnhandled(next, received);
+                });
+            // The first callback's capture must survive replacement until it returns.
+            received.push_back(*first);
+        });
+
+    for (const auto code : {1, 2, 3})
+    {
+        ASSERT_TRUE(pushUserEvent({.type = type, .code = code}));
+    }
+
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_EQ(received, (std::vector<Sint32>{1, 2}));
+}
+
+GPU_TEST_F(Window, UnhandledEventFailuresPreserveQueuedInput)
+{
+    const auto type = SDL_RegisterEvents(1);
+    ASSERT_NE(type, 0U);
+    ASSERT_TRUE(window().processEvents());
+    const QuietEventQueue quiet;
+    int delivered{};
+    window().handleEvent(countUnknownEvents(delivered));
+    window().setUnhandledEventHandler(
+        [calls = 0](const fungl::NativeEvent&) mutable -> std::expected<void, fungl::Error>
+        {
+            if (++calls == 1)
+            {
+                return std::unexpected{fungl::Error{.code = fungl::ErrorCode::InvalidOperation, .message = "declined"}};
+            }
+
+            throw std::runtime_error{"callback failed"};
+        });
+
+    ASSERT_TRUE(pushUserEvent({.type = type, .code = 1}));
+    ASSERT_TRUE(pushUserEvent({.type = type, .code = 2}));
+    const auto first = window().waitEvents();
+    ASSERT_FALSE(first);
+    EXPECT_EQ(first.error().code, fungl::ErrorCode::InvalidOperation);
+    EXPECT_EQ(first.error().message, "declined");
+    window().sendEvent(fungl::EventWindow{});
+    const auto second = window().processEvents();
+    ASSERT_FALSE(second);
+    EXPECT_EQ(second.error().code, fungl::ErrorCode::EventHandlerFailed);
+    EXPECT_EQ(second.error().message, "callback failed");
+    EXPECT_EQ(delivered, 0);
+    EXPECT_EQ(window().waitEvents(), true);
+    EXPECT_EQ(delivered, 1);
 }
 
 GPU_TEST_F(Window, QuitDoesNotDuplicateACloseQueuedAfterInput)

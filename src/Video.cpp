@@ -29,8 +29,49 @@ namespace fungl::detail
         {
             if (initialized_)
             {
+                // Finish any worker post before SDL tears down its event queue.
+                {
+                    const std::scoped_lock lock{WakeMutex};
+                    --Users;
+                }
+
                 SDL_QuitSubSystem(Subsystems);
             }
+        }
+
+        [[nodiscard]] static auto wakeEventLoop() -> std::expected<void, Error>
+        {
+            std::unique_lock lock{WakeMutex};
+
+            if (Users == 0)
+            {
+                return {};
+            }
+
+            if (WakeType == 0)
+            {
+                lock.unlock();
+                return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "No SDL user event available for waking the loop"}};
+            }
+
+            // Bypass application filters and watches on the posting thread.
+            SDL_Event event{};
+            event.user.type = WakeType;
+            event.user.data1 = &WakeType;
+
+            if (SDL_PeepEvents(&event, 1, SDL_ADDEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) != 1)
+            {
+                lock.unlock();
+                return SDLError(ErrorCode::WindowOperationFailed, "SDL_PeepEvents");
+            }
+
+            return {};
+        }
+
+        // Match our own posts even when a host uses a bare SDL_EVENT_USER.
+        [[nodiscard]] static auto isWakeEvent(const SDL_Event& event) noexcept -> bool
+        {
+            return event.type == WakeType && WakeType != 0 && event.user.data1 == &WakeType;
         }
 
         Video(const Video&) = delete;
@@ -45,8 +86,21 @@ namespace fungl::detail
     private:
         static constexpr auto Subsystems = SDL_INIT_VIDEO | SDL_INIT_GAMEPAD;
 
-        Video() = default;
+        Video()
+        {
+            const std::scoped_lock lock{WakeMutex};
 
+            if (WakeType == 0)
+            {
+                WakeType = SDL_RegisterEvents(1);
+            }
+
+            ++Users;
+        }
+
+        inline static std::mutex WakeMutex;
+        inline static Uint32 WakeType{};
+        inline static unsigned int Users{};
         bool initialized_{true};
     };
 }

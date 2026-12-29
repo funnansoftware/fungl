@@ -9,6 +9,7 @@ import :context;
 import :error;
 import :events;
 import :graphics;
+import :input_state;
 import :release_window;
 import :renderer;
 import :render_surface;
@@ -43,11 +44,14 @@ namespace fungl
 {
     struct RenderWindow::Surface : detail::RenderSurface
     {
+        static constexpr int SynchronousRedraw = 1;
+
         detail::ClaimedWindow window;
         const SDL_WindowID id{SDL_GetWindowID(window.get())};
         std::weak_ptr<Surface> watchTarget;
         std::shared_ptr<EventHandler> handler;
         std::vector<Event> events;
+        InputState input;
         std::expected<void, Error> redrawResult;
         // When display() last finished.
         std::chrono::steady_clock::time_point displayed;
@@ -71,6 +75,12 @@ namespace fungl
                 if (context->focused == id)
                 {
                     context->focused = 0;
+                }
+
+                if (context->unhandledOwner == id)
+                {
+                    context->unhandledOwner = 0;
+                    context->unhandledHandler = nullptr;
                 }
             }
         }
@@ -149,9 +159,7 @@ namespace fungl
         // A modal resize can block SDL_PollEvent until the user lets go of the border.
         static auto SDLCALL watch(void* userdata, SDL_Event* event) noexcept -> bool
         {
-            constexpr int synchronousRedraw = 1;
-
-            if (event->type != SDL_EVENT_WINDOW_EXPOSED || event->window.data1 != synchronousRedraw || !SDL_IsMainThread())
+            if (event->type != SDL_EVENT_WINDOW_EXPOSED || event->window.data1 != SynchronousRedraw || !SDL_IsMainThread())
             {
                 return true;
             }

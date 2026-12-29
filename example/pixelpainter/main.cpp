@@ -173,17 +173,6 @@ auto main() -> int
 
     while (window->isOpen())
     {
-        if (auto processed = window->processEvents(); !processed)
-        {
-            std::cerr << processed.error().message << '\n';
-            return 1;
-        }
-
-        if (!window->isOpen())
-        {
-            break;
-        }
-
         // Upload at most once per frame. The canvas and preview share one sprite.
         if (auto uploaded = Upload(painter); !uploaded)
         {
@@ -191,11 +180,26 @@ auto main() -> int
             return 1;
         }
 
+        const bool showingStatus = std::chrono::steady_clock::now() < painter.statusUntil;
         view.draw(*window, layout, painter);
 
         if (auto presented = window->display(); !presented)
         {
             std::cerr << presented.error().message << '\n';
+            return 1;
+        }
+
+        // A message that expired during display() needs an immediate redraw.
+        std::optional<std::chrono::milliseconds> timeout;
+
+        if (showingStatus)
+        {
+            timeout = std::chrono::ceil<std::chrono::milliseconds>(painter.statusUntil - std::chrono::steady_clock::now());
+        }
+
+        if (auto waited = window->waitEvents(timeout); !waited)
+        {
+            std::cerr << waited.error().message << '\n';
             return 1;
         }
     }

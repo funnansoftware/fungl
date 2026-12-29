@@ -41,21 +41,10 @@ EM_JS(int, shipSelection, (), {
 
 namespace
 {
-    auto RegisterHandlers(fungl::Window& window, Game& game, Controls& controls, bool& load) -> void
+    auto RegisterHandlers(fungl::Window& window, Game& game, Controls& controls) -> void
     {
-        using Keyboard = fungl::EventKeyboard;
         using WindowEvent = fungl::EventWindow;
         window.handleEvent(
-            [&](const Keyboard& key)
-            {
-                controls.handle(key);
-
-                if (game.state().phase == Flight::Phase::Ready && key.type == Keyboard::Type::Pressed && !key.repeat && key.key == Keyboard::Key::L)
-                {
-                    load = true;
-                }
-            },
-            [&](const fungl::EventGamepad& pad) { controls.handle(pad); },
             [&](const WindowEvent& event)
             {
                 if (event.type == WindowEvent::Type::Closed)
@@ -71,7 +60,8 @@ namespace
                         game.pause();
                     }
                 }
-            });
+            },
+            [&](const fungl::EventGamepad& pad) { controls.handle(pad, window.input()); });
     }
 
     [[nodiscard]] auto ReloadShip(Ship& ship, const std::filesystem::path& path, const fungl::Texture& sheet) -> std::string_view
@@ -88,14 +78,16 @@ namespace
         return "CUSTOM SHIP   L TO RELOAD";
     }
 
-    auto ApplyControls(Game& game, Controls& controls) -> void
+    auto ApplyControls(Game& game, Controls& controls, const fungl::InputState& input) -> void
     {
-        if (controls.takePause())
+        using Key = fungl::EventKeyboard::Key;
+
+        if (controls.takePause() || input.pressed(Key::P) || input.pressed(Key::Escape))
         {
             game.pause();
         }
 
-        if (controls.takeStart())
+        if (controls.takeStart() || input.pressed(Key::Space) || input.pressed(Key::Enter))
         {
             game.start();
         }
@@ -118,7 +110,8 @@ try
     const std::span args{argv, static_cast<std::size_t>(argc)};
     const std::filesystem::path path = argc == 2 ? std::filesystem::path{args.back()} : std::filesystem::path{};
 
-    auto window = fungl::Window::create({.logicalSize = Game::Playfield});
+    constexpr float leftStickDeadZone = 0.2F;
+    auto window = fungl::Window::create({.logicalSize = Game::Playfield, .gamepadDeadZones = {.leftStick = leftStickDeadZone}});
 
     if (!window)
     {
@@ -153,8 +146,7 @@ try
     View view{*window, *sky, *ship, *sheet};
     Game game;
     Controls controls;
-    bool load{};
-    RegisterHandlers(*window, game, controls, load);
+    RegisterHandlers(*window, game, controls);
 
     using Clock = std::chrono::steady_clock;
     auto previous = Clock::now();
@@ -178,27 +170,32 @@ try
             break;
         }
 
+        const auto& input = window->input();
+        const bool loadRequested = game.state().phase == Flight::Phase::Ready && input.pressed(fungl::EventKeyboard::Key::L);
+
 #ifdef __EMSCRIPTEN__
-        if (std::exchange(load, false))
+        if (loadRequested)
         {
             chooseShip();
         }
 
         const int selection = shipSelection();
-        load = selection == 1;
+        const bool load = selection == 1;
 
         if (selection < 0)
         {
             notice = "COULD NOT READ PNG   L TO RETRY";
         }
+#else
+        const bool load = loadRequested;
 #endif
 
-        if (std::exchange(load, false))
+        if (load)
         {
             notice = ReloadShip(*ship, path, *sheet);
         }
 
-        ApplyControls(game, controls);
+        ApplyControls(game, controls, input);
 
         const auto now = Clock::now();
         constexpr float maxTimeStep = 0.05F;
@@ -210,7 +207,7 @@ try
             time += seconds;
         }
 
-        game.update(seconds, controls.direction());
+        game.update(seconds, controls.direction(input));
 
         if (auto animated = ship->update(game.state(), time); !animated)
         {

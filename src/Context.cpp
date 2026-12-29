@@ -27,14 +27,16 @@ namespace fungl::detail
         std::unordered_map<SDL_JoystickID, Gamepad> gamepads;
         SDL_WindowID focused{};
         bool scanGamepads{};
+        SDL_WindowID unhandledOwner{};
+        std::shared_ptr<RenderWindow::UnhandledEventHandler> unhandledHandler;
 
-        [[nodiscard]] auto pollEvents() -> std::expected<void, Error>;
+        [[nodiscard]] auto pumpEvents(std::optional<std::chrono::milliseconds> timeout) -> std::expected<bool, Error>;
+        [[nodiscard]] auto routeEvent(const SDL_Event& event) -> std::expected<void, Error>;
         [[nodiscard]] auto connectExistingGamepads() -> std::expected<void, Error>;
         [[nodiscard]] auto routeGamepad(EventGamepad event) -> std::expected<void, Error>;
         [[nodiscard]] auto routeResize(SDL_WindowID id) const -> std::expected<void, Error>;
         auto routeText(const SDL_TextInputEvent& event) const -> void;
-        // Ignores events that report no window state.
-        auto routeWindowState(const SDL_Event& event) const -> void;
+        [[nodiscard]] auto routeUnhandled(const SDL_Event& event) const -> std::expected<void, Error>;
         auto requestQuit() -> void;
         [[nodiscard]] auto findWindow(SDL_WindowID id) const -> Surface*;
 

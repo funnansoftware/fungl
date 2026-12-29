@@ -8,6 +8,9 @@ import std;
 import :error;
 export import :event_handler;
 import :events;
+import :gamepad_dead_zones;
+import :input_state;
+import :native_event;
 import :overloaded;
 import :present_mode;
 import :render_target;
@@ -50,7 +53,7 @@ export namespace fungl
         [[nodiscard]] auto supportsPresentMode(PresentMode mode) const noexcept -> bool;
         // An unsupported mode reports an error and keeps the current mode.
         [[nodiscard]] auto setPresentMode(PresentMode mode) -> std::expected<void, Error>;
-        // SDL shares one cursor across the application's windows.
+        // Cursor visibility is shared across the application's windows.
         [[nodiscard]] auto setCursorVisible(bool visible) const -> std::expected<void, Error>;
         // Hides the cursor and reports unbounded motion through EventMouse::delta.
         [[nodiscard]] auto setRelativeMouse(bool enabled) -> std::expected<void, Error>;
@@ -61,7 +64,59 @@ export namespace fungl
         [[nodiscard]] auto setClipboardText(std::string_view text) const -> std::expected<void, Error>;
 
         [[nodiscard]] auto processEvents() -> std::expected<void, Error>;
+        // Wait for activity on the shared queue, then dispatch this window's pending events.
+        // False on timeout or a closed window. A nonpositive timeout polls without blocking.
+        [[nodiscard]] auto waitEvents(std::optional<std::chrono::milliseconds> timeout = std::nullopt) -> std::expected<bool, Error>;
+        // May be called from any thread. No window reference or user event is needed.
+        [[nodiscard]] static auto wakeEventLoop() -> std::expected<void, Error>;
         auto sendEvent(const Event& e) -> void;
+        // Updated before each event handler. Presses and releases last until the next poll or wait.
+        [[nodiscard]] auto input() const noexcept -> const InputState&;
+        // Set defaults or override one device. Events keep their original values.
+        [[nodiscard]] auto setGamepadDeadZones(GamepadDeadZones zones) -> std::expected<void, Error>;
+        [[nodiscard]] auto setGamepadDeadZones(std::uint32_t device, GamepadDeadZones zones) -> std::expected<void, Error>;
+        auto clearGamepadDeadZones(std::uint32_t device) noexcept -> void;
+
+        // One fallback for the shared pump, owned by this window.
+        auto setUnhandledEventHandler(std::nullptr_t) -> void;
+
+        template <typename F>
+            requires std::invocable<F&, const NativeEvent&>
+                     && (std::is_void_v<std::invoke_result_t<F&, const NativeEvent&>>
+                         || std::is_invocable_r_v<std::expected<void, Error>, F&, const NativeEvent&>)
+        auto setUnhandledEventHandler(F handler) -> void
+        {
+            if (!isOpen() || detail::IsEmptyHandler(handler))
+            {
+                setUnhandledEventHandler(nullptr);
+                return;
+            }
+
+#ifndef __cpp_lib_move_only_function
+            // Only the std::function fallback needs a copyable target.
+            if constexpr (!std::is_copy_constructible_v<F>)
+            {
+                auto callback = std::make_shared<F>(std::move(handler));
+                setUnhandledEventHandler([callback = std::move(callback)](const NativeEvent& event) { return std::invoke(*callback, event); });
+            }
+            else
+#endif
+            {
+                installUnhandledEventHandler(
+                    [callback = std::move_if_noexcept(handler)](const NativeEvent& event) mutable -> std::expected<void, Error>
+                    {
+                        if constexpr (std::is_void_v<std::invoke_result_t<F&, const NativeEvent&>>)
+                        {
+                            std::invoke(callback, event);
+                            return {};
+                        }
+                        else
+                        {
+                            return std::invoke(callback, event);
+                        }
+                    });
+            }
+        }
 
         auto handleEvent(std::nullptr_t) noexcept -> void;
 
@@ -99,14 +154,18 @@ export namespace fungl
 
         struct Surface;
         [[nodiscard]] auto windowSurface() const noexcept -> std::shared_ptr<Surface>;
+        [[nodiscard]] auto dispatchEvents(const std::shared_ptr<Surface>& surface) -> std::expected<void, Error>;
 
 #ifndef __cpp_lib_move_only_function
         using EventHandler = std::function<std::expected<bool, Error>(const Event&)>;
+        using UnhandledEventHandler = std::function<std::expected<void, Error>(const NativeEvent&)>;
 #else
         using EventHandler = std::move_only_function<std::expected<bool, Error>(const Event&)>;
+        using UnhandledEventHandler = std::move_only_function<std::expected<void, Error>(const NativeEvent&)>;
 #endif
         explicit RenderWindow(std::shared_ptr<Surface> surface) noexcept;
         auto setEventHandler(EventHandler handler) -> void;
+        auto installUnhandledEventHandler(UnhandledEventHandler handler) -> void;
 
         template <detail::EventHandler F>
         auto installEventHandler(F&& f) -> void

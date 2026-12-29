@@ -169,6 +169,7 @@ GPU_TEST_F(EventGamepad, NewWindowReceivesExistingConnections)
     ASSERT_TRUE(second->processEvents());
     ASSERT_EQ(std::size(events), 1U);
     EXPECT_EQ(events.front().type, Event::Type::Connected);
+    EXPECT_TRUE(std::ranges::contains(second->input().gamepads(), device()));
 }
 
 GPU_TEST_F(EventGamepad, IgnoresInputWhileNoWindowHasFocus)
@@ -221,5 +222,6 @@ GPU_TEST_F(EventGamepad, NormalizesSignedSticksAndUnipolarTriggers)
         EXPECT_EQ(event.type, Event::Type::AxisMoved);
         EXPECT_EQ(event.axis, axis);
         EXPECT_FLOAT_EQ(event.value, value);
+        EXPECT_FLOAT_EQ(window().input().axis(device(), axis), value);
     }
 }

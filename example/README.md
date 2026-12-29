@@ -195,12 +195,13 @@ Press Ctrl+C in the terminal to stop the server.
   `labels.counter.text` updates its measured width and the next draw.
 - **Pixel Painter** [edits the pixels](pixelpainter/Painter.cpp) of a `fungl::Image`.
   After an edit, [the main loop](pixelpainter/main.cpp) updates the texture.
+  Between frames it waits for events, with a timeout while the export message is visible.
   The [view](pixelpainter/View.cpp) draws the same sprite at two scales using
   `fungl::RenderState`. The canvas shares its transform with a retained checkerboard.
   [PNG export](pixelpainter/exportPng.cpp) reads the original image using
   `savePng` on desktop or `encodePng` in the browser.
-- **Meteor Courier** converts [keyboard and controller events](meteorcourier/Controls.cpp)
-  into one steering direction. The [game loop](meteorcourier/Game.cpp) handles
+- **Meteor Courier** [queries held keys, D-pad buttons and stick axes](meteorcourier/Controls.cpp)
+  through `window.input()` to steer. The [game loop](meteorcourier/Game.cpp) handles
   collisions in fixed coordinates. The [ship](meteorcourier/Ship.cpp) groups
   its hull and exhaust under one scene root so they bank together. Only the
   flame changes frames. The [window](meteorcourier/main.cpp) uses
