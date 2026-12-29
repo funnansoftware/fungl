@@ -145,9 +145,10 @@ Submit a `RenderList` directly to a `RenderTarget`. Lists fall outside the `Draw
 concept to keep retained references out of the contiguous triangle view and prevent
 nested lists or cycles. Each target observes the revision it captured.
 
-Snapshots share texture handles. If a retained sprite uses a render texture, call
-`display()` on that texture before displaying the receiving target. The sprite sees
-the new pixels without a list edit.
+Snapshots share texture handles. A [full or partial texture update](../README.md#updating-a-texture)
+changes the pixels a retained sprite draws without a list edit. If the sprite
+uses a render texture, call `display()` on that texture before displaying the
+receiving target.
 
 ## Drawing a collection owned by another library
 

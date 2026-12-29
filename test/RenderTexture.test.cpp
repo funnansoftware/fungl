@@ -87,6 +87,9 @@ GPU_TEST(RenderTexture, ATextureCopyCannotOverwriteTheTarget)
     const auto rejected = copy.update(*image);
     ASSERT_FALSE(rejected);
     EXPECT_EQ(rejected.error().code, fungl::ErrorCode::InvalidOperation);
+    const auto partial = copy.update(*image, {.width = 1, .height = 1});
+    ASSERT_FALSE(partial);
+    EXPECT_EQ(partial.error().code, fungl::ErrorCode::InvalidOperation);
 }
 
 GPU_TEST(RenderTexture, RejectsSamplingItsOwnOutputAndRecovers)

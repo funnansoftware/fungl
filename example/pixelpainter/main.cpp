@@ -91,24 +91,29 @@ namespace
         }
     }
 
-    // Create the texture once, then replace its pixels when they change.
+    // Keep pending edits until the upload succeeds.
     [[nodiscard]] auto Upload(Painter& painter) -> std::expected<void, fungl::Error>
     {
-        const bool changed = std::exchange(painter.changed, false);
-
-        if (painter.texture)
+        if (!painter.texture)
         {
-            return changed ? painter.texture->update(painter.image) : std::expected<void, fungl::Error>{};
+            auto texture = fungl::Texture::create(painter.image);
+
+            if (!texture)
+            {
+                return std::unexpected{std::move(texture.error())};
+            }
+
+            painter.texture = std::move(*texture);
+        }
+        else if (painter.dirty)
+        {
+            if (auto updated = painter.texture->update(painter.image, *painter.dirty); !updated)
+            {
+                return updated;
+            }
         }
 
-        auto texture = fungl::Texture::create(painter.image);
-
-        if (!texture)
-        {
-            return std::unexpected{std::move(texture.error())};
-        }
-
-        painter.texture = std::move(*texture);
+        painter.dirty.reset();
         return {};
     }
 }

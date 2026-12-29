@@ -352,17 +352,20 @@ namespace
 
         auto prepareTexture() -> void
         {
-            constexpr std::array pixels{
-                fungl::Pixel{.r = 255, .g = 0, .b = 0},
-                fungl::Pixel{.r = 0, .g = 255, .b = 0},
-                fungl::Pixel{.r = 0, .g = 0, .b = 255},
-                fungl::Pixel{.r = 255, .g = 255, .b = 255, .a = 128},
-            };
-
-            const auto image = fungl::Image::create(fungl::Size{.width = 2, .height = 2}, pixels);
+            // The WebGPU runner checks both rows of an odd-width upload and the untouched right column.
+            constexpr fungl::Size size{.width = 2, .height = 2};
+            constexpr std::array initial{fungl::Pixel{}, fungl::Pixel{.g = 255}, fungl::Pixel{},
+                                         fungl::Pixel{.r = 255, .g = 255, .b = 255, .a = 128}};
+            const auto image = fungl::Image::create(size, initial);
             ASSERT_TRUE(image) << image.error().message;
             auto texture = fungl::Texture::create(*image);
             ASSERT_TRUE(texture) << texture.error().message;
+
+            constexpr std::array left{fungl::Pixel{.r = 255}, fungl::Pixel{}, fungl::Pixel{.b = 255}, fungl::Pixel{}};
+            const auto source = fungl::Image::create(size, left);
+            ASSERT_TRUE(source) << source.error().message;
+            const auto updated = texture->update(*source, {.width = 1, .height = size.height});
+            ASSERT_TRUE(updated) << updated.error().message;
             texture_.emplace(std::move(*texture));
         }
 

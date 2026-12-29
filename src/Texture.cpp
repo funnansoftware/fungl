@@ -9,6 +9,7 @@ import :context;
 import :pixel;
 import :sdl_deleter;
 import :sdl_error;
+import :texture_rect;
 import :texture_resource;
 import :texture_upload;
 
@@ -79,6 +80,12 @@ namespace fungl
 
     auto Texture::update(const Image& image) -> std::expected<void, Error>
     {
+        const auto [width, height] = image.size();
+        return update(image, {.width = width, .height = height});
+    }
+
+    auto Texture::update(const Image& image, TextureRect region) -> std::expected<void, Error>
+    {
         if (!resource_)
         {
             return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Cannot update a moved-from texture"}};
@@ -94,12 +101,22 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::InvalidImage, .message = "The image size must match the texture size"}};
         }
 
+        const auto [width, height] = resource_->size;
+
+        if (region.x < 0 || region.y < 0 || region.width <= 0 || region.height <= 0 || region.x > width - region.width
+            || region.y > height - region.height)
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidImage, .message = "The update region must be nonempty and inside the texture"}};
+        }
+
         constexpr auto code = ErrorCode::TextureUpdateFailed;
         auto* device = resource_->device.get();
+        const detail::TextureUpload<Pixel> upload{.size = image.size(), .region = region, .pixels = image.pixels()};
+        const auto bytes = upload.bytes();
 
-        if (!resource_->transfer)
+        if (bytes > resource_->transferBytes)
         {
-            auto transfer = detail::CreateTextureTransfer<Pixel>(device, resource_->size, code);
+            auto transfer = detail::CreateTextureTransfer(device, bytes, code);
 
             if (!transfer)
             {
@@ -107,6 +124,7 @@ namespace fungl
             }
 
             resource_->transfer = std::move(*transfer);
+            resource_->transferBytes = bytes;
         }
 
         std::unique_ptr<SDL_GPUCommandBuffer, detail::SDLDeleter<SDL_CancelGPUCommandBuffer>> commands{SDL_AcquireGPUCommandBuffer(device)};
@@ -116,9 +134,7 @@ namespace fungl
             return detail::SDLError(code, "SDL_AcquireGPUCommandBuffer");
         }
 
-        // Earlier frames may still use the texture and the staging buffer, and every texel is rewritten.
-        if (auto copied = detail::CopyPixels(device, commands.get(), resource_->transfer.get(), resource_->texture.get(), resource_->size,
-                                             image.pixels(), true, code);
+        if (auto copied = detail::CopyPixels(device, commands.get(), resource_->transfer.get(), resource_->texture.get(), upload, true, code);
             !copied)
         {
             return std::unexpected{std::move(copied.error())};

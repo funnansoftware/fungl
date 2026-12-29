@@ -1135,21 +1135,36 @@ sprite or draw list that holds a copy.
 
 ### Updating a texture
 
-`Texture::update` replaces the pixels in place. The new image must have the
-same size as the texture.
+`texture.update(image)` replaces all the pixels in an uploaded texture.
+To copy just part of the image, pass a [`TextureRect`](src/TextureRect.ixx)
+as the second argument. Both forms take an image the same size as the
+texture. You can keep editing a single image without cropping it for each
+upload.
 
 ```cpp
-if (auto updated = texture.update(image); !updated)
+// Copy columns 4 through 8 and rows 3 through 5 to the same location.
+constexpr fungl::TextureRect edited{.x = 4, .y = 3, .width = 5, .height = 3};
+
+if (auto updated = texture.update(image, edited); !updated)
 {
     std::cerr << updated.error().message << '\n';
 }
 ```
 
-Every copy of the texture shares the new pixels, including sprites held by a
-`RenderList`, which you do not need to add again. Frames presented afterwards
-show them, even draws recorded before the update and a frame redrawn during a
-resize. A mismatched image reports `InvalidImage` and keeps the old pixels. A
-failed upload reports `TextureUpdateFailed`.
+Coordinates start at the top left. Pixels outside the rectangle keep their
+previous values, even if those pixels differ in the image. The rectangle
+must have positive width and height and fit entirely inside the texture,
+even when sampling uses `Repeat`. An invalid rectangle or mismatched image
+returns `InvalidImage` before any pixels change. Updating a moved-from
+texture or a render texture's output returns `InvalidOperation`. A failed
+GPU upload returns `TextureUpdateFailed`.
+
+Every copy of the texture shares the new pixels. Frames presented afterwards
+show them, including draws recorded before the update and frames redrawn
+during a resize. Sprites in a `RenderList` need no new entries.
+[Pixel Painter](example/pixelpainter/main.cpp) combines all edits since the
+last upload into one rectangle and draws the canvas and preview from the
+same texture.
 
 ### Filtering and wrapping
 
@@ -1952,8 +1967,9 @@ The triangle test checks blend order, clearing, triangle gradient, line thicknes
 rectangle corners and all four outlines, including the translucent join
 at the triangle's tip. It samples the foreground, gaps and accent in multiline
 UTF-8 text and checks sprite cropping, tint, alpha blending, flipping and
-rotation around an off-center origin. The rotated sprite comes from a render
-texture with a transparent background. The test also checks that a frame with
+rotation around an off-center origin. It checks both columns of a 2 × 2
+texture after a [one-column update](#updating-a-texture). The rotated sprite
+comes from a render texture with a transparent background. The test also checks that a frame with
 5,001 texture runs reaches the screen. At the fragment uniform limit, the runner
 samples two six-box scenes. One fits only after grouping draws by color.
 The other fits only when the renderer falls back to painter order.

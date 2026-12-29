@@ -11,6 +11,7 @@ import :pixel;
 import :sdl_deleter;
 import :sdl_error;
 import :size;
+import :texture_rect;
 
 namespace fungl::detail
 {
@@ -48,57 +49,84 @@ namespace fungl::detail
         return (static_cast<Uint32>(width) + alignment - 1) / alignment * alignment;
     }
 
-    // Fill a mapped transfer buffer with the padded rows of a texture.
+    // The image stride, transfer pitch and destination width can all differ.
     template <typename T>
         requires(std::same_as<T, Pixel> || std::same_as<T, std::uint8_t>)
-    extern auto WriteRows(std::span<Uint8> buffer, Size size, std::span<const T> pixels) noexcept -> void
+    // Texture.cpp also constructs uploads for updates.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
+    struct TextureUpload
     {
-        const std::size_t pitch = std::size_t{TextureWidth<T>(size.width)} * sizeof(T);
-        const std::size_t rowBytes = static_cast<std::size_t>(size.width) * sizeof(T);
-        const auto height = static_cast<std::size_t>(size.height);
-        const auto bytes = std::as_bytes(pixels);
+        Size size;
+        TextureRect region;
+        std::span<const T> pixels;
 
-        for (std::size_t y = 0; y < height; ++y)
+        [[nodiscard]] auto width() const noexcept -> Uint32
         {
-            const auto sourceRow = bytes.subspan(y * rowBytes, rowBytes);
-            const auto row = buffer.subspan(y * pitch, pitch);
-            std::memcpy(std::data(row), std::data(sourceRow), rowBytes);
+            // Only an edit touching the right edge can replace the texture's filter padding.
+            return region.x == size.width - region.width ? TextureWidth<T>(size.width) - static_cast<Uint32>(region.x)
+                                                         : static_cast<Uint32>(region.width);
+        }
 
-            if constexpr (std::same_as<T, Pixel>)
+        [[nodiscard]] auto pitch() const noexcept -> Uint32
+        {
+#ifdef __EMSCRIPTEN__
+            // SDL's WebGPU backend reads tightly packed rows and realigns them internally.
+            return width();
+#else
+            return TextureWidth<T>(static_cast<int>(width()));
+#endif
+        }
+
+        [[nodiscard]] auto bytes() const noexcept -> Uint32
+        {
+            // Both dimension limits are multiples of the alignment and fit in a 32-bit transfer.
+            static_assert(MaxTextureDimension <= std::numeric_limits<Uint32>::max() / sizeof(T) / MaxTextureDimension);
+            return pitch() * static_cast<Uint32>(sizeof(T)) * static_cast<Uint32>(region.height);
+        }
+
+        auto writeRows(std::span<Uint8> buffer) const noexcept -> void
+        {
+            const auto stride = static_cast<std::size_t>(size.width);
+            const auto start = (static_cast<std::size_t>(region.y) * stride) + static_cast<std::size_t>(region.x);
+            const auto rowBytes = std::size_t{width()} * sizeof(T);
+            const auto pitchBytes = std::size_t{pitch()} * sizeof(T);
+            const auto height = static_cast<std::size_t>(region.height);
+
+            for (std::size_t y = 0; y < height; ++y)
             {
-                // Repeat the last pixel so linear filtering does not blend the edge into empty padding.
-                const auto last = sourceRow.last(sizeof(T));
+                const auto source = pixels.subspan(start + (y * stride), static_cast<std::size_t>(region.width));
+                const auto row = buffer.subspan(y * pitchBytes, rowBytes);
+                std::memcpy(std::data(row), std::data(source), source.size_bytes());
 
-                for (std::size_t x = rowBytes; x < pitch; x += sizeof(T))
+                if constexpr (std::same_as<T, Pixel>)
                 {
-                    std::memcpy(std::data(row.subspan(x, sizeof(T))), std::data(last), sizeof(T));
+                    // Repeat the last pixel so linear filtering never blends the edge with stale padding.
+                    for (auto x = source.size_bytes(); x < rowBytes; x += sizeof(T))
+                    {
+                        std::memcpy(std::data(row.subspan(x, sizeof(T))), &source.back(), sizeof(T));
+                    }
+                }
+                else
+                {
+                    std::ranges::fill(row.subspan(source.size_bytes()), Uint8{});
                 }
             }
-            else
-            {
-                std::ranges::fill(row.subspan(rowBytes), Uint8{});
-            }
         }
-    }
+    };
 
-    // Write the pixels to a transfer buffer and record their copy to the texture.
-    // Cycle both when earlier commands may still use them.
     template <typename T>
-        requires(std::same_as<T, Pixel> || std::same_as<T, std::uint8_t>)
     [[nodiscard]] extern auto CopyPixels(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, SDL_GPUTransferBuffer* transfer,
-                                         SDL_GPUTexture* texture, Size size, std::span<const T> pixels, bool cycle, ErrorCode code)
+                                         SDL_GPUTexture* texture, const TextureUpload<T>& upload, bool reuseTransfer, ErrorCode code)
         -> std::expected<void, Error>
     {
-        const Uint32 width = TextureWidth<T>(size.width);
-        const auto height = static_cast<Uint32>(size.height);
-        auto* mapped = static_cast<Uint8*>(SDL_MapGPUTransferBuffer(device, transfer, cycle));
+        auto* mapped = static_cast<Uint8*>(SDL_MapGPUTransferBuffer(device, transfer, reuseTransfer));
 
         if (mapped == nullptr)
         {
             return SDLError(code, "SDL_MapGPUTransferBuffer");
         }
 
-        WriteRows(std::span{mapped, std::size_t{width} * sizeof(T) * height}, size, pixels);
+        upload.writeRows(std::span{mapped, upload.bytes()});
         SDL_UnmapGPUTransferBuffer(device, transfer);
         const CopyPass pass{SDL_BeginGPUCopyPass(commands)};
 
@@ -107,21 +135,43 @@ namespace fungl::detail
             return SDLError(code, "SDL_BeginGPUCopyPass");
         }
 
-        const SDL_GPUTextureTransferInfo source{.transfer_buffer = transfer, .offset = 0, .pixels_per_row = width, .rows_per_layer = height};
-        const SDL_GPUTextureRegion destination{
-            .texture = texture, .mip_level = 0, .layer = 0, .x = 0, .y = 0, .z = 0, .w = width, .h = height, .d = 1};
-        SDL_UploadToGPUTexture(pass.get(), &source, &destination, cycle);
+        const auto [x, y, width, height] = upload.region;
+        const SDL_GPUTextureTransferInfo source{
+            .transfer_buffer = transfer, .offset = 0, .pixels_per_row = upload.pitch(), .rows_per_layer = static_cast<Uint32>(height)};
+        const SDL_GPUTextureRegion destination{.texture = texture,
+                                               .mip_level = 0,
+                                               .layer = 0,
+                                               .x = static_cast<Uint32>(x),
+                                               .y = static_cast<Uint32>(y),
+                                               .z = 0,
+                                               .w = upload.width(),
+                                               .h = static_cast<Uint32>(height),
+                                               .d = 1};
+#ifdef __EMSCRIPTEN__
+        // SDL adds a byte to its temporary buffer for unaligned rows. At full height the padded rows
+        // alone can reach WebGPU's 256 MiB limit. Copy the two halves from the same transfer buffer.
+        if (height == MaxTextureDimension && destination.w % TextureWidthAlignment<T> != 0)
+        {
+            auto rows = source;
+            auto half = destination;
+            half.h /= 2;
+            rows.rows_per_layer = half.h;
+            SDL_UploadToGPUTexture(pass.get(), &rows, &half, false);
+            half.y += half.h;
+            rows.offset = upload.bytes() / 2;
+            SDL_UploadToGPUTexture(pass.get(), &rows, &half, false);
+            return {};
+        }
+#endif
+
+        // Cycling the destination discards its old contents. A partial update must keep every other texel.
+        const bool replace = width == upload.size.width && height == upload.size.height;
+        SDL_UploadToGPUTexture(pass.get(), &source, &destination, reuseTransfer && replace);
         return {};
     }
 
-    // Create a transfer buffer that holds one padded upload.
-    template <typename T>
-        requires(std::same_as<T, Pixel> || std::same_as<T, std::uint8_t>)
-    [[nodiscard]] extern auto CreateTextureTransfer(SDL_GPUDevice* device, Size size, ErrorCode code) -> std::expected<GPUTransfer, Error>
+    [[nodiscard]] extern auto CreateTextureTransfer(SDL_GPUDevice* device, Uint32 bytes, ErrorCode code) -> std::expected<GPUTransfer, Error>
     {
-        // Both dimension limits are multiples of the alignment and fit in a 32-bit transfer.
-        static_assert(MaxTextureDimension <= std::numeric_limits<Uint32>::max() / sizeof(T) / MaxTextureDimension);
-        const Uint32 bytes = TextureWidth<T>(size.width) * static_cast<Uint32>(sizeof(T)) * static_cast<Uint32>(size.height);
         const SDL_GPUTransferBufferCreateInfo info{.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, .size = bytes, .props = 0};
         GPUTransfer transfer{SDL_CreateGPUTransferBuffer(device, &info), {device}};
 
@@ -163,14 +213,15 @@ namespace fungl::detail
             return SDLError(code, "SDL_CreateGPUTexture");
         }
 
-        const auto transfer = CreateTextureTransfer<T>(device, size, code);
+        const TextureUpload<T> upload{.size = size, .region = {.width = size.width, .height = size.height}, .pixels = pixels};
+        const auto transfer = CreateTextureTransfer(device, upload.bytes(), code);
 
         if (!transfer)
         {
             return std::unexpected{transfer.error()};
         }
 
-        if (auto copied = CopyPixels(device, commands, transfer->get(), texture.get(), size, pixels, false, code); !copied)
+        if (auto copied = CopyPixels(device, commands, transfer->get(), texture.get(), upload, false, code); !copied)
         {
             return std::unexpected{std::move(copied.error())};
         }

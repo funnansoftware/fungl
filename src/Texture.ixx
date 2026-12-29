@@ -5,6 +5,7 @@ import :error;
 import :image;
 import :size;
 export import :texture_options;
+import :texture_rect;
 
 namespace fungl::detail
 {
@@ -23,6 +24,8 @@ export namespace fungl
         [[nodiscard]] auto options() const noexcept -> TextureOptions;
         // Replace the pixels of an uploaded texture with a matching image. Only a RenderTexture can write to its output.
         [[nodiscard]] auto update(const Image& image) -> std::expected<void, Error>;
+        // Copy the same nonempty, in-bounds rectangle from a matching image. Other texels keep their values.
+        [[nodiscard]] auto update(const Image& image, TextureRect region) -> std::expected<void, Error>;
 
     private:
         friend class RenderTexture;

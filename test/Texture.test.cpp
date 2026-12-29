@@ -143,4 +143,58 @@ GPU_TEST_F(Texture, UpdatesOnlyFromAnImageOfTheSameSize)
     const auto updated = moved.update(taken);
     ASSERT_TRUE(updated) << updated.error().message;
 }
+
+GPU_TEST_F(Texture, RejectsEmptyOrOutOfBoundsUpdateRegionsAndRecovers)
+{
+    auto texture = fungl::Texture::create(image());
+    ASSERT_TRUE(texture) << texture.error().message;
+    constexpr auto limit = std::numeric_limits<int>::max();
+    constexpr auto minimum = std::numeric_limits<int>::min();
+    constexpr std::array invalid{
+        fungl::TextureRect{},
+        fungl::TextureRect{.width = 0, .height = 1},
+        fungl::TextureRect{.width = 1, .height = 0},
+        fungl::TextureRect{.width = minimum, .height = 1},
+        fungl::TextureRect{.width = 1, .height = -1},
+        fungl::TextureRect{.x = -1, .width = 1, .height = 1},
+        fungl::TextureRect{.y = minimum, .width = 1, .height = 1},
+        fungl::TextureRect{.x = 64, .width = 2, .height = 1},
+        fungl::TextureRect{.y = 1, .width = 1, .height = 2},
+        fungl::TextureRect{.x = limit, .width = 1, .height = 1},
+        fungl::TextureRect{.y = 1, .width = 1, .height = limit},
+    };
+
+    for (const auto region : invalid)
+    {
+        const auto result = texture->update(image(), region);
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code, fungl::ErrorCode::InvalidImage);
+    }
+
+    constexpr fungl::TextureRect corner{.x = 64, .y = 1, .width = 1, .height = 1};
+    const auto updated = texture->update(image(), corner);
+    EXPECT_TRUE(updated) << updated.error().message;
+}
+
+GPU_TEST_F(Texture, RegionUpdatesRequireAMatchingImageAndLiveTexture)
+{
+    auto texture = fungl::Texture::create(image());
+    ASSERT_TRUE(texture) << texture.error().message;
+    constexpr fungl::TextureRect pixel{.width = 1, .height = 1};
+    const auto smaller = fungl::Image::create({.width = 1, .height = 1});
+    ASSERT_TRUE(smaller) << smaller.error().message;
+    const auto mismatched = texture->update(*smaller, pixel);
+    ASSERT_FALSE(mismatched);
+    EXPECT_EQ(mismatched.error().code, fungl::ErrorCode::InvalidImage);
+
+    const auto taken = std::move(image());
+    const auto empty = texture->update(image(), pixel);
+    ASSERT_FALSE(empty);
+    EXPECT_EQ(empty.error().code, fungl::ErrorCode::InvalidImage);
+    auto moved = std::move(*texture);
+    const auto stale = texture->update(taken, pixel);
+    ASSERT_FALSE(stale);
+    EXPECT_EQ(stale.error().code, fungl::ErrorCode::InvalidOperation);
+    EXPECT_TRUE(moved.update(taken, pixel));
+}
 #endif

@@ -179,7 +179,11 @@ endif()
 if(TARGET pixelpainter)
     target_sources(${discovery_target} PRIVATE
         Layout.test.cpp
+        Painter.test.cpp
+        ../example/pixelpainter/Artwork.cpp
         ../example/pixelpainter/Layout.cpp
+        ../example/pixelpainter/Painter.cpp
+        ../example/pixelpainter/exportPng.cpp
     )
 endif()
 

@@ -1,0 +1,75 @@
+#include "Test.h"
+
+#include "../example/pixelpainter/Artwork.h"
+#include "../example/pixelpainter/Layout.h"
+#include "../example/pixelpainter/Painter.h"
+
+namespace
+{
+    constexpr fungl::Size WindowSize{.width = 960, .height = 640};
+    constexpr fungl::Size Canvas{.width = CanvasSide, .height = CanvasSide};
+    constexpr fungl::Pixel Transparent{.a = 0};
+}
+
+UNIT_TEST(Painter, CombinesInterpolatedStrokesUntilTheNextUpload)
+{
+    auto image = fungl::Image::create(Canvas, Transparent);
+    ASSERT_TRUE(image) << image.error().message;
+    Painter painter{std::move(*image)};
+    const Layout layout{WindowSize};
+    constexpr int last = CanvasSide - 1;
+    constexpr int first = last - 4;
+    painter.press(layout, layout.tile(last, first).position);
+    EXPECT_EQ(painter.dirty, (fungl::TextureRect{.x = last, .y = first, .width = 1, .height = 1}));
+    painter.move(layout, layout.tile(first, first).position);
+    painter.endStroke();
+    EXPECT_EQ(painter.image.getPixel(first + 1, first), Palette[Painter::RedSwatch]);
+    EXPECT_EQ(painter.dirty, (fungl::TextureRect{.x = first, .y = first, .width = 5, .height = 1}));
+
+    painter.press(layout, layout.tile(first, last).position);
+    EXPECT_EQ(painter.dirty, (fungl::TextureRect{.x = first, .y = first, .width = 5, .height = 5}));
+    EXPECT_EQ(std::size(painter.history), 2U);
+}
+
+UNIT_TEST(Painter, UnchangedCellsNeedNeitherAnUploadNorAnUndoStep)
+{
+    auto image = fungl::Image::create(Canvas, Transparent);
+    ASSERT_TRUE(image) << image.error().message;
+    Painter painter{std::move(*image)};
+    const Layout layout{WindowSize};
+    painter.press(layout, layout.canvas.position, true);
+    painter.press(layout, layout.clear.position);
+    EXPECT_FALSE(painter.dirty);
+    EXPECT_TRUE(std::empty(painter.history));
+
+    painter.press(layout, layout.canvas.position);
+    painter.dirty.reset();
+    painter.press(layout, layout.canvas.position);
+    EXPECT_FALSE(painter.dirty);
+    EXPECT_EQ(std::size(painter.history), 1U);
+    painter.move(layout, layout.tile(1, 0).position);
+    EXPECT_EQ(painter.dirty, (fungl::TextureRect{.x = 1, .width = 1, .height = 1}));
+}
+
+UNIT_TEST(Painter, ClearAndUndoOnlyMarkCellsThatChange)
+{
+    auto image = fungl::Image::create(Canvas, Transparent);
+    ASSERT_TRUE(image) << image.error().message;
+    Painter painter{std::move(*image)};
+    const Layout layout{WindowSize};
+    constexpr fungl::TextureRect cell{.x = 4, .y = 9, .width = 1, .height = 1};
+    painter.press(layout, layout.tile(cell.x, cell.y).position);
+    painter.dirty.reset();
+
+    painter.press(layout, layout.clear.position);
+    EXPECT_EQ(painter.dirty, cell);
+    EXPECT_EQ(painter.image.getPixel(cell.x, cell.y), Transparent);
+    painter.dirty.reset();
+    painter.undo();
+    EXPECT_EQ(painter.dirty, cell);
+    EXPECT_EQ(painter.image.getPixel(cell.x, cell.y), Palette[Painter::RedSwatch]);
+    painter.dirty.reset();
+    painter.undo();
+    EXPECT_EQ(painter.dirty, cell);
+    EXPECT_EQ(painter.image.getPixel(cell.x, cell.y), Transparent);
+}
