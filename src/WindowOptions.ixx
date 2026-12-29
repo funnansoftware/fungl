@@ -2,6 +2,7 @@ export module fungl:window_options;
 
 import std;
 export import :enum_flags;
+import :gamepad_dead_zones;
 import :size;
 export import :window_flags;
 
@@ -21,5 +22,6 @@ export namespace fungl
         std::optional<Size> logicalSize = std::nullopt;
         // Setting this replaces the default, so include Resizable to keep it.
         EnumFlags<WindowFlags> flags{WindowFlags::Resizable};
+        GamepadDeadZones gamepadDeadZones{};
     };
 }

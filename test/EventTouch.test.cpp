@@ -22,12 +22,18 @@ GPU_TEST_F(EventTouch, ScalesUnclampedCoordinatesAndPreservesIndependentFingers)
     const auto size = window().size();
     ASSERT_TRUE(size) << size.error().message;
     std::vector<fungl::EventTouch> events;
+    std::optional<fungl::TouchState> duringMotion;
     window().handleEvent(
-        [&events](const fungl::EventTouch& event)
+        [this, &events, &duringMotion](const fungl::EventTouch& event)
         {
             if (event.device == Device || event.finger == Finger + 1)
             {
                 events.push_back(event);
+
+                if (event.type == fungl::EventTouch::Type::Moved)
+                {
+                    duringMotion = window().input().touch(event.device, event.finger);
+                }
             }
         });
 
@@ -89,6 +95,10 @@ GPU_TEST_F(EventTouch, ScalesUnclampedCoordinatesAndPreservesIndependentFingers)
     EXPECT_FLOAT_EQ(moved.position.y, height * motion.y);
     EXPECT_FLOAT_EQ(moved.delta.x, width * delta.x);
     EXPECT_FLOAT_EQ(moved.delta.y, height * delta.y);
+    ASSERT_TRUE(duringMotion);
+    EXPECT_EQ(duringMotion->position, moved.position);
+    EXPECT_EQ(duringMotion->delta, moved.delta);
+    EXPECT_FLOAT_EQ(duringMotion->pressure, pressure);
 
     const auto& canceled = events[3];
     EXPECT_EQ(canceled.type, Canceled);
@@ -98,4 +108,9 @@ GPU_TEST_F(EventTouch, ScalesUnclampedCoordinatesAndPreservesIndependentFingers)
     EXPECT_EQ(released.type, Released);
     EXPECT_EQ(released.finger, Finger);
     EXPECT_TRUE(events.back().synthetic);
+    EXPECT_FALSE(window().input().touch(Device, Finger));
+    EXPECT_FALSE(window().input().touch(Device, Finger + 1));
+    const auto emulated = window().input().touch(events.back().device, events.back().finger);
+    ASSERT_TRUE(emulated);
+    EXPECT_TRUE(emulated->synthetic);
 }

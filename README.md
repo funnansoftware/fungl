@@ -60,14 +60,15 @@ auto main() -> int
 }
 ```
 
-Call `processEvents()` on each open window. A close request closes the window
+Call `processEvents()` on each open window. For an idle application,
+[wait for events](#waiting-for-events) instead. A close request closes the window
 by default. If your handler accepts `EventWindow`, call `close()` to accept
 `EventWindow::Type::Closed`. An input-only handler keeps the default behavior.
 Call `RenderWindow::create()` again to create a new window after closing one or to
 retry a failed creation.
 
-`RenderWindow` is move-only. Moving a window transfers its handler, queued events
-and drawing state. The source behaves like a closed window. Move assignment
+`RenderWindow` is move-only. Moving a window transfers its handler, queued events,
+input state and drawing state. The source behaves like a closed window. Move assignment
 releases the destination's previous window. If a handler captures a window by
 reference, register it after moving the window into its final location.
 
@@ -169,7 +170,7 @@ if (auto changed = window->setFullscreen(true); !changed)
 ```
 
 The window system applies a fullscreen request asynchronously and can deny it.
-SDL shares one cursor across all of the application's windows. Relative mouse
+Cursor visibility is shared across all of the application's windows. Relative mouse
 mode hides the cursor and reports unbounded motion through `EventMouse::delta`.
 `setTextInput(true)` starts delivering [text events](#input-events) and shows
 the on-screen keyboard on touch devices. `setTextInput(false)` stops both.
@@ -200,6 +201,9 @@ In a browser, `RenderWindow::display()` waits for the next animation frame in ev
 A closed window supports no present mode.
 
 ## Input events
+
+You can [query input state](#querying-input-state) each frame, handle
+individual events as they arrive, or use both approaches together.
 
 Pass one or more lambdas to `window.handleEvent()`. Each lambda declares
 the event type it handles. This example moves a rectangle with the mouse
@@ -246,8 +250,9 @@ argument. The multi-argument form uses the same inheritance-based
 overload set. Wrap free functions or `final` functors in typed lambdas
 when combining them with other handlers.
 
-Use `sendEvent(event)` to queue an event directly on a particular window.
-Events queued by a handler wait until the next poll.
+Use `sendEvent(event)` on the main thread to queue an event directly on a
+particular window. Events queued by a typed handler wait until the next
+`processEvents()` or `waitEvents()` call.
 
 - [EventMouse](src/EventMouse.ixx) reports movement, button presses and
   releases with click counts, wheel scrolling, and window entry and exit.
@@ -282,6 +287,286 @@ Events queued by a handler wait until the next poll.
 
 Mouse and touch events mark emulated input with `synthetic`. If you handle
 both, use this flag to avoid acting twice on a single gesture.
+
+### Querying input state
+
+After `processEvents()` or `waitEvents()`, read the window's
+[InputState](src/InputState.ixx). No event handler is required.
+
+```cpp
+using Key = fungl::EventKeyboard::Key;
+using Mouse = fungl::EventMouse::Button;
+using Pad = fungl::EventGamepad;
+
+const auto& input = window->input();
+const bool running = input.held(Key::LeftShift);
+bool jump = input.pressed(Key::Space);
+const bool finishDrag = input.released(Mouse::Left);
+const auto cursor = input.mousePosition();
+const auto motion = input.mouseDelta();
+const auto scroll = input.wheelDelta();
+
+for (const auto device : input.gamepads())
+{
+    jump = jump || input.pressed(device, Pad::Button::South);
+    const float steering = input.axis(device, Pad::Axis::LeftX);
+    // Apply steering to the player using this controller.
+}
+```
+
+`held()` reports whether a key or button is down. `pressed()` and
+`released()` report transitions during the current poll or wait. Reading
+them leaves them set. A quick tap can set both while leaving `held()`
+false. Key repeats do not count as new presses. The next poll or wait
+on that window clears both transitions, even if it times out.
+
+To inspect all matching controls, use these read-only spans. Each one
+contains the same enum values you pass to the single-control queries.
+
+| Controls | Currently held | Pressed this frame | Released this frame |
+| --- | --- | --- | --- |
+| Keyboard | `keysHeld()` | `keysPressed()` | `keysReleased()` |
+| Mouse | `mouseButtonsHeld()` | `mouseButtonsPressed()` | `mouseButtonsReleased()` |
+| Gamepad | `gamepadButtonsHeld(device)` | `gamepadButtonsPressed(device)` | `gamepadButtonsReleased(device)` |
+
+Each control appears once per list. Pressed and released lists follow the
+order of the first matching transition this frame. Held controls follow
+press order, with a released and re-pressed control moving to the end.
+Loop over `input.gamepads()` to check every controller. An unknown device
+returns empty spans.
+
+The mouse queries return `fungl::Point` values. `mousePosition()` keeps
+the latest position from motion, button or wheel events in window units
+from the top left. It starts at `{0, 0}`. `mouseDelta()` sums reported
+motion, including relative motion, and `wheelDelta()` sums scrolling
+with positive values to the right and up. Both include fractional amounts
+and emulated events. Each poll or wait resets both deltas, as does losing
+focus. The last position persists.
+
+Keyboards share one set of keys and mice share one set of buttons,
+including emulated mouse buttons. A control stays held until the last
+device releases it. Gamepad queries take a device ID from `gamepads()`
+or `EventGamepad::device`. Each axis keeps its last reported value.
+Unknown controls and missing devices return false or zero.
+
+For each controller, `gamepadAxesActive(device)` and
+`gamepadAxesChanged(device)` return read-only spans of
+[`GamepadAxisState`](src/GamepadAxisState.ixx). Each entry pairs an
+`EventGamepad::Axis` with its latest `float` value.
+
+- `gamepadAxesActive(device)` lists nonzero axes in activation order.
+  A held stick stays active across frames.
+- `gamepadAxesChanged(device)` lists each axis once, in order of its
+  first change during the current poll or wait. Repeated identical
+  readings do not count. A stick that moves and returns to center in
+  one poll appears here with value zero.
+
+```cpp
+for (const auto device : input.gamepads())
+{
+    for (const auto& [axis, value] : input.gamepadAxesChanged(device))
+    {
+        std::cout << device << " axis " << static_cast<int>(axis) << " = " << value << '\n';
+    }
+}
+```
+
+To suppress drift, set [gamepad dead zones](src/GamepadDeadZones.ixx)
+when creating a window. Each threshold defaults to zero, which leaves
+the original readings unchanged.
+
+```cpp
+auto window = fungl::Window::create({
+    .gamepadDeadZones = {
+        .leftStick = 0.2F,
+        .rightStick = 0.15F,
+        .leftTrigger = 0.05F,
+        .rightTrigger = 0.05F,
+    },
+});
+```
+
+Each stick uses the distance from its center, preserving direction.
+Each trigger uses its own travel. Values at or below the threshold
+become zero. The remaining travel scales linearly to full strength.
+For example, with a threshold of 0.2, a stick tilted 0.6 of the way
+reports a magnitude of 0.5. [Meteor Courier](example/meteorcourier/main.cpp)
+uses this for steering.
+
+`axis()`, `gamepadAxesActive()` and `gamepadAxesChanged()` use the filtered values.
+Drift inside the dead zone produces no changes. Moving one stick axis can
+change both filtered components. `EventGamepad::value` still reports the
+original normalized reading.
+
+Each gamepad follows the window defaults until you override them for
+its device ID. Read the defaults with `window->input().getGamepadDeadZones()`
+and change them with `window->setGamepadDeadZones(zones)`. To adjust one
+stick, copy the device's effective settings first. An override sets all
+four thresholds for that device in this window.
+
+```cpp
+auto zones = window->input().getGamepadDeadZones(device);
+zones.leftStick = 0.25F;
+
+if (auto result = window->setGamepadDeadZones(device, zones); !result)
+{
+    std::cerr << result.error().message << '\n';
+}
+```
+
+Use `window->input().hasGamepadDeadZoneOverride(device)` to check for
+an override. Passing `{}` as the device settings disables filtering.
+Call `window->clearGamepadDeadZones(device)` to follow the current window
+defaults again. You can set an override before the first event. It survives
+focus changes and remapping and expires when the device disconnects.
+
+A standalone `InputState` supports the same operations. Thresholds must
+be finite, at least zero and less than one. An invalid update leaves
+settings and readings intact. Setting or clearing dead zones immediately
+recalculates affected axes from their last readings and records any
+changes this frame.
+
+`input.touches()` returns a read-only span of active fingers. Each
+[TouchState](src/TouchState.ixx) holds the latest `position` and
+`pressure`, the accumulated movement `delta` and the `synthetic` flag.
+Position and movement use window units. Each poll or wait resets the
+deltas to zero while keeping stationary fingers active.
+
+For example, draw a circle under each finger and vary its radius with
+pressure. Skip emulated touches if you already handle the mouse.
+
+```cpp
+for (const auto& contact : input.touches())
+{
+    if (!contact.synthetic)
+    {
+        window->draw(fungl::Circle{.center = contact.position, .radius = 4.0F + 12.0F * contact.pressure});
+    }
+}
+```
+
+To follow a finger across frames, keep its `device` and `finger` IDs.
+`input.touch(device, finger)` returns a copy of that contact or
+`std::nullopt` if it is inactive. Use `input.pressed(device, finger)`,
+`input.released(device, finger)` and `input.canceled(device, finger)`
+to check which transitions occurred during this poll or wait.
+
+`touchesPressed()`, `touchesReleased()` and `touchesCanceled()` return
+read-only spans of `TouchState` snapshots. A quick tap appears in both
+the press and release lists even after it has left `touches()`. Each
+list keeps every occurrence in order, including repeated taps with the
+same IDs. A cancellation counts separately from a release.
+
+```cpp
+// Draw one marker per press, including taps that already ended.
+for (const auto& press : input.touchesPressed())
+{
+    window->draw(fungl::Circle{.center = press.position, .radius = 6.0F});
+}
+```
+
+Snapshots keep the position and pressure reported at the transition.
+A press starts with zero delta. A release or cancellation keeps the
+motion accumulated for that finger during the frame. The next poll or
+wait clears the lists. Losing focus clears active touches and all three
+lists without generating cancellations.
+
+Events update state just before their callbacks run, including events
+queued with `sendEvent()`. Losing focus clears keys, buttons and axes
+without generating releases. Disconnecting or remapping a gamepad clears its
+controls. A closed window returns neutral input. The reference from
+`input()` is valid while the window stays open. Copy the state to keep a
+snapshot. Finish iterating input spans and `gamepads()` before processing more events.
+
+[Meteor Courier](example/meteorcourier/Controls.cpp) combines held keys,
+the D-pad and the left stick. For a custom event stream, create a
+`fungl::InputState`, call `beginFrame()` once per update and pass each
+event to `handleEvent()` in order.
+
+### Waiting for events
+
+Use `processEvents()` for continuous animation. For a tool that only redraws
+when something changes, present the first frame and then call `waitEvents()`.
+It waits for activity, drains the shared queue and dispatches the calling
+window's events just like `processEvents()`. Both run on the main thread.
+
+Omit the timeout to wait indefinitely. Pass a `std::chrono::milliseconds`
+duration to limit the wait, for example until a caret should blink. Zero
+and negative durations poll immediately. [Pixel Painter](example/pixelpainter/main.cpp)
+waits until input arrives or its export message expires.
+
+```cpp
+const auto ready = window->waitEvents(std::chrono::milliseconds{500});
+
+if (!ready)
+{
+    std::cerr << ready.error().message << '\n';
+    return 1;
+}
+
+if (!*ready && window->isOpen())
+{
+    // The timeout elapsed.
+}
+```
+
+The result is `std::expected<bool, fungl::Error>`. A successful `true`
+means there was activity, including a wake or a native event with no typed
+handler. A timeout or a call on a closed window returns `false`. Check
+`isOpen()` after dispatch because an event may have closed the window.
+
+All windows share one event queue. Pending work for **any** open window
+prevents sleeping. Wait on one window, then call `processEvents()` on
+the others to deliver their queued events before waiting again.
+
+To wake the main thread from a worker, publish the result using your own
+synchronization, then call the static `fungl::RenderWindow::wakeEventLoop()`.
+It returns `std::expected<void, fungl::Error>` and needs no window reference.
+A wake stays queued until the next poll or wait, even if posted before the
+wait begins. Several wakes may be drained together. Check for completed
+work after each dispatch. A wake carries no data and calls no event handler.
+When fungl's video subsystem is inactive the call does nothing.
+
+### Handling unrecognized events
+
+Use `setUnhandledEventHandler()` to pass events that fungl does not
+translate to another library. The callback receives a borrowed
+[`fungl::NativeEvent`](src/NativeEvent.ixx). Call `as<T>()` to obtain a
+`const T*` when the backend supplies that exact type. It returns
+`nullptr` for a different type, so an adapter can safely skip events
+from a backend it does not support.
+
+For example, an integration can supply its own event type and receiver.
+
+```cpp
+template <typename T>
+auto forwardEvents(fungl::RenderWindow& window, void (*receive)(const T&)) -> void
+{
+    window.setUnhandledEventHandler([receive](const fungl::NativeEvent& native)
+    {
+        if (const auto* event = native.as<T>())
+        {
+            receive(*event);
+        }
+    });
+}
+```
+
+Keep backend headers in the integration. For the current SDL3 backend,
+use a receiver taking `const SDL_Event&` with the matching SDL3 headers.
+The rest of the application can continue to use `import fungl;` alone.
+
+The most recent registration applies to the shared queue, whichever window
+polls or waits. Pass `nullptr` to clear it. Moving the registering window
+preserves the registration and closing it removes the registration.
+Recognized event types stay with fungl even when no typed handler is installed.
+
+The fallback runs once per unrecognized event on the main thread, while
+fungl drains the queue and **before** it dispatches queued typed events. The
+event and its pointer payloads are borrowed. Copy any data you need later
+and leave polling and waiting to the main loop. The callback can return
+`void` or `std::expected<void, fungl::Error>`. Failures propagate to the
+poll or wait that invoked it, and exceptions become `EventHandlerFailed`.
 
 ## Window events
 
@@ -866,7 +1151,9 @@ and leave polling to the main loop.
 
 ## Error handling
 
-`display()` and `processEvents()` return `std::expected<void, fungl::Error>`.
+`display()`, `processEvents()` and `RenderWindow::wakeEventLoop()` return
+`std::expected<void, fungl::Error>`. `waitEvents()` returns
+`std::expected<bool, fungl::Error>`.
 `RenderTarget::size()` returns `std::expected<fungl::Size, fungl::Error>`. On failure,
 check `result.error().code` for a [fungl error code](src/Error.ixx) and
 `result.error().message` for diagnostic text. On a closed window, `size()`

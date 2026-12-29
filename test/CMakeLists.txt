@@ -90,6 +90,7 @@ else()
         # Replacing operator new in an executable does not intercept allocations
         # in a DLL. Keep the one-shot allocator out of the ordinary test process.
         add_executable(fungl-allocation-tests
+            InputStateAllocation.test.cpp
             SceneAllocation.test.cpp
             ShaderAllocation.test.cpp
             WindowAllocation.test.cpp
@@ -112,6 +113,7 @@ target_sources(${discovery_target} PRIVATE
     EnumFlags.test.cpp
     Font.test.cpp
     Image.test.cpp
+    InputState.test.cpp
     Line.test.cpp
     Outline.test.cpp
     Overloaded.test.cpp

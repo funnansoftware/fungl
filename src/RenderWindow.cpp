@@ -124,6 +124,13 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = "Window title must not contain a null byte"}};
         }
 
+        InputState inputState;
+
+        if (auto configured = inputState.setGamepadDeadZones(options.gamepadDeadZones); !configured)
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = std::move(configured.error().message)}};
+        }
+
         auto context = detail::Context::acquire();
 
         if (!context)
@@ -162,6 +169,7 @@ namespace fungl
         }
 
         surface->logicalSize = options.logicalSize;
+        surface->input = std::move(inputState);
 
         if (auto dimensions = surface->size(); !dimensions)
         {
@@ -412,6 +420,23 @@ namespace fungl
         }
     }
 
+    auto RenderWindow::setUnhandledEventHandler(std::nullptr_t) -> void
+    {
+        installUnhandledEventHandler(nullptr);
+    }
+
+    auto RenderWindow::installUnhandledEventHandler(UnhandledEventHandler handler) -> void
+    {
+        if (isOpen())
+        {
+            const auto surface = windowSurface();
+            auto next = handler ? std::make_shared<UnhandledEventHandler>(std::move(handler)) : nullptr;
+            auto& context = *surface->context;
+            context.unhandledOwner = next ? surface->id : 0;
+            context.unhandledHandler = std::move(next);
+        }
+    }
+
     auto RenderWindow::sendEvent(const Event& e) -> void
     {
         if (isOpen())
@@ -420,25 +445,76 @@ namespace fungl
         }
     }
 
+    auto RenderWindow::input() const noexcept -> const InputState&
+    {
+        static const InputState empty;
+        return isOpen() ? windowSurface()->input : empty;
+    }
+
+    auto RenderWindow::setGamepadDeadZones(GamepadDeadZones zones) -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        return windowSurface()->input.setGamepadDeadZones(zones);
+    }
+
+    auto RenderWindow::setGamepadDeadZones(std::uint32_t device, GamepadDeadZones zones) -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        return windowSurface()->input.setGamepadDeadZones(device, zones);
+    }
+
+    auto RenderWindow::clearGamepadDeadZones(std::uint32_t device) noexcept -> void
+    {
+        if (isOpen())
+        {
+            windowSurface()->input.clearGamepadDeadZones(device);
+        }
+    }
+
     auto RenderWindow::processEvents() -> std::expected<void, Error>
+    {
+        return waitEvents(std::chrono::milliseconds::zero()).transform([](bool) {});
+    }
+
+    auto RenderWindow::waitEvents(std::optional<std::chrono::milliseconds> timeout) -> std::expected<bool, Error>
     {
         const auto surface = windowSurface();
 
         if (!surface || surface->redrawing)
         {
-            return {};
+            return false;
         }
 
-        auto polled = surface->context->pollEvents();
-
-        if (!polled)
+        // A synchronous redraw can close this window and leave an error for its owner.
+        if (surface->closeRequested)
         {
-            return polled;
+            return dispatchEvents(surface).transform([] { return false; });
         }
 
+        surface->input.beginFrame();
+        auto activity = surface->context->pumpEvents(timeout);
+
+        if (!activity)
+        {
+            return activity;
+        }
+
+        return dispatchEvents(surface).transform([ready = *activity] { return ready; });
+    }
+
+    auto RenderWindow::dispatchEvents(const std::shared_ptr<Surface>& surface) -> std::expected<void, Error>
+    {
         if (surface != surface_)
         {
-            // A synchronous redraw moved the window. Leave its result for the new owner.
+            // A callback moved the window. Leave its result for the new owner.
             return {};
         }
 
@@ -461,6 +537,17 @@ namespace fungl
 
         for (auto current = std::begin(pending); current != std::end(pending); ++current)
         {
+            try
+            {
+                surface->input.handleEvent(*current);
+            }
+            catch (const std::exception& error)
+            {
+                // State tracking can allocate for a new device. Its event is still undelivered.
+                surface->events.insert(std::begin(surface->events), current, std::end(pending));
+                return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = error.what()}};
+            }
+
             auto result = surface->dispatchEvent(*current);
 
             if (surface->closeRequested)
