@@ -64,21 +64,21 @@ auto Layout::swatch(std::size_t index) const -> fungl::Rectangle
     return box(SidebarLeft + (stride * (i % columns)), paletteTop + (stride * (i / columns)), {.width = length, .height = length});
 }
 
-auto Layout::contains(const fungl::Rectangle& area, fungl::Point point) -> bool
-{
-    const float x = point.x - area.position.x;
-    const float y = point.y - area.position.y;
-    return x >= 0 && y >= 0 && x < static_cast<float>(area.size.width) && y < static_cast<float>(area.size.height);
-}
-
 auto Layout::cell(fungl::Point point) const -> std::optional<int>
 {
-    if (!contains(canvas, point))
+    const auto bounds = canvas.bounds();
+
+    if (!bounds.contains(point))
     {
         return std::nullopt;
     }
 
-    const int x = static_cast<int>(point.x - canvas.position.x) / (CellSize * unit);
-    const int y = static_cast<int>(point.y - canvas.position.y) / (CellSize * unit);
-    return (y * CanvasSide) + x;
+    // Tile edges are integral. Subtracting a negative origin first could round a hit up to the next tile.
+    const auto cellIndex = [this](float coordinate, float origin)
+    {
+        const auto whole = static_cast<int>(std::floor(coordinate));
+        // A very large canvas can round its far edge outward when converted to float.
+        return std::min((whole - static_cast<int>(origin)) / (CellSize * unit), CanvasSide - 1);
+    };
+    return (cellIndex(point.y, bounds.top) * CanvasSide) + cellIndex(point.x, bounds.left);
 }

@@ -1,6 +1,7 @@
 export module fungl:rectangle;
 
 import std;
+import :bounds;
 import :draw_list;
 import :graphics;
 import :outline;
@@ -18,6 +19,15 @@ export namespace fungl
         Outline outline{};
         float radius{};
 
+        // The outer box in drawing coordinates, including the corners of a rounded rectangle.
+        [[nodiscard]] constexpr auto bounds() const noexcept -> Bounds
+        {
+            return {.left = position.x,
+                    .top = position.y,
+                    .right = position.x + static_cast<float>(size.width),
+                    .bottom = position.y + static_cast<float>(size.height)};
+        }
+
         auto draw(DrawList& list) const -> void
         {
             if (size.width <= 0 || size.height <= 0)
@@ -33,13 +43,12 @@ export namespace fungl
                 return;
             }
 
-            const auto width = static_cast<float>(size.width);
-            const auto height = static_cast<float>(size.height);
-            const Point topRight{.x = position.x + width, .y = position.y};
-            const Point bottomLeft{.x = position.x, .y = position.y + height};
-            const Point bottomRight{.x = topRight.x, .y = bottomLeft.y};
+            const auto box = bounds();
+            const Point topRight{.x = box.right, .y = box.top};
+            const Point bottomLeft{.x = box.left, .y = box.bottom};
+            const Point bottomRight{.x = box.right, .y = box.bottom};
 
-            if (2 * inset >= width || 2 * inset >= height)
+            if (2 * inset >= static_cast<float>(size.width) || 2 * inset >= static_cast<float>(size.height))
             {
                 list.draw(Triangle{position, topRight, bottomRight, outline.color});
                 list.draw(Triangle{position, bottomRight, bottomLeft, outline.color});
@@ -74,8 +83,9 @@ export namespace fungl
 
         [[nodiscard]] constexpr auto corners(float inset) const noexcept -> std::array<Point, 4>
         {
-            const Point first{.x = position.x + inset, .y = position.y + inset};
-            const Point last{.x = position.x + static_cast<float>(size.width) - inset, .y = position.y + static_cast<float>(size.height) - inset};
+            const auto box = bounds();
+            const Point first{.x = box.left + inset, .y = box.top + inset};
+            const Point last{.x = box.right - inset, .y = box.bottom - inset};
             return {first, Point{.x = last.x, .y = first.y}, last, Point{.x = first.x, .y = last.y}};
         }
 

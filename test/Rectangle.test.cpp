@@ -54,6 +54,21 @@ namespace
     }
 }
 
+UNIT_TEST(Rectangle, BoundsFollowTheOuterBoxRegardlessOfRadiusAndOutline)
+{
+    constexpr fungl::Point origin{.x = -12.5F, .y = -8.25F};
+    auto rectangle = Rounded;
+    rectangle.position = origin;
+    rectangle.outline = {.color = Border, .thickness = 2};
+    EXPECT_EQ(rectangle.bounds(), (fungl::Bounds{.left = -12.5F, .top = -8.25F, .right = 11.5F, .bottom = 7.75F}));
+    EXPECT_TRUE(rectangle.bounds().contains(rectangle.position));
+
+    rectangle.size.width = 0;
+    EXPECT_TRUE(rectangle.bounds().empty());
+    rectangle.size = {.width = Rounded.size.width, .height = -1};
+    EXPECT_TRUE(rectangle.bounds().empty());
+}
+
 UNIT_TEST(Rectangle, NonPositiveAndNonFiniteRadiiKeepSquareCorners)
 {
     fungl::DrawList list;

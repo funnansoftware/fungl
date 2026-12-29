@@ -119,7 +119,7 @@ auto Painter::press(const Layout& layout, fungl::Point point, bool rightClick) -
 
     for (std::size_t i = 0; i < std::size(Palette); ++i)
     {
-        if (Layout::contains(layout.swatch(i), point))
+        if (layout.swatch(i).bounds().contains(point))
         {
             selected = i;
             erasing = false;
@@ -127,25 +127,25 @@ auto Painter::press(const Layout& layout, fungl::Point point, bool rightClick) -
         }
     }
 
-    if (Layout::contains(layout.pencil, point))
+    if (layout.pencil.bounds().contains(point))
     {
         erasing = false;
     }
-    else if (Layout::contains(layout.eraser, point))
+    else if (layout.eraser.bounds().contains(point))
     {
         erasing = true;
     }
-    else if (Layout::contains(layout.undo, point))
+    else if (layout.undo.bounds().contains(point))
     {
         undo();
     }
-    else if (Layout::contains(layout.clear, point) && std::ranges::any_of(image.pixels(), [](fungl::Pixel pixel) { return pixel != Transparent; }))
+    else if (layout.clear.bounds().contains(point) && std::ranges::any_of(image.pixels(), [](fungl::Pixel pixel) { return pixel != Transparent; }))
     {
         remember();
         std::ranges::fill(image.pixels(), Transparent);
         changed = true;
     }
-    else if (Layout::contains(layout.save, point))
+    else if (layout.save.bounds().contains(point))
     {
         save();
     }

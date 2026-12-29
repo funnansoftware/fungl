@@ -23,6 +23,5 @@ struct Layout
     [[nodiscard]] auto box(int x, int y, fungl::Size size) const -> fungl::Rectangle;
     [[nodiscard]] auto tile(int x, int y) const -> fungl::Rectangle;
     [[nodiscard]] auto swatch(std::size_t index) const -> fungl::Rectangle;
-    [[nodiscard]] static auto contains(const fungl::Rectangle& area, fungl::Point point) -> bool;
     [[nodiscard]] auto cell(fungl::Point point) const -> std::optional<int>;
 };
