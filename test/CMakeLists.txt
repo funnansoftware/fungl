@@ -11,7 +11,7 @@ configure_file(support/TestFont.cpp.in TestFont.cpp @ONLY)
 
 # Link the libraries directly to each test executable. GoogleTest adds -pthread on
 # Android, and CMake 4.5 does not rebuild the module interfaces with that flag when
-# they arrive through an INTERFACE library. Linking only the scene target also
+# they arrive through an INTERFACE library. Linking through the optional targets
 # exercises transitive DLL staging on every Windows shared test build.
 add_executable(fungl-tests
     Event.test.cpp
@@ -53,7 +53,7 @@ if(EMSCRIPTEN)
     # The WebGPU test runs in a webview. Discover the unit tests separately in Node.js.
     add_subdirectory(vscode)
     add_executable(fungl-unit-tests "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp")
-    target_link_libraries(fungl-unit-tests PRIVATE fungl::scene GTest::gtest_main)
+    target_link_libraries(fungl-unit-tests PRIVATE fungl::scene fungl::audio GTest::gtest_main)
     target_include_directories(fungl-unit-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_options(fungl-unit-tests PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1)
     set(discovery_target fungl-unit-tests)
@@ -62,6 +62,7 @@ if(EMSCRIPTEN)
 else()
     # The native event tests create multiple windows and inject SDL events.
     target_sources(fungl-tests PRIVATE
+        AudioDevice.test.cpp
         EventGamepad.test.cpp
         EventKeyboard.test.cpp
         EventMouse.test.cpp
@@ -77,6 +78,12 @@ else()
         support/InputWindow.cpp
         support/RecordCount.cpp
     )
+    target_link_libraries(fungl-tests PRIVATE fungl::audio)
+    if(APPLE AND BUILD_SHARED_LIBS)
+        # Resolve SDL calls in the core dylib before searching the static SDL
+        # archive. A second copy would isolate driver hints from both devices.
+        target_link_libraries(fungl-tests PRIVATE fungl)
+    endif()
     target_link_libraries(fungl-tests PRIVATE SDL3::SDL3)
     set(discovery_target fungl-tests)
     set(discovery_timeout 30)
@@ -115,12 +122,14 @@ target_sources(${discovery_target} PRIVATE
     Image.test.cpp
     InputState.test.cpp
     Line.test.cpp
+    Mixer.test.cpp
     Outline.test.cpp
     Overloaded.test.cpp
     Rectangle.test.cpp
     RenderList.test.cpp
     RenderTexture.test.cpp
     Scene.test.cpp
+    Sound.test.cpp
     Text.test.cpp
     Texture.test.cpp
     Transform2D.test.cpp
@@ -128,6 +137,13 @@ target_sources(${discovery_target} PRIVATE
     support/ExpectVertex.cpp
     support/House.cpp
 )
+
+if(TARGET meteorcourier)
+    target_sources(${discovery_target} PRIVATE
+        Game.test.cpp
+        ../example/meteorcourier/Game.cpp
+    )
+endif()
 
 if(TARGET texteditor)
     target_sources(${discovery_target} PRIVATE

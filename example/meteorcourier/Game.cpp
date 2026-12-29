@@ -54,11 +54,11 @@ auto Game::pause() -> void
     }
 }
 
-auto Game::update(float seconds, fungl::Point direction) -> void
+auto Game::update(float seconds, fungl::Point direction) -> FlightEvents
 {
     if (flight_.phase != Flight::Phase::Flying)
     {
-        return;
+        return {};
     }
 
     flight_.elapsed += seconds;
@@ -81,6 +81,8 @@ auto Game::update(float seconds, fungl::Point direction) -> void
         body.position.y += body.speed * seconds;
     }
 
+    const int cargo = flight_.cargo;
+    const int hull = flight_.hull;
     std::erase_if(flight_.bodies, [this](const Body& body) { return remove(body); });
     constexpr float gateRadius = 52;
 
@@ -92,6 +94,8 @@ auto Game::update(float seconds, fungl::Point direction) -> void
     {
         flight_.phase = Flight::Phase::Delivered;
     }
+
+    return {.pickups = flight_.cargo - cargo, .hit = flight_.hull < hull};
 }
 
 // Remove collected crystals and the meteor that hit us. The short shield

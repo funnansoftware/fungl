@@ -6,6 +6,7 @@ target_sources(${PROJECT_NAME} PRIVATE
     main.cpp
     Artwork.cpp
     Controls.cpp
+    Effects.cpp
     Game.cpp
     Ship.cpp
     View.cpp
@@ -13,6 +14,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
+    fungl::audio
     fungl::scene
 )
 

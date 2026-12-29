@@ -29,6 +29,10 @@
             "default-features": false,
             "features": [
                 {
+                    "name": "alsa",
+                    "platform": "linux"
+                },
+                {
                     "name": "vulkan",
                     "platform": "windows | linux | android"
                 },
