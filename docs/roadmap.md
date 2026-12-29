@@ -1,8 +1,8 @@
 # fungl development roadmap
 
-**Starting point** — [PR #24](https://github.com/funnansoftware/fungl/pull/24)
-added the roadmap. This revision adds [overlapping sound effects](#audio)
-to Meteor Courier.
+**Starting point** — [PR #25](https://github.com/funnansoftware/fungl/pull/25)
+adds [overlapping sound effects](#audio) to Meteor Courier on top of
+[`main` at `e607cde`](https://github.com/funnansoftware/fungl/commit/e607cdebbde9c763ca2d1d33ed0c5e2f32b7ba9b).
 
 **Next audio PR** — [Capture microphone input](#microphone-capture).
 For a smaller change in the core library, start with [geometry helpers](#1-core-completeness).
