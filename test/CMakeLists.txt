@@ -132,6 +132,7 @@ target_sources(${discovery_target} PRIVATE
     Music.test.cpp
     Outline.test.cpp
     Overloaded.test.cpp
+    Point.test.cpp
     Rectangle.test.cpp
     RenderList.test.cpp
     RenderTexture.test.cpp

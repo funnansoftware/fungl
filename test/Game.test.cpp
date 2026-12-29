@@ -2,6 +2,34 @@
 
 #include "../example/meteorcourier/Game.h"
 
+UNIT_TEST(Game, ScalesMovementByElapsedTimeAndClampsEachAxis)
+{
+    constexpr fungl::Point downLeft{.x = -0.75F, .y = 0.5F};
+    constexpr float quarterSecond = 0.25F;
+    Game game;
+    game.start();
+    std::ignore = game.update(quarterSecond, downLeft);
+    EXPECT_EQ(game.state().ship, (fungl::Point{.x = 565, .y = 614}));
+
+    // Keep moving left along the bottom edge until the ship reaches the corner.
+    std::ignore = game.update(1, downLeft);
+    EXPECT_EQ(game.state().ship, (fungl::Point{.x = 265, .y = 666}));
+    std::ignore = game.update(1, downLeft);
+    EXPECT_EQ(game.state().ship, (fungl::Point{.x = 42, .y = 666}));
+}
+
+UNIT_TEST(Game, MeteorDamageRequiresOverlap)
+{
+    Game game;
+    game.start();
+
+    // After one second the meteor is at (885, 520). The two radii sum to 56.
+    const auto contact = game.update(1.0F, {.x = 0.6125F, .y = 0.03F});
+    ASSERT_EQ(game.state().ship, (fungl::Point{.x = 885, .y = 576}));
+    EXPECT_FALSE(contact.hit);
+    EXPECT_TRUE(game.update(0.01F, {}).hit);
+}
+
 UNIT_TEST(Game, ReportsAPickupOnceWhileTheCrystalFlashPersists)
 {
     Game game;

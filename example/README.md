@@ -85,7 +85,11 @@ available. Unplugging the controller prints its device ID.
 You can combine the keyboard and D-pad. Holding **A** and **Left** moves
 at the same speed as holding either alone. Opposite directions cancel.
 Digital directions take priority over the stick until you release them.
-Diagonal speed stays capped and a partial stick tilt gives partial speed.
+The [steering code](meteorcourier/Controls.cpp) uses
+[`fungl::ClampLength`](../README.md#vector-math) to limit the movement
+vector to length 1. Diagonal input stays within the ship's top speed.
+With the game's 20% dead zone, pushing the stick 60% of the way along
+one axis gives half speed.
 
 To change the layout in code, copy the [bindings](meteorcourier/Bindings.h)
 and replace them before polling. For example, add **Z** for launch and
@@ -295,8 +299,11 @@ Press Ctrl+C in the terminal to stop the server.
   [PNG export](pixelpainter/exportPng.cpp) reads the original image using
   `savePng` on desktop or `encodePng` in the browser.
 - **Meteor Courier** [maps keyboard and gamepad input](meteorcourier/Controls.cpp)
-  to [actions](meteorcourier/Actions.h) once per poll. The [game loop](meteorcourier/Game.cpp) handles
-  collisions in fixed coordinates. The [ship](meteorcourier/Ship.cpp) groups
+  to [actions](meteorcourier/Actions.h) once per poll. The [game loop](meteorcourier/Game.cpp)
+  scales the direction by speed and elapsed time, then adds it to the ship's position.
+  It uses [`fungl::Distance`](../README.md#vector-math) to check for overlapping
+  bodies, detect arrival at the gate and leave room around new meteors.
+  The [ship](meteorcourier/Ship.cpp) groups
   its hull and exhaust under one scene root so they bank together. Only the
   flame changes frames. The [window](meteorcourier/main.cpp) uses
   `Game::Playfield` as its logical size so the 1280 × 720 game and HUD
