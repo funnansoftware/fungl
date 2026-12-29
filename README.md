@@ -8,9 +8,10 @@ a bouncing ball, launch fireworks, [pour sand](example/README.md#falling-sand),
 [triangle test](test/Triangle.test.cpp) draws shapes, sprites and multiline
 text in one frame.
 
-Create and use windows on the main thread. `fungl::Window::create()` returns
-`std::expected<fungl::Window, fungl::Error>`. A successful result contains
-an open window ready for drawing.
+Create and use windows on the main thread. `fungl::RenderWindow::create()`
+returns `std::expected<fungl::RenderWindow, fungl::Error>`. A successful result
+contains an open window ready for drawing. The name `fungl::Window` remains
+an alias for `fungl::RenderWindow`.
 
 ```cpp
 import std;
@@ -18,7 +19,7 @@ import fungl;
 
 auto main() -> int
 {
-    auto window = fungl::Window::create();
+    auto window = fungl::RenderWindow::create();
 
     if (!window)
     {
@@ -62,13 +63,65 @@ auto main() -> int
 Call `processEvents()` on each open window. A close request closes the window
 by default. If your handler accepts `EventWindow`, call `close()` to accept
 `EventWindow::Type::Closed`. An input-only handler keeps the default behavior.
-Call `Window::create()` again to create a new window after closing one or to
+Call `RenderWindow::create()` again to create a new window after closing one or to
 retry a failed creation.
 
-`Window` is move-only. Moving a window transfers its handler, queued events
+`RenderWindow` is move-only. Moving a window transfers its handler, queued events
 and drawing state. The source behaves like a closed window. Move assignment
 releases the destination's previous window. If a handler captures a window by
 reference, register it after moving the window into its final location.
+
+## Render targets
+
+Use `RenderWindow` to draw to the screen or `RenderTexture` to draw into a
+GPU texture. Both derive from [`RenderTarget`](src/RenderTarget.ixx). A function
+that takes `fungl::RenderTarget&` can call `size()`, `clear()`, `draw()` and
+`display()` on either one. Each target has its own pending frame and
+[view stack](#moving-the-view), including `RenderScope`, `statePush()`,
+`statePop()` and `viewMapping()`.
+
+For example, draw a badge once and reuse it as a [sprite](#drawing-a-sprite).
+The transparent clear leaves the background visible around the circle.
+
+```cpp
+[[nodiscard]] auto makeBadge() -> std::expected<fungl::Sprite, fungl::Error>
+{
+    auto badge = fungl::RenderTexture::create({64, 64});
+
+    if (!badge)
+    {
+        return std::unexpected{std::move(badge.error())};
+    }
+
+    badge->clear({0, 0, 0, 0});
+    badge->draw(fungl::Circle{.center = {32, 32}, .radius = 30, .color = {1, 0.5f, 0}});
+
+    if (auto rendered = badge->display(); !rendered)
+    {
+        return std::unexpected{std::move(rendered.error())};
+    }
+
+    return fungl::Sprite{.texture = badge->texture(), .position = {16, 16}};
+}
+```
+
+Use `auto sprite = makeBadge();` before the loop. After checking the result,
+call `window->draw(*sprite)` each frame. `texture()` returns a `const Texture&`.
+The sprite copies the handle and keeps the pixels alive after the target is
+destroyed. A new render texture starts opaque black. Each successful
+`display()` clears and renders a new frame into the same texture without
+waiting for a screen refresh. Existing sprites see the new pixels, including
+sprites in retained lists.
+
+Create, use and destroy render textures on the main thread. Each one is
+move-only, shares the GPU device and needs no open window. Use positive dimensions
+within the [texture limits](#drawing-a-sprite). Coordinates start at the top
+left and one unit is one pixel. Pass optional [`TextureOptions`](#filtering-and-wrapping)
+as the second argument to `create()`.
+
+Use a second target for effects that read the previous frame. Drawing a target's
+own texture into it reports `InvalidOperation` at `display()`. Calling
+`Texture::update()` on a copy of the output also returns `InvalidOperation`.
 
 ## Window options
 
@@ -76,7 +129,7 @@ Pass `WindowOptions` to choose the window's title and initial state. Unset
 fields keep their defaults.
 
 ```cpp
-auto window = fungl::Window::create({
+auto window = fungl::RenderWindow::create({
     .title = "Meteor Courier",
     .size = {960, 540},
     .flags = fungl::WindowFlags::None,
@@ -143,7 +196,7 @@ if (auto changed = window->setPresentMode(fungl::PresentMode::Mailbox); !changed
 - `PresentMode::Immediate` presents at once. It has the lowest latency and can tear.
 - `PresentMode::Mailbox` waits for the refresh and replaces a pending frame with the newest one.
 
-In a browser, `display()` still waits for the next animation frame in every mode.
+In a browser, `RenderWindow::display()` waits for the next animation frame in every mode.
 A closed window supports no present mode.
 
 ## Input events
@@ -154,7 +207,7 @@ and closes the window on Escape. Keep the rectangle alive while the
 callbacks are installed.
 
 ```cpp
-auto attachInput(fungl::Window& window, fungl::Rectangle& panel) -> void
+auto attachInput(fungl::RenderWindow& window, fungl::Rectangle& panel) -> void
 {
     window.handleEvent(
         [&panel](const fungl::EventMouse& mouse)
@@ -304,7 +357,7 @@ order, and `display()` to present the frame. Drawing captures the geometry
 immediately, so you can reuse or change a shape before presenting it.
 
 - `Point{x, y}` uses floating-point coordinates measured from the top left
-  in the same units as `Window::size()` by default. A [fixed logical size](#moving-the-view)
+  in the same units as `RenderTarget::size()` by default. A [fixed logical size](#moving-the-view)
   lets a drawing keep its own coordinates across resizes.
 - `Color` uses RGBA components from 0 to 1, with alpha defaulting to 1.
 - `Line` runs from `start` to `end` with flat ends. Its `thickness` defaults
@@ -422,13 +475,16 @@ pixel art.
 auto texture = fungl::Texture::create(*image, {.filter = fungl::TextureFilter::Linear, .wrap = fungl::TextureWrap::Repeat});
 ```
 
-`Linear` smooths a scaled texture. It blends straight-alpha texels, so give
-transparent pixels their neighbours' color to avoid dark fringes. It also blends
-neighbouring cells of a sprite sheet, so leave a gutter between them.
+`Linear` smooths a scaled texture. For uploaded images it blends straight-alpha
+texels, so give transparent pixels their neighbours' color to avoid dark fringes.
+It also blends neighbouring cells of a sprite sheet, so leave a gutter between
+them. [Render textures](#render-targets) store premultiplied RGBA8 pixels.
+The built-in sprite shader handles this automatically.
 
-`Repeat` requires a texture width that is a multiple of 64 pixels, such as 64
-or 256. Any height works. A sprite's `source` can then start at a negative
-position and extend beyond the texture, which tiles and scrolls it.
+`Repeat` works at any width for a render texture. Uploaded images require a
+width that is a multiple of 64 pixels, such as 64 or 256. Any height works.
+A repeating sprite's `source` can start at a negative position and extend
+beyond the texture, which tiles and scrolls it.
 
 ```cpp
 // A 256 by 256 tile covering a scrolling 1280 by 720 background.
@@ -505,20 +561,20 @@ current string, position, scale and color. This example draws two labels
 in one frame with the built-in font.
 
 ```cpp
-auto drawGreetings(fungl::Window& window) -> std::expected<void, fungl::Error>
+[[nodiscard]] auto drawGreetings(fungl::RenderTarget& target) -> std::expected<void, fungl::Error>
 {
     fungl::Text value;
     value.scale = 3;
     value.position = {40, 60};
 
-    window.clear();
+    target.clear();
     value.text = "hello";
-    window.draw(value);
+    target.draw(value);
 
     value.position.y += 30;
     value.text = "world";
-    window.draw(value);
-    return window.display();
+    target.draw(value);
+    return target.display();
 }
 ```
 
@@ -660,11 +716,11 @@ lifetime, updates, transforms and integration with other libraries.
 
 ### Moving the view
 
-`Window::create()` keeps drawing coordinates in window units as the window
+`RenderWindow::create()` keeps drawing coordinates in window units as the window
 resizes. To fit a fixed layout, supply a positive logical size at creation.
 
 ```cpp
-auto window = fungl::Window::create({.logicalSize = fungl::Size{1280, 720}});
+auto window = fungl::RenderWindow::create({.logicalSize = fungl::Size{1280, 720}});
 
 if (!window)
 {
@@ -718,7 +774,7 @@ Object transforms compose parent × local before the camera. This overload
 leaves the stack unchanged. Use `Camera{}` to reset the camera in a pane
 and leave the field unset to inherit it.
 
-Pointer events and `Window::size()` always use window units. Save the result
+Pointer events and `RenderWindow::size()` always use window units. Save the result
 of `window->viewMapping()` while a view is active. After checking both that
 result and `window->size()`, use `mapping->toLocal(event.position, *size)`
 to get an optional local point. A point in a margin or outside the active
@@ -778,7 +834,7 @@ mode from one submission to the next without uploading its geometry again.
 
 ## Rendering
 
-Each window batches its triangles in draw order by default, preserving blending.
+Each target batches its triangles in draw order by default, preserving blending.
 For independent leaves such as non-overlapping stars, a scene group can
 [opt into render ordering](docs/scene-graph.md#opt-in-render-ordering)
 to reduce shader and texture switches without rearranging the tree.
@@ -788,11 +844,11 @@ immediate frame with a shared clip, shader binding and blend mode uses one draw.
 Consecutive sprites sharing those and a texture use one draw,
 even when their source rectangles or tints differ. Text uses cached masks.
 A change of clip, blend mode or texture, a shape between sprites or a retained
-submission starts a new batch. Each window can reuse unchanged retained geometry on the GPU.
+submission starts a new batch. Each target can reuse unchanged retained geometry on the GPU.
 The vertex and upload buffers grow together when the batch exceeds capacity.
 A clear-only frame skips the upload and draw.
 
-When a window is minimized or hidden, or no frame reaches the screen, `display()`
+When a window is minimized or hidden, or no frame reaches the screen, `RenderWindow::display()`
 waits so a render loop does not spin. It makes each `display()` of that window
 last at least nine tenths of one display refresh interval, measured from the
 previous one. A loop that another window's vsync already paces gets no extra
@@ -811,9 +867,9 @@ and leave polling to the main loop.
 ## Error handling
 
 `display()` and `processEvents()` return `std::expected<void, fungl::Error>`.
-`Window::size()` returns `std::expected<fungl::Size, fungl::Error>`. On failure,
+`RenderTarget::size()` returns `std::expected<fungl::Size, fungl::Error>`. On failure,
 check `result.error().code` for a [fungl error code](src/Error.ixx) and
-`result.error().message` for diagnostic text. On a closed window, `Window::size()`
+`result.error().message` for diagnostic text. On a closed window, `size()`
 returns a zero size and polling and presenting do nothing.
 
 An invalid camera or nonfinite object transform produces `InvalidTransform`.
@@ -996,7 +1052,7 @@ and `source ./emsdk/emsdk_env.sh`. The Linux host presets are
 
 The manifest enables SDL3's `webgpu` feature only for Emscripten.
 `SDL3::SDL3` supplies Emdawnwebgpu, and fungl enables Asyncify for SDL's
-WebGPU calls. After presenting a frame, `Window::display()` yields until
+WebGPU calls. After presenting a frame, `RenderWindow::display()` yields until
 the next browser animation frame.
 
 ## Code analysis
@@ -1121,8 +1177,10 @@ window lifetime and draw-list growth with a one-shot allocation failure.
 The static GPU suite [compares rendered pixels](test/SceneRendering.test.cpp)
 against equivalent flat geometry on the same backend. It checks fitted roots,
 nested clips, texture runs and retained scenes at multiple pixel densities.
-On a mismatch it writes the scene, reference and difference PNGs to the test
-working directory.
+It also compares a scene drawn into a render texture with the same scene
+drawn directly to a window. On a mismatch it writes the scene, reference and
+difference PNGs to the test working directory. Separate [render texture tests](test/RenderTextureRendering.test.cpp)
+check alpha blending, deferred updates and the lifetime of copied textures.
 
 `UNIT_` tests run without a display and cover shape geometry, image decoding,
 pixel edits, PNG round trips, font loading, text measurement and composition.
@@ -1155,8 +1213,9 @@ The triangle test checks blend order, clearing, triangle gradient, line thicknes
 rectangle corners and all four outlines, including the translucent join
 at the triangle's tip. It samples the foreground, gaps and accent in multiline
 UTF-8 text and checks sprite cropping, tint, alpha blending, flipping and
-rotation around an off-center origin. It also checks that a frame with 5,001
-texture runs reaches the screen. At the fragment uniform limit, the runner
+rotation around an off-center origin. The rotated sprite comes from a render
+texture with a transparent background. The test also checks that a frame with
+5,001 texture runs reaches the screen. At the fragment uniform limit, the runner
 samples two six-box scenes. One fits only after grouping draws by color.
 The other fits only when the renderer falls back to painter order.
 

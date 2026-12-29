@@ -5,16 +5,16 @@ and records the design measurements against baseline `69b9c98`.
 
 - **`RenderState`** controls placement, the viewport, the camera and the
   [fragment shader](shaders.md) and the [blend mode](../README.md#blend-modes).
-  Apply it to a single `Window::draw` or share it across several draws.
+  Apply it to a single `RenderTarget::draw` or share it across several draws.
 - **`fungl.scene`** is an optional module. It adds an ordered tree of groups and
   drawables over one `RenderList`.
 
-Start with [`RenderState`](../src/RenderState.ixx), [`Window`](../src/Window.ixx)
+Start with [`RenderState`](../src/RenderState.ixx), [`RenderTarget`](../src/RenderTarget.ixx)
 and the [scene interface](../src/scene/Scene.ixx). Isolated prototypes and
 benchmarks are in the ignored build tree, listed in the
 [local experiment map](#local-experiment-map).
 
-A scene inherits the active window state when submitted. Groups can
+A scene inherits the active state of its window or render texture when submitted. Groups can
 [change the camera or start a viewport](#inherited-cameras-and-viewports)
 for their descendants. Siblings draw in painter order by default. A group
 can [opt into fewer state changes](#opt-in-render-ordering) when drawing
@@ -573,7 +573,7 @@ replacement keeps its pending frame.
 
 ### Core rendering and ownership
 
-1. **Retained.** In [Window.cpp](../src/Window.cpp), copy `surface_` into a strong
+1. **Retained.** In [RenderTarget.cpp](../src/RenderTarget.cpp), copy `surface_` into a strong
    local owner before evaluating `list.snapshot()`. Use that owner for
    [frame append](../src/Frame.cpp) until it returns or throws. Capture the
    full inherited state before calling the source getter. Keep the view cache
@@ -616,7 +616,7 @@ Allow `root()` to issue one on first use, including after a move. This keeps mov
 
 **Finish propagation during edits.** A successful command leaves the list ready for
 submission. Deferring the work to `renderList()` would leave no way to report an
-invalid transform through [`Window::draw`](../src/Window.ixx). Callers need no separate
+invalid transform through [`RenderTarget::draw`](../src/RenderTarget.ixx). Callers need no separate
 commit step.
 
 1. Validate all IDs and node kinds. For reparenting, walk up from the proposed parent

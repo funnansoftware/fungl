@@ -283,6 +283,44 @@ GPU_TEST(Scene, OptimizedStarsReduceBindsWithoutRepackingOrMutatingQueuedDraws)
     ASSERT_NO_FATAL_FAILURE(CompareFrames("stars-replay", *window, *reference, {384, 192}));
 }
 
+GPU_TEST(Scene, RenderTextureMatchesDirectDrawingWithTextAndMixedSprites)
+{
+    auto window = fungl::RenderWindow::create();
+    auto reference = fungl::RenderWindow::create();
+    auto layer = fungl::RenderTexture::create(test::CaptureSize);
+    auto tile = fungl::RenderTexture::create(StarSize);
+    ASSERT_TRUE(window && reference && layer && tile);
+    const auto red = SolidTexture({.r = 255});
+    const auto blue = SolidTexture({.b = 255});
+    ASSERT_TRUE(red && blue);
+    tile->clear({.g = 1});
+    ASSERT_TRUE(tile->display());
+
+    fungl::scene::Scene scene;
+    ASSERT_TRUE(scene.setRenderOrder(scene.root(), fungl::scene::RenderOrder::Optimized));
+    const std::array textures{*red, tile->texture(), *blue, tile->texture()};
+    constexpr std::array colors{fungl::Color{.r = 1}, fungl::Color{.g = 1}, fungl::Color{.b = 1}, fungl::Color{.g = 1}};
+
+    for (auto&& [index, texture, color] : std::views::zip(std::views::iota(0), textures, colors))
+    {
+        const auto x = Column(index);
+        ASSERT_TRUE(scene.add(scene.root(), fungl::Sprite{.texture = texture, .position = {.x = x, .y = FirstRow}, .size = StarSize}));
+        reference->draw(Star(x, FirstRow, color));
+    }
+
+    fungl::Text label;
+    label.text = "RenderTexture";
+    label.position = {.x = Column(0), .y = SecondRow};
+    layer->draw(scene);
+    layer->draw(label);
+    ASSERT_TRUE(layer->display());
+    window->draw(fungl::Sprite{.texture = layer->texture()});
+    reference->draw(label);
+    ASSERT_TRUE(window->display());
+    ASSERT_TRUE(reference->display());
+    CompareFrames("render-texture", *window, *reference);
+}
+
 GPU_TEST(Scene, GroupsSpriteTexturesUntilAMixedDrawableSplitsTheRun)
 {
     auto window = fungl::Window::create();

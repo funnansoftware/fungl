@@ -10,6 +10,7 @@ import :frame;
 import :gpu_deleter;
 import :image;
 import :render_snapshot;
+import :render_surface;
 import :render_state;
 import :renderer;
 import :resolved_state;
@@ -40,14 +41,14 @@ namespace fungl::detail
 
         [[nodiscard]] static auto keepsSwapchainFormat(const Window& window) noexcept -> bool
         {
-            const auto& surface = *window.surface_;
-            return SDL_GetGPUSwapchainTextureFormat(surface.context->device.get(), surface.window.get()) == surface.target;
+            const auto surface = window.windowSurface();
+            return SDL_GetGPUSwapchainTextureFormat(surface->context->device.get(), surface->window.get()) == surface->renderer.format();
         }
 
         [[nodiscard]] static auto switchPresentModeForAnotherFormat(Window& window) -> std::expected<void, Error>
         {
             // No swapchain has this format, so the switch must be undone.
-            return window.surface_->setPresentMode(SDL_GPU_PRESENTMODE_VSYNC, SDL_GPU_TEXTUREFORMAT_INVALID);
+            return window.windowSurface()->setPresentMode(SDL_GPU_PRESENTMODE_VSYNC, SDL_GPU_TEXTUREFORMAT_INVALID);
         }
 
         [[nodiscard]] static auto selectFragmentOrder(Window& window, std::size_t lastOffset) noexcept -> bool
@@ -93,7 +94,7 @@ namespace fungl::detail
             }
 
             const auto bytes = static_cast<Uint32>(sizeof(Pixel) * pixels.width * pixels.height);
-            const auto surface = window.surface_;
+            const auto surface = window.windowSurface();
 
             if (!surface)
             {
@@ -143,8 +144,7 @@ namespace fungl::detail
             SDL_GPUColorTargetInfo target{};
             target.texture = texture.get();
 
-            if (auto result = surface->renderer.recordFrame(device, native, commands.get(), target, windowSize, pixels, surface->logicalSize);
-                !result)
+            if (auto result = surface->renderer.recordFrame(device, commands.get(), target, windowSize, pixels, surface->logicalSize); !result)
             {
                 return std::unexpected{std::move(result.error())};
             }

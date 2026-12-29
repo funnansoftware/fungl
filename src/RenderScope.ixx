@@ -2,14 +2,14 @@ export module fungl:render_scope;
 
 import std;
 import :render_state;
-import :window;
+import :render_target;
 
 export namespace fungl
 {
     class [[nodiscard]] RenderScope
     {
     public:
-        RenderScope(Window& window, const RenderState& state);
+        RenderScope(RenderTarget& target, const RenderState& state);
         ~RenderScope() noexcept;
 
         RenderScope(const RenderScope&) = delete;
@@ -18,7 +18,7 @@ export namespace fungl
         auto operator=(RenderScope&&) -> RenderScope& = delete;
 
     private:
-        // Follow moves of the surface without keeping a closed window alive.
-        std::weak_ptr<Window::Surface> surface_;
+        // Follow moves of the surface without keeping a target alive.
+        std::weak_ptr<detail::RenderSurface> surface_;
     };
 }

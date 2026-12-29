@@ -24,7 +24,7 @@ export namespace fungl::detail
 
 export namespace fungl
 {
-    class Window;
+    class RenderTarget;
 
     class RenderList
     {
@@ -62,7 +62,7 @@ export namespace fungl
         auto clear() noexcept -> void;
 
     private:
-        friend class Window;
+        friend class RenderTarget;
         friend class detail::SceneViews;
         struct State;
 

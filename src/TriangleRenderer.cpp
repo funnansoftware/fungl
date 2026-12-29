@@ -7,16 +7,19 @@ module;
 #elifdef __APPLE__
 #include "fragmentMsl.h"
 #include "maskMsl.h"
+#include "premultipliedMsl.h"
 #include "texturedMsl.h"
 #include "vertexMsl.h"
 #else
 #include "fragmentSpirv.h"
 #include "maskSpirv.h"
+#include "premultipliedSpirv.h"
 #include "texturedSpirv.h"
 #include "vertexSpirv.h"
 #ifdef FUNGL_HAS_DXIL
 #include "fragmentDxil.h"
 #include "maskDxil.h"
+#include "premultipliedDxil.h"
 #include "texturedDxil.h"
 #include "vertexDxil.h"
 #endif
@@ -39,6 +42,7 @@ import :shader_binding;
 import :shader_program;
 import :sdl_error;
 import :texture_bindings;
+import :texture_resource;
 import :texture_run;
 import :vertex_buffer;
 import :view_mapping;
@@ -67,32 +71,35 @@ namespace fungl::detail
             Vertex,
             Fill,
             Textured,
-            Mask
+            Mask,
+            Premultiplied
         };
 
         [[nodiscard]] auto CreateShader(SDL_GPUDevice* device, ShaderEntry entry) -> std::expected<GPUShader, Error>
         {
             // Each table follows the order of ShaderEntry.
             const auto index = std::to_underlying(entry);
-            constexpr std::array names{"vertexMain", "fragmentMain", "texturedMain", "maskMain"};
+            constexpr std::array names{"vertexMain", "fragmentMain", "texturedMain", "maskMain", "premultipliedMain"};
             using Bytecode = std::span<const Uint8>;
             SDL_GPUShaderCreateInfo info{};
 #ifdef __EMSCRIPTEN__
             const Bytecode code{triangleWgsl};
             info.format = ShaderFormats;
 #elifdef __APPLE__
-            const std::array msl{Bytecode{vertexMsl}, Bytecode{fragmentMsl}, Bytecode{texturedMsl}, Bytecode{maskMsl}};
+            const std::array msl{Bytecode{vertexMsl}, Bytecode{fragmentMsl}, Bytecode{texturedMsl}, Bytecode{maskMsl}, Bytecode{premultipliedMsl}};
             const auto code = msl[index];
             info.format = ShaderFormats;
 #else
-            const std::array spirv{Bytecode{vertexSpirv}, Bytecode{fragmentSpirv}, Bytecode{texturedSpirv}, Bytecode{maskSpirv}};
+            const std::array spirv{Bytecode{vertexSpirv}, Bytecode{fragmentSpirv}, Bytecode{texturedSpirv}, Bytecode{maskSpirv},
+                                   Bytecode{premultipliedSpirv}};
             auto code = spirv[index];
             info.format = SDL_GPU_SHADERFORMAT_SPIRV;
 #ifdef FUNGL_HAS_DXIL
 
             if ((SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) == 0)
             {
-                const std::array dxil{Bytecode{vertexDxil}, Bytecode{fragmentDxil}, Bytecode{texturedDxil}, Bytecode{maskDxil}};
+                const std::array dxil{Bytecode{vertexDxil}, Bytecode{fragmentDxil}, Bytecode{texturedDxil}, Bytecode{maskDxil},
+                                      Bytecode{premultipliedDxil}};
                 code = dxil[index];
                 info.format = SDL_GPU_SHADERFORMAT_DXIL;
             }
@@ -105,7 +112,7 @@ namespace fungl::detail
             info.entrypoint = names[index];
             info.stage = vertex ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT;
             info.num_uniform_buffers = vertex ? 1 : 0;
-            info.num_samplers = entry == ShaderEntry::Textured || entry == ShaderEntry::Mask ? 1 : 0;
+            info.num_samplers = vertex || entry == ShaderEntry::Fill ? 0 : 1;
 
             GPUShader shader{SDL_CreateGPUShader(device, &info), {device}};
 
@@ -117,12 +124,12 @@ namespace fungl::detail
             return shader;
         }
 
-        [[nodiscard]] auto BlendState(BlendMode mode) noexcept -> SDL_GPUColorTargetBlendState
+        [[nodiscard]] auto BlendState(BlendMode mode, SDL_GPUBlendFactor source) noexcept -> SDL_GPUColorTargetBlendState
         {
             SDL_GPUColorTargetBlendState state{};
             state.enable_blend = true;
             state.color_blend_op = SDL_GPU_BLENDOP_ADD;
-            state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            state.src_color_blendfactor = source;
             state.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
 
             if (mode == BlendMode::Additive)
@@ -142,7 +149,7 @@ namespace fungl::detail
             return state;
         }
 
-        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, SDL_Window* window, const GPUShader& fragment)
+        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, SDL_GPUTextureFormat format, const GPUShader& fragment, SDL_GPUBlendFactor source)
             -> std::expected<BlendPipelines, Error>
         {
             auto vertex = CreateShader(device, ShaderEntry::Vertex);
@@ -153,14 +160,9 @@ namespace fungl::detail
             }
 
             SDL_GPUColorTargetDescription target{};
-            target.format = SDL_GetGPUSwapchainTextureFormat(device, window);
+            target.format = format;
 
-            if (target.format == SDL_GPU_TEXTUREFORMAT_INVALID)
-            {
-                return SDLError(ErrorCode::PipelineCreationFailed, "SDL_GetGPUSwapchainTextureFormat");
-            }
-
-            // Triangle.slang consumes window coordinates, RGBA, and texture coordinates in texels.
+            // Triangle.slang consumes target coordinates, RGBA, and texture coordinates in texels.
             constexpr auto floatsPerVertex = 8;
             static_assert(std::is_standard_layout_v<Vertex> && sizeof(Vertex) == floatsPerVertex * sizeof(float));
             constexpr SDL_GPUVertexBufferDescription layout{
@@ -189,7 +191,7 @@ namespace fungl::detail
             // Draws choose a mode after geometry is retained, so create every mode now.
             for (const auto mode : {BlendMode::Alpha, BlendMode::Additive})
             {
-                target.blend_state = BlendState(mode);
+                target.blend_state = BlendState(mode, source);
                 Pipeline pipeline{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
 
                 if (!pipeline)
@@ -203,7 +205,8 @@ namespace fungl::detail
             return pipelines;
         }
 
-        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, SDL_Window* window, ShaderEntry entry) -> std::expected<BlendPipelines, Error>
+        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, SDL_GPUTextureFormat format, ShaderEntry entry)
+            -> std::expected<BlendPipelines, Error>
         {
             auto fragment = CreateShader(device, entry);
 
@@ -212,7 +215,9 @@ namespace fungl::detail
                 return std::unexpected{std::move(fragment.error())};
             }
 
-            return CreatePipelines(device, window, *fragment);
+            // Render textures already include source alpha in their RGB channels.
+            const auto source = entry == ShaderEntry::Premultiplied ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            return CreatePipelines(device, format, *fragment, source);
         }
 
         [[nodiscard]] auto InputFor(const TextureRun* run) noexcept -> ShaderInput
@@ -226,7 +231,7 @@ namespace fungl::detail
         }
     }
 
-    [[nodiscard]] extern auto CreateFragmentPipelines(SDL_GPUDevice* device, SDL_Window* window, const SDL_GPUShaderCreateInfo& info)
+    [[nodiscard]] extern auto CreateFragmentPipelines(SDL_GPUDevice* device, SDL_GPUTextureFormat format, const SDL_GPUShaderCreateInfo& info)
         -> std::expected<BlendPipelines, Error>
     {
         const GPUShader fragment{SDL_CreateGPUShader(device, &info), {device}};
@@ -236,22 +241,27 @@ namespace fungl::detail
             return SDLError(ErrorCode::ShaderCreationFailed, "SDL_CreateGPUShader");
         }
 
-        return CreatePipelines(device, window, fragment);
+        return CreatePipelines(device, format, fragment, SDL_GPU_BLENDFACTOR_SRC_ALPHA);
     }
 
-    [[nodiscard]] extern auto CreateFillPipelines(SDL_GPUDevice* device, SDL_Window* window) -> std::expected<BlendPipelines, Error>
+    [[nodiscard]] extern auto CreateFillPipelines(SDL_GPUDevice* device, SDL_GPUTextureFormat format) -> std::expected<BlendPipelines, Error>
     {
-        return CreatePipelines(device, window, ShaderEntry::Fill);
+        return CreatePipelines(device, format, ShaderEntry::Fill);
     }
 
-    // Window::Surface owns the renderer in the surface partition.
+    // Each render target owns its pipelines, frame and upload caches.
     // NOLINTNEXTLINE(misc-use-internal-linkage)
     class TriangleRenderer
     {
     public:
-        explicit TriangleRenderer(BlendPipelines fill)
+        TriangleRenderer(SDL_GPUTextureFormat format, BlendPipelines fill) : format_{format}
         {
             StorePipelines(pipelines_, ShaderInput::Fill, std::move(fill));
+        }
+
+        [[nodiscard]] auto format() const noexcept -> SDL_GPUTextureFormat
+        {
+            return format_;
         }
 
         auto setFrame(Color clearColor, Frame& pending) noexcept -> void
@@ -327,8 +337,35 @@ namespace fungl::detail
             commands.get_deleter() = SDL_SubmitGPUCommandBuffer;
             const bool drawable = target.texture != nullptr && size.width > 0 && size.height > 0 && width > 0 && height > 0;
             const Size pixels{.width = static_cast<int>(width), .height = static_cast<int>(height)};
-            const auto recorded =
-                drawable ? recordFrame(device, window, commands.get(), target, size, pixels, logicalSize) : std::expected<void, Error>{};
+            return submitFrame(device, std::move(commands), drawable ? &target : nullptr, size, pixels, logicalSize)
+                .transform([drawable] { return drawable; });
+        }
+
+        [[nodiscard]] auto renderToTexture(SDL_GPUDevice* device, SDL_GPUTexture* texture, Size size) -> std::expected<void, Error>
+        {
+            // Keep any recorded uploads in sync with the cache even if a later allocation throws.
+            CommandBuffer commands{SDL_AcquireGPUCommandBuffer(device), SDL_SubmitGPUCommandBuffer};
+
+            if (!commands)
+            {
+                return SDLError(ErrorCode::PresentationFailed, "SDL_AcquireGPUCommandBuffer");
+            }
+
+            SDL_GPUColorTargetInfo target{};
+            target.texture = texture;
+            // A previous frame may still be sampling this texture. Every pass clears the whole target.
+            target.cycle = true;
+            return submitFrame(device, std::move(commands), &target, size, size, std::nullopt);
+        }
+
+    private:
+        friend struct WindowTestAccess;
+
+        [[nodiscard]] auto submitFrame(SDL_GPUDevice* device, CommandBuffer commands, SDL_GPUColorTargetInfo* target, Size size, Size pixels,
+                                       std::optional<Size> logicalSize) -> std::expected<void, Error>
+        {
+            auto recorded =
+                target != nullptr ? recordFrame(device, commands.get(), *target, size, pixels, logicalSize) : std::expected<void, Error>{};
 
             if (!SDL_SubmitGPUCommandBuffer(commands.release()))
             {
@@ -349,7 +386,7 @@ namespace fungl::detail
                 // Commands submitted after a recording failure can include some of the patches.
                 clearBuffers();
             }
-            else if (drawable && needsUpload_)
+            else if (target != nullptr && needsUpload_)
             {
                 // A successful upload leaves only the layout and revision needed for redraw.
                 // A minimized window keeps its pending snapshots until it can upload them.
@@ -365,14 +402,11 @@ namespace fungl::detail
                 needsUpload_ = false;
             }
 
-            return recorded.transform([drawable] { return drawable; });
+            return recorded;
         }
 
-    private:
-        friend struct WindowTestAccess;
-
-        [[nodiscard]] auto recordFrame(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands, SDL_GPUColorTargetInfo& target,
-                                       Size size, Size pixels, std::optional<Size> logicalSize) -> std::expected<void, Error>
+        [[nodiscard]] auto recordFrame(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, SDL_GPUColorTargetInfo& target, Size size, Size pixels,
+                                       std::optional<Size> logicalSize) -> std::expected<void, Error>
         {
 #ifdef FUNGL_RENDER_STATS
             stats_ = {};
@@ -380,7 +414,7 @@ namespace fungl::detail
 
             if (needsUpload_)
             {
-                if (auto uploaded = uploadFrame(device, window, commands); !uploaded)
+                if (auto uploaded = uploadFrame(device, commands); !uploaded)
                 {
                     return uploaded;
                 }
@@ -463,12 +497,12 @@ namespace fungl::detail
             SDL_GPUGraphicsPipeline* pipeline{};
             const TextureRun* texture{};
 
-            PassState(SDL_GPUCommandBuffer* commandBuffer, SDL_GPURenderPass* renderPass, Size windowSize, std::optional<Size> logicalSize,
+            PassState(SDL_GPUCommandBuffer* commandBuffer, SDL_GPURenderPass* renderPass, Size targetSize, std::optional<Size> logicalSize,
                       Size pixelSize) noexcept
                 : commands{commandBuffer},
                   pass{renderPass},
-                  size{windowSize},
-                  root{windowSize, logicalSize},
+                  size{targetSize},
+                  root{targetSize, logicalSize},
                   pixels{pixelSize},
                   current{0, 0, pixels.width, pixels.height}
             {
@@ -549,7 +583,9 @@ namespace fungl::detail
             }
 
             const auto& pipelines = shader != nullptr ? shader->program->pipelines : pipelines_;
-            auto* pipeline = pipelines[std::to_underlying(blend)][std::to_underlying(InputFor(texture))].get();
+            const auto mode = std::to_underlying(blend);
+            auto* pipeline = shader == nullptr && IsPremultiplied(texture) ? premultiplied_[mode].get()
+                                                                           : pipelines[mode][std::to_underlying(InputFor(texture))].get();
 
             if (state.pipeline != pipeline)
             {
@@ -641,13 +677,13 @@ namespace fungl::detail
             retained_.clear();
         }
 
-        [[nodiscard]] auto uploadFrame(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands) -> std::expected<void, Error>
+        [[nodiscard]] auto uploadFrame(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands) -> std::expected<void, Error>
         {
             arrangeBuffers();
 
             for (auto&& [layer, segment, buffer] : std::views::zip(frame_.submitted(), segments_, retained_))
             {
-                if (auto result = uploadImmediate(device, window, commands, segment, layer.before); !result)
+                if (auto result = uploadImmediate(device, commands, segment, layer.before); !result)
                 {
                     return result;
                 }
@@ -679,18 +715,18 @@ namespace fungl::detail
 
                 if (previous == 0)
                 {
-                    if (auto result = prepareTextures(device, window, commands, buffer.layout->textures); !result)
+                    if (auto result = prepareTextures(device, commands, buffer.layout->textures); !result)
                     {
                         return result;
                     }
                 }
             }
 
-            return uploadImmediate(device, window, commands, vertices_, frame_.immediate);
+            return uploadImmediate(device, commands, vertices_, frame_.immediate);
         }
 
-        [[nodiscard]] auto uploadImmediate(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands, VertexBuffer& buffer,
-                                           const DrawList& list) -> std::expected<void, Error>
+        [[nodiscard]] auto uploadImmediate(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, VertexBuffer& buffer, const DrawList& list)
+            -> std::expected<void, Error>
         {
             if (std::empty(SubmittedTriangles(list)))
             {
@@ -705,30 +741,39 @@ namespace fungl::detail
 #ifdef FUNGL_RENDER_STATS
             stats_.uploads += buffer.uploads();
 #endif
-            return prepareTextures(device, window, commands, TextureRuns(list));
+            return prepareTextures(device, commands, TextureRuns(list));
         }
 
-        [[nodiscard]] auto prepareTextures(SDL_GPUDevice* device, SDL_Window* window, SDL_GPUCommandBuffer* commands,
-                                           std::span<const TextureRun> runs) -> std::expected<void, Error>
+        [[nodiscard]] auto prepareTextures(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, std::span<const TextureRun> runs)
+            -> std::expected<void, Error>
         {
             for (const auto& run : runs)
             {
                 const auto input = InputFor(&run);
+                const bool premultiplied = IsPremultiplied(&run);
 
                 // Every blend mode of an input is stored together.
-                if (pipelines_.front()[std::to_underlying(input)])
+                if (premultiplied ? premultiplied_.front() : pipelines_.front()[std::to_underlying(input)])
                 {
                     continue;
                 }
 
-                auto created = CreatePipelines(device, window, input == ShaderInput::Text ? ShaderEntry::Mask : ShaderEntry::Textured);
+                const auto entry = input == ShaderInput::Text ? ShaderEntry::Mask : ShaderEntry::Textured;
+                auto created = CreatePipelines(device, format_, premultiplied ? ShaderEntry::Premultiplied : entry);
 
                 if (!created)
                 {
                     return std::unexpected{std::move(created.error())};
                 }
 
-                StorePipelines(pipelines_, input, std::move(*created));
+                if (premultiplied)
+                {
+                    premultiplied_ = std::move(*created);
+                }
+                else
+                {
+                    StorePipelines(pipelines_, input, std::move(*created));
+                }
             }
 
             return textures_.prepare(device, commands, runs);
@@ -810,14 +855,16 @@ namespace fungl::detail
             std::size_t textureBinds{};
         } stats_;
 #endif
+        SDL_GPUTextureFormat format_;
         // Built-in pipelines use the same ShaderInput indices as custom programs.
         PipelineTable pipelines_;
+        BlendPipelines premultiplied_;
         TextureBindings textures_;
         VertexBuffer vertices_;
         Color clearColor_{};
 
         // Each layer owns its GPU storage, including when two revisions of one list occur
-        // in a single frame. The snapshots themselves are shared across windows.
+        // in a single frame. The snapshots themselves are shared across targets.
         struct RetainedBuffer
         {
             VertexBuffer vertices;

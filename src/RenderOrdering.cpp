@@ -4,6 +4,7 @@ import std;
 import :blend_mode;
 import :clip_rect;
 import :shader_program;
+import :texture_resource;
 import :texture_run;
 import :view_schedule;
 
@@ -32,7 +33,8 @@ namespace fungl::detail
             {
                 const auto program = [](const BoundShader* binding) { return binding ? binding->program.get() : nullptr; };
                 const auto input = [](const TextureRun* run) { return run ? run->source.index() : std::variant_npos; };
-                return blend == other.blend && program(shader) == program(other.shader) && input(texture) == input(other.texture);
+                return blend == other.blend && program(shader) == program(other.shader) && input(texture) == input(other.texture)
+                       && (shader != nullptr || IsPremultiplied(texture) == IsPremultiplied(other.texture));
             }
 
             [[nodiscard]] auto sameTexture(Key other) const noexcept -> bool

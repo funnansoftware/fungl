@@ -47,13 +47,13 @@ namespace fungl
         }
     }
 
-    auto Window::Context::findWindow(SDL_WindowID id) const -> Surface*
+    auto detail::Context::findWindow(SDL_WindowID id) const -> Surface*
     {
         const auto it = windows.find(id);
         return it == std::end(windows) || it->second->closeRequested ? nullptr : it->second;
     }
 
-    auto Window::Context::routeGamepad(EventGamepad event) -> std::expected<void, Error>
+    auto detail::Context::routeGamepad(EventGamepad event) -> std::expected<void, Error>
     {
         using enum EventGamepad::Type;
 
@@ -108,7 +108,7 @@ namespace fungl
         return {};
     }
 
-    auto Window::Context::connectExistingGamepads() -> std::expected<void, Error>
+    auto detail::Context::connectExistingGamepads() -> std::expected<void, Error>
     {
         int count{};
         const std::unique_ptr<SDL_JoystickID, detail::SDLDeleter<SDL_free>> devices{SDL_GetGamepads(&count)};
@@ -129,7 +129,7 @@ namespace fungl
         return {};
     }
 
-    auto Window::Context::requestQuit() -> void
+    auto detail::Context::requestQuit() -> void
     {
         // SDL may also send a close request for the last window.
         for (auto* target : windows | std::views::values)
@@ -141,7 +141,7 @@ namespace fungl
         }
     }
 
-    auto Window::Context::routeResize(SDL_WindowID id) const -> std::expected<void, Error>
+    auto detail::Context::routeResize(SDL_WindowID id) const -> std::expected<void, Error>
     {
         if (auto* target = findWindow(id))
         {
@@ -157,7 +157,7 @@ namespace fungl
         return {};
     }
 
-    auto Window::Context::routeText(const SDL_TextInputEvent& event) const -> void
+    auto detail::Context::routeText(const SDL_TextInputEvent& event) const -> void
     {
         // SDL owns these bytes only for the duration of the event.
         if (auto* target = findWindow(event.windowID); target != nullptr && event.text != nullptr)
@@ -166,7 +166,7 @@ namespace fungl
         }
     }
 
-    auto Window::Context::routeWindowState(const SDL_Event& event) const -> void
+    auto detail::Context::routeWindowState(const SDL_Event& event) const -> void
     {
         const auto type = WindowStateType(event.type);
 
@@ -181,7 +181,7 @@ namespace fungl
         }
     }
 
-    auto Window::Context::pollEvents() -> std::expected<void, Error>
+    auto detail::Context::pollEvents() -> std::expected<void, Error>
     {
         // A host that initialized gamepads before fungl may have consumed the initial connection events.
         if (std::exchange(scanGamepads, false))

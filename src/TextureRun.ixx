@@ -16,6 +16,12 @@ namespace fungl::detail
         std::size_t triangleCount{};
         Source source;
 
+        [[nodiscard]] auto texture() const noexcept -> const TextureResource*
+        {
+            const auto* resource = std::get_if<std::shared_ptr<const TextureResource>>(&source);
+            return resource != nullptr ? resource->get() : nullptr;
+        }
+
         [[nodiscard]] auto sameSource(const TextureRun& other) const noexcept -> bool
         {
             // Compare the resource identities without a throwing variant access.
@@ -25,9 +31,7 @@ namespace fungl::detail
                 return next != nullptr && *mask == *next;
             }
 
-            const auto* texture = std::get_if<std::shared_ptr<const TextureResource>>(&source);
-            const auto* next = std::get_if<std::shared_ptr<const TextureResource>>(&other.source);
-            return texture != nullptr && next != nullptr && *texture == *next;
+            return other.source.index() == source.index() && texture() == other.texture();
         }
     };
 

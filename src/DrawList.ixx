@@ -115,7 +115,7 @@ export namespace fungl
         friend struct Triangle;
         friend struct Sprite;
         friend class Text;
-        friend class Window;
+        friend class RenderTarget;
         friend auto detail::ClipRuns(const DrawList& list) noexcept -> std::span<const detail::ClipRun>;
         friend auto detail::ErrorTriangle(const DrawList& list) noexcept -> std::size_t;
         friend auto detail::TextureRuns(const DrawList& list) noexcept -> std::span<const detail::TextureRun>;
@@ -228,7 +228,7 @@ export namespace fungl
             return false;
         }
 
-        // Nested window draws can change the clip, shader or blend mode between two list draws.
+        // Nested target draws can change the clip, shader or blend mode between two list draws.
         auto appendRun(std::size_t first, std::size_t count) -> void
         {
             if (!std::empty(clips_))

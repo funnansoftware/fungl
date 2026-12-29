@@ -9,13 +9,13 @@ import :blend_mode;
 import :context;
 import :renderer;
 import :shader_program;
-import :surface;
+import :render_surface;
 
 namespace fungl
 {
     namespace
     {
-        [[nodiscard]] auto CompileFragment(SDL_GPUDevice* device, SDL_Window* window, ShaderInput input, const ShaderCode& source,
+        [[nodiscard]] auto CompileFragment(SDL_GPUDevice* device, detail::ShaderTarget format, ShaderInput input, const ShaderCode& source,
                                            bool usesParameters) -> std::expected<detail::BlendPipelines, Error>
         {
             const auto formats = SDL_GetGPUShaderFormats(device);
@@ -105,15 +105,15 @@ namespace fungl
             info.stage = SDL_GPU_SHADERSTAGE_FRAGMENT;
             info.num_uniform_buffers = usesParameters ? 1 : 0;
             info.num_samplers = input == ShaderInput::Fill ? 0 : 1;
-            return detail::CreateFragmentPipelines(device, window, info);
+            return detail::CreateFragmentPipelines(device, format, info);
         }
     }
 
-    auto Shader::create(const Window& window, const Description& description) -> std::expected<Shader, Error>
+    auto Shader::create(const RenderTarget& target, const Description& description) -> std::expected<Shader, Error>
     {
-        if (!window.isOpen())
+        if (!target.isOpen())
         {
-            return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "Shader::create requires an open window"}};
+            return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "Shader::create requires an open render target"}};
         }
 
         // Use whole 16-byte slots within the portable uniform block limit.
@@ -128,12 +128,12 @@ namespace fungl
                 Error{.code = ErrorCode::ShaderCreationFailed, .message = "Shader parameter size must be a multiple of 16 bytes up to 4 KiB"}};
         }
 
-        const auto surface = window.surface_;
+        const auto surface = target.surface_;
         const std::array sources{description.fill, description.sprite, description.text};
         const auto reorderable = description.reorderable;
         auto program = std::make_shared<detail::ShaderProgram>();
         program->device = {surface->context, surface->context->device.get()};
-        program->target = surface->target;
+        program->target = surface->renderer.format();
         program->parameterSize = parameterSize;
         program->reorderable = reorderable;
 
@@ -148,7 +148,7 @@ namespace fungl
                 continue;
             }
 
-            auto pipelines = CompileFragment(program->device.get(), surface->window.get(), input, source, program->parameterSize != 0);
+            auto pipelines = CompileFragment(program->device.get(), program->target, input, source, program->parameterSize != 0);
 
             if (!pipelines)
             {

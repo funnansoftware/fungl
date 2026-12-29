@@ -1,15 +1,15 @@
 # One render state stack for windows and scenes
 
 **All five stages are implemented.** `RenderState` describes what to apply.
-`Window` owns the stack. Use `window.statePush(state)` and
-`window.statePop()` directly, or construct a separate `RenderScope` to
+Each [render target](../README.md#render-targets) owns a stack. Use
+`target.statePush(state)` and `target.statePop()` directly, or construct a `RenderScope` to
 balance the same operations automatically. Each draw captures its
 effective state, so a pop affects only subsequent draws.
 
-The [window contract](#public-contract) describes the implemented C++23
-[Window](../src/Window.ixx) API. Existing [scenes](../src/scene/Scene.ixx)
+The [public contract](#public-contract) describes the C++23
+[RenderTarget](../src/RenderTarget.ixx) API. Existing [scenes](../src/scene/Scene.ixx)
 inherit state when submitted and support [group cameras and viewports](scene-graph.md#inherited-cameras-and-viewports).
-[Shader bindings](shaders.md) work on window scopes, individual draws, groups and leaves.
+[Shader bindings](shaders.md) work on target scopes, individual draws, groups and leaves.
 Groups can [opt into render ordering](scene-graph.md#opt-in-render-ordering).
 See the [worked traversal](#a-worked-traversal) and [render ordering rules](#render-ordering).
 The [earlier benchmark](state-pipeline-benchmark.md) covers the mutable guard prototype.
@@ -153,7 +153,7 @@ struct RenderState
 };
 ```
 
-Members of `Window`
+Members of `RenderTarget`
 
 ```cpp
 auto statePush(const RenderState& state) -> void;
@@ -168,7 +168,7 @@ interface only manages lifetime.
 class [[nodiscard]] RenderScope
 {
 public:
-    RenderScope(Window& window, const RenderState& state);
+    RenderScope(RenderTarget& target, const RenderState& state);
     ~RenderScope() noexcept;
 
     RenderScope(const RenderScope&) = delete;
@@ -184,7 +184,7 @@ would immediately pop at the semicolon. A standalone
 
 ### Stack ownership
 
-- Each open window owns a stack with an implicit root. `statePush`
+- Each target owns a stack with an implicit root. `statePush`
   resolves the supplied overrides against the current top and stores
   one entry by value. Editing or destroying the input cannot affect
   that entry. Even an empty `RenderState{}` has a matching pop.
@@ -203,7 +203,7 @@ would immediately pop at the semicolon. A standalone
 
 ### Applying a value
 
-All six [draw overloads](../src/Window.ixx) remain available. The
+All six [draw overloads](../src/RenderTarget.ixx) remain available. The
 [`RenderState`](../src/RenderState.ixx) aggregate keeps `transform` first
 for existing positional initializers. `window.draw(object, state)` resolves
 the same overrides for one submission without installing a stack entry.
@@ -597,15 +597,15 @@ owns a set of compiled pipelines and one immutable parameter version.
 The renderer validates fill, sprite and text-mask compatibility in painter
 order. A capture records the triangle offset of its first error, so a later
 shader failure in that same capture cannot replace the earlier diagnostic.
-Effects that sample the composited group need an offscreen target and a
-separate pass.
+To sample a composited group, draw it into a [render texture](../README.md#render-targets),
+call `display()` and draw its texture as a sprite on another target.
 
 ## Lifetime, errors and replay
 
-- Keep the stack on [`Window::Surface`](../src/Surface.cpp) and use it
-  on the owning thread. Moving a window transfers its surface and stack.
-  A `RenderScope` can hold a weak reference to the original surface and
-  use the same pop implementation as `Window::statePop()`. This avoids
+- The stack lives on the [render surface](../src/RenderSurface.cpp).
+  Moving a target transfers its surface and stack.
+  A `RenderScope` holds a weak reference to the original surface and
+  uses the same pop implementation as `RenderTarget::statePop()`. This avoids
   keeping a closed window alive or popping a replacement window's stack.
   A scope constructed on a closed window is inert. If the original
   surface closes or expires before destruction, there is nothing to pop.

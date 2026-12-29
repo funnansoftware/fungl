@@ -10,6 +10,7 @@ no dependency on a scene graph.
 Construct `Level` once. Each frame moves the player without asking the circle to tessellate
 again. The sky and score still use the existing immediate path. Their positions in the call
 sequence put the sky behind the level and the score in front of it.
+Pass a window or a [render texture](../README.md#render-targets) to `render`.
 
 ```cpp
 import std;
@@ -22,7 +23,7 @@ struct Level
     fungl::RenderId player = items.add(fungl::Circle{.radius = 12, .color = {1, 1, 0}});
 };
 
-[[nodiscard]] auto render(fungl::Window& window, Level& level, fungl::Point position,
+[[nodiscard]] auto render(fungl::RenderTarget& target, Level& level, fungl::Point position,
                           const fungl::Sprite& sky, const fungl::Text& score) -> std::expected<void, fungl::Error>
 {
     if (auto result = level.items.setTransform(level.player, {.tx = position.x, .ty = position.y}); !result)
@@ -30,16 +31,16 @@ struct Level
         return result;
     }
 
-    window.clear();
-    window.draw(sky);
-    window.draw(level.items);
-    window.draw(score);
-    return window.display();
+    target.clear();
+    target.draw(sky);
+    target.draw(level.items);
+    target.draw(score);
+    return target.display();
 }
 ```
 
 The application chooses which lists to draw each frame. Skipping a list omits it from the
-frame and preserves its contents. Calling `window.clear()` discards pending submissions.
+frame and preserves its contents. Calling `target.clear()` discards pending submissions.
 Calling `level.items.clear()` removes retained entries.
 
 ## Core API
@@ -97,10 +98,10 @@ storage must never make an old ID valid again.
 
 ## Frame composition
 
-[`Window::draw`](../src/Window.ixx) accepts a `Drawable`, a `RenderList` or a
+[`RenderTarget::draw`](../src/RenderTarget.ixx) accepts a `Drawable`, a `RenderList` or a
 [`RenderListSource`](../src/RenderListSource.ixx). Each accepts an optional second
 argument, a [`RenderState`](../src/RenderState.ixx) passed by value. Its transform
-maps placed geometry to window coordinates. Omitting it gives identity.
+maps placed geometry to target coordinates. Omitting it gives identity.
 
 ```cpp
 const fungl::RenderState view{.transform = fungl::Transform2D::translation({-64, 0})};
@@ -140,9 +141,13 @@ triangle inspection and allocation failures.
    calls to a list source. GPU errors propagate through `display()` or, for synchronous redraws,
    `processEvents()`.
 
-`RenderList` is a window submission, outside the `Drawable` concept. This keeps retained
-references out of the contiguous triangle view and prevents nested lists or cycles. The same
-list can be submitted to multiple windows. Each window observes the revision it captured.
+Submit a `RenderList` directly to a `RenderTarget`. Lists fall outside the `Drawable`
+concept to keep retained references out of the contiguous triangle view and prevent
+nested lists or cycles. Each target observes the revision it captured.
+
+Snapshots share texture handles. If a retained sprite uses a render texture, call
+`display()` on that texture before displaying the receiving target. The sprite sees
+the new pixels without a list edit.
 
 ## Drawing a collection owned by another library
 
@@ -198,9 +203,9 @@ triangle format at submission.
   triangle count or texture run can also cause a rebuild. The next draw repacks visible
   entries in painter order. It reuses the previous pages, except those that a queued frame
   still needs.
-- Each window keeps a GPU buffer for every list in the current frame and matches it by layout.
+- Each target keeps a GPU buffer for every list in the current frame and matches it by layout.
   Showing, hiding or reordering other lists doesn't require a fresh upload. Leaving a list out
-  of a frame releases its buffer. Each page records its most recent change, so a window that
+  of a frame releases its buffer. Each page records its most recent change, so a target that
   skips several revisions can upload all the changes it missed. The renderer combines nearby
   changed pages or uploads the whole buffer for dense updates. A list drawn more than once in
   a frame uses a buffer for each draw, so each can show a different revision.

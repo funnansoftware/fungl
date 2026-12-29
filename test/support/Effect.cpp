@@ -21,7 +21,7 @@
 
 namespace test
 {
-    auto CreateEffect(const fungl::Window& window, bool fillOnly, std::size_t parameterSize, bool reorderable)
+    auto CreateEffect(const fungl::RenderTarget& target, bool fillOnly, std::size_t parameterSize, bool reorderable)
         -> std::expected<fungl::Shader, fungl::Error>
     {
         fungl::Shader::Description effect;
@@ -53,6 +53,6 @@ namespace test
             effect.text = {};
         }
 
-        return fungl::Shader::create(window, effect);
+        return fungl::Shader::create(target, effect);
     }
 }

@@ -39,6 +39,7 @@ namespace fungl::detail
         std::vector<Draw> draws;
         bool finalOnly{};
         std::optional<Error> error;
+        std::size_t errorTriangle{std::dynamic_extent};
 
         // Advance the texture cursor in painter order. Keep a run that spans the
         // next boundary so each binding sees its own portion of the same texture.
@@ -55,7 +56,6 @@ namespace fungl::detail
                 {
                     auto next = end;
                     const auto* texture = NextTexture(textures, cursor, next);
-                    cursor = next;
                     auto input = ShaderInput::Fill;
 
                     if (texture != nullptr)
@@ -66,8 +66,11 @@ namespace fungl::detail
                     if (!view.shader.supports(input))
                     {
                         error = IncompatibleShader(input);
+                        errorTriangle = cursor;
                         return;
                     }
+
+                    cursor = next;
                 }
             }
 

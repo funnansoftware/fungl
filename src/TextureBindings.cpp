@@ -36,7 +36,7 @@ namespace fungl::detail
             {
                 const auto* mask = std::get_if<Mask>(&run.source);
 
-                // Sprites already own their GPU texture. Only text needs a per-window upload.
+                // Sprites already own their GPU texture. Only text needs a per-target upload.
                 if (mask == nullptr || masks_.contains(*mask))
                 {
                     continue;
@@ -69,9 +69,9 @@ namespace fungl::detail
                 const auto filter = (*mask)->nearest ? TextureFilter::Nearest : TextureFilter::Linear;
                 binding = {.texture = masks_.find(*mask)->second.get(), .sampler = sampler({.filter = filter})};
             }
-            else if (const auto* texture = std::get_if<std::shared_ptr<const TextureResource>>(&run.source))
+            else if (const auto* texture = run.texture())
             {
-                binding = {.texture = (*texture)->texture.get(), .sampler = sampler((*texture)->options)};
+                binding = {.texture = texture->texture.get(), .sampler = sampler(texture->options)};
             }
 
             SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);

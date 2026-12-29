@@ -61,6 +61,15 @@ float4 texturedMain(Interpolants input) : SV_Target0
     return input.color * sampleTexels(input.texCoord);
 }
 
+// A rendered texture already includes coverage. Only the tint's alpha still
+// needs to attenuate its color, including any additive light.
+[shader("fragment")]
+float4 premultipliedMain(Interpolants input) : SV_Target0
+{
+    float4 tint = float4(input.color.rgb * input.color.a, input.color.a);
+    return tint * sampleTexels(input.texCoord);
+}
+
 // Text uses the red channel of a single-channel coverage mask as alpha.
 [shader("fragment")]
 float4 maskMain(Interpolants input) : SV_Target0

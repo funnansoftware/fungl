@@ -11,13 +11,15 @@ import :render_snapshot;
 import :clip_rect;
 import :shader_program;
 import :shader_binding;
+import :texture;
+import :texture_run;
 import :transform_2d;
 import :view_schedule;
 
 namespace fungl::detail
 {
     // The last immediate segment stays at a stable address while custom drawables record into it.
-    // Window, Surface and the renderer must share the same type across module partitions.
+    // RenderTarget, RenderSurface and the renderer must share the same type across module partitions.
     // NOLINTNEXTLINE(misc-use-internal-linkage)
     struct Frame
     {
@@ -123,29 +125,52 @@ namespace fungl::detail
             return !layer.views->finalOnly || (&layer == &submitted().back() && std::empty(SubmittedTriangles(immediate)));
         }
 
-        [[nodiscard]] auto status(ShaderTarget target) -> std::expected<void, Error>
+        // The same retained list can be valid on one target and sample its own output on another.
+        // Limit target-specific checks to the prefix before the first recorded failure.
+        [[nodiscard]] static auto checkBindings(ShaderTarget target, const TextureResource* output, const auto& runs,
+                                                std::span<const TextureRun> textures, std::size_t limit) -> std::expected<void, Error>
         {
-            const auto checkShaders = [&](const auto& runs) -> std::expected<void, Error>
-            {
-                for (const auto& run : runs)
-                {
-                    const auto* binding = ShaderAccess::get(run.shader);
+            auto feedback = limit;
 
-                    if (binding != nullptr && binding->program->target != target)
-                    {
-                        return std::unexpected{
-                            Error{.code = ErrorCode::IncompatibleShader, .message = "Shader target format does not match this window"}};
-                    }
+            if (output != nullptr)
+            {
+                const auto found = std::ranges::find(textures, output, &TextureRun::texture);
+
+                if (found != std::end(textures))
+                {
+                    feedback = std::min(limit, found->firstTriangle);
+                }
+            }
+
+            for (const auto& run : runs)
+            {
+                if (run.firstTriangle >= limit || run.firstTriangle > feedback)
+                {
+                    break;
                 }
 
-                return {};
-            };
+                const auto* binding = ShaderAccess::get(run.shader);
+
+                if (binding != nullptr && binding->program->target != target)
+                {
+                    return std::unexpected{
+                        Error{.code = ErrorCode::IncompatibleShader, .message = "Shader format does not match this render target"}};
+                }
+            }
+
+            if (feedback < limit)
+            {
+                return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "A render texture cannot sample itself"}};
+            }
+
+            return {};
+        }
+
+        [[nodiscard]] auto status(ShaderTarget target, const TextureResource* output) -> std::expected<void, Error>
+        {
             const auto checkImmediate = [&](const DrawList& list) -> std::expected<void, Error>
             {
-                const auto prefix =
-                    ClipRuns(list) | std::views::take_while([limit = ErrorTriangle(list)](const auto& run) { return run.firstTriangle < limit; });
-
-                if (auto result = checkShaders(prefix); !result)
+                if (auto result = checkBindings(target, output, ClipRuns(list), TextureRuns(list), ErrorTriangle(list)); !result)
                 {
                     return result;
                 }
@@ -160,22 +185,34 @@ namespace fungl::detail
                     return result;
                 }
 
-                if (layer.views)
+                if (!layer.retained)
                 {
-                    if (auto result = checkShaders(layer.views->ranges); !result)
-                    {
-                        return result;
-                    }
-
-                    if (layer.views->error)
-                    {
-                        return std::unexpected{*layer.views->error};
-                    }
+                    continue;
                 }
 
-                if (layer.retained && !layer.retained->layout->status)
+                const auto& layout = *layer.retained->layout;
+                std::span<const ViewSchedule::Range> ranges;
+                auto limit = layout.errorTriangle;
+
+                if (layer.views)
                 {
-                    return layer.retained->layout->status;
+                    ranges = layer.views->ranges;
+                    limit = std::min(limit, layer.views->errorTriangle);
+                }
+
+                if (auto result = checkBindings(target, output, ranges, layout.textures, limit); !result)
+                {
+                    return result;
+                }
+
+                if (layer.views && layer.views->error)
+                {
+                    return std::unexpected{*layer.views->error};
+                }
+
+                if (!layout.status)
+                {
+                    return layout.status;
                 }
             }
 
