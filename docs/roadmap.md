@@ -1,0 +1,335 @@
+# fungl development roadmap
+
+**Starting point** — `main` at [`d72b0c3`](https://github.com/funnansoftware/fungl/commit/d72b0c30afdd5092e4b94d4a86e020e6cb5d67ef),
+after [PR #23](https://github.com/funnansoftware/fungl/pull/23). Event waiting,
+input state queries and per-gamepad dead zones are merged.
+
+**Next suggested PR** — [Play overlapping sound effects in Meteor Courier](#audio).
+For a smaller change in the core library, start with [geometry helpers](#1-core-completeness).
+For desktop applications, start with [text composition](#text-composition-and-caret-placement).
+
+| Milestone | What remains | Example to use |
+| --- | --- | --- |
+| [1. Core completeness](#1-core-completeness) | Math, bounds and timing | Falling Sand and Meteor Courier |
+| [2. Game readiness](#2-game-readiness) | Audio, controls, animation, assets and texture updates | Meteor Courier and Pixel Painter |
+| [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
+| [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
+
+These are proposed milestones. They can proceed independently. As work
+lands, check off the item, link the merged PR and update the starting point.
+The only existing public modules are `fungl` and `fungl.scene`. Other module
+names below are suggestions.
+
+## Resume on another machine
+
+Use a fresh checkout with Git, CMake 4.5, Ninja and a C++23 toolchain with
+`import std` support. Read [AGENTS.md](../AGENTS.md) and the repository's
+[coding conventions](../.agents/skills/fungl-style-guide/SKILL.md) before editing.
+
+```sh
+git clone https://github.com/funnansoftware/fungl.git
+cd fungl
+git submodule update --init vcpkg
+```
+
+For an existing checkout, switch to `main`, run `git pull --ff-only` and
+update the submodules. Keep the pinned revisions. Configure a fresh build
+directory on each machine. The [presets](../CMakePresets.json) enable tests
+and the [manifest](../vcpkg.json) supplies the dependencies.
+
+On Windows, use an x64 Visual Studio Developer PowerShell at the repository
+root. Check `cmake --version` if Visual Studio's bundled CMake comes first
+on your path.
+
+```powershell
+.\vcpkg\bootstrap-vcpkg.bat
+cmake --preset windows-debug
+cmake --build --preset windows-debug
+ctest --preset windows-debug-unit --output-on-failure
+ctest --preset windows-debug-gpu --output-on-failure
+```
+
+The unit suite runs without a display. The GPU suite opens windows and
+includes native event tests. Run the [examples](../example/README.md#build-and-run)
+from the same build. For other hosts, follow the [Linux](../README.md#linux),
+[Apple Silicon](../README.md#macos-on-apple-silicon),
+[Android ARM64](../README.md#android-arm64) or
+[WebAssembly](../README.md#webassembly) instructions. WebAssembly also needs
+the pinned `emsdk` submodule.
+
+## What already works
+
+| Area | Current behavior and starting files |
+| --- | --- |
+| Windows | [`RenderWindow`](../src/RenderWindow.ixx), also called `Window`, supports multiple windows, logical sizing, resizable and fullscreen flags, title changes, presentation modes, scale and safe-area queries, state notifications and live redraws. |
+| Events | [Polling, timed or indefinite waits and thread-safe wakeups](../README.md#waiting-for-events) share one pump. [`NativeEvent`](../src/NativeEvent.ixx) lets a library inspect otherwise unrecognized events inside a fallback callback. |
+| Input | [`InputState`](../src/InputState.ixx) provides single-control and list queries for held, pressed and released keys and buttons, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. |
+| Gamepads | Device IDs, connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
+| Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), text input toggling, clipboard text, built-in bitmap text, loadable fonts, measurement and editable multiline [labels](../src/Text.ixx). |
+| Drawing | [Window and texture targets](../README.md#render-targets), shapes, outlines, custom geometry, images, PNG export, sprites, full texture updates, sampling options, blend modes and [fragment shaders](shaders.md). |
+| Scene composition | Immediate drawing, [retained lists](retained-rendering.md), scoped transforms, cameras, viewports, clipping, [pointer mapping](../src/ViewMapping.ixx) and the optional [`fungl.scene` module](../src/scene/Scene.ixx). |
+
+### Contracts to preserve
+
+- Keep SDL types out of fungl's public API. The shared [fallback](../README.md#handling-unrecognized-events)
+  borrows the native event and its pointer payloads for the callback only.
+  Copy data that must survive the callback. An owning `std::any` copy of
+  the event would still leave its pointer payloads borrowed.
+- Create and use windows on the main thread. Workers can publish results
+  under their own synchronization and call `RenderWindow::wakeEventLoop()`.
+  A wake carries no data. Wait on one window and poll the others to drain
+  their routed events.
+- Each window starts an input frame at its own poll or wait, even on timeout.
+  State updates before the handler runs. A tap can be both pressed and
+  released in one frame. Keep `touchesPressed()`, `touchesReleased()` and
+  `touchesCanceled()` snapshots distinct, even when a finger ID is reused.
+  Copy data needed past the next update.
+- Gamepad axis events retain their original normalized values. Queries use
+  filtered values. Changing thresholds recalculates held axes immediately.
+  A device override replaces all four thresholds. Clearing it follows the
+  current window defaults. Disconnect removes it. Focus loss and remapping
+  clear live readings and preserve the override.
+
+## 1. Core completeness
+
+- [x] Event waiting, timeout, worker wakeup and backend-neutral event forwarding.
+- [x] Per-window and standalone [input state queries](../README.md#querying-input-state),
+  including same-frame transitions and configurable gamepad dead zones.
+- [ ] **Vector math.** Build on [Point](../src/Point.ixx) and
+  [Transform2D](../src/Transform2D.ixx). Add vector arithmetic, length,
+  normalization, distance and interpolation. Replace duplicated math in
+  [steering](../example/meteorcourier/Controls.cpp) and
+  [collision checks](../example/meteorcourier/Game.cpp). Test zero-length
+  vectors, diagonal movement and interpolation endpoints.
+- [ ] **Bounds and hit tests.** Define containment, intersection and edge
+  conventions for 2D bounds. Try [Pixel Painter's layout](../example/pixelpainter/Layout.cpp).
+  Test adjacent tiles, empty bounds and coordinates mapped through a camera.
+- [ ] **Simulation timing.** Compare [Falling Sand](../example/fallingsand/main.cpp)
+  with [Meteor Courier](../example/meteorcourier/main.cpp). Extract a fixed-step
+  helper with frame delta, bounded catch-up, interpolation and pause/resume.
+  Test with simulated elapsed times. If a frame runs no simulation steps,
+  save each press for the next step. If it runs several, consume each press
+  only once. Keep an optional frame limit independent of the simulation clock.
+
+## 2. Game readiness
+
+### Audio
+
+fungl currently exposes no audio API. Decide whether to provide an optional
+`fungl.audio` module or document an integration with a separate library.
+Follow the [scene target](../src/scene/CMakeLists.txt) for optional linkage.
+
+- [ ] Load a short effect from bytes or a file, play two instances at once,
+  adjust their volume and stop one independently. Define
+  who owns decoded samples and how playback ends when the device closes.
+  Keep window creation usable when audio is unavailable.
+- [ ] In [Meteor Courier](../example/meteorcourier/Game.cpp), trigger pickup
+  and collision effects once per game event. Test mixing and completion
+  without audio hardware. Manually check that two rapid pickups overlap and
+  pausing or restarting does not leave sounds playing.
+- [ ] Stream longer tracks with looping, pause, resume and
+  separate music and effects volume. Cover end of stream, device changes,
+  shutdown during playback and browser startup after user interaction.
+
+### Controls and animation
+
+- [ ] **Action bindings.** Start with Move, Start and Pause in
+  [Meteor Courier's controls](../example/meteorcourier/Controls.cpp).
+  Bind keys, buttons and filtered axes to the same action. Decide how to
+  rebind controls, assign devices to players and save mappings. Test two
+  bindings held together, opposite directions, a one-frame tap, stick drift,
+  focus changes and disconnects. Keep game-specific policy outside the pump.
+- [ ] **Controller information and feedback.** Add device names, supported
+  controls and capability queries before rumble. Use [gamepad IDs](../src/EventGamepad.ixx)
+  and the backend handles in [Context.cpp](../src/Context.cpp). Test stale
+  IDs, unsupported feedback and unplugging during an effect. Decide whether
+  to offer held-state resynchronization on focus gain without inventing presses.
+- [ ] **Touch gestures.** If a sample needs pan, pinch or rotation, build it
+  on contact IDs and snapshots first. Verify finger replacement, cancellation
+  and duplicate synthetic mouse input before promoting a reusable API.
+- [ ] **Sprite animation.** Generalize [the ship's two-frame exhaust](../example/meteorcourier/Ship.cpp)
+  into sequences of [sprite source rectangles](../src/Sprite.ixx) with frame
+  durations, speed, looping and completion. Test large time steps and pausing.
+  Consider `fungl.animation` once another example uses the same behavior.
+
+### Asset loading
+
+- [ ] **Background loading.** Demonstrate file reads on a worker, synchronized
+  delivery, wakeup and resource creation on the owning thread. Test retry,
+  cancellation and shutdown while a request is pending.
+- [ ] **Caching and reload.** Consider `fungl.assets` for shared images,
+  textures and fonts. Specify cache keys, ownership and invalidation. Reload
+  a custom ship while the game is open. Keep the last good resource usable
+  after a failed reload. Coordinate storage with [file access](#files-and-storage).
+
+### Rendering and scene tools
+
+- [ ] **Partial texture updates.** [Texture updates](../src/Texture.ixx)
+  currently replace a whole same-sized image. Add bounded region uploads in
+  [TextureUpload.cpp](../src/TextureUpload.cpp). Try a large canvas in Pixel
+  Painter. Verify shared copies, unchanged surrounding pixels, odd row widths
+  and invalid regions.
+- [ ] **Repeating tiles.** Remove the [width restriction](../README.md#filtering-and-wrapping)
+  on repeating uploads. They currently need a width divisible by 64. Test
+  16- and 32-pixel tiles for seams. Render textures already support arbitrary widths.
+- [ ] **Capture to an image.** Start with the last displayed frame of a
+  [render texture](../src/RenderTexture.ixx). Specify origin, dimensions,
+  alpha conversion and whether capture blocks. Test transparent pixels and
+  PNG round trips. The [test readback helper](../test/support/WindowTestAccess.cpp)
+  is private. Assess window screenshots once offscreen capture works.
+- [ ] **Picking and bounds.** Build an editor example with
+  [`ViewMapping::toLocal()`](../src/ViewMapping.ixx) and inverse node transforms.
+  Include clipping, hidden nodes, overlapping layers, singular transforms
+  and custom hit shapes. Decide how much belongs in `fungl.scene`.
+- [ ] **Measure before optimizing.** Benchmark one scene drawn in two views
+  and bursts of nested edits. Use the [scene notes](scene-graph.md#open-questions)
+  to evaluate shared uploads, culling or batched edits. Preserve painter
+  order and test pixels across backends. Add shader inputs only for a
+  demonstrated effect beyond the [current shader API](shaders.md).
+
+## 3. Application readiness
+
+### Text composition and caret placement
+
+**First use case** — type with an input method editor (IME) in
+[Text Editor](../example/texteditor/Input.cpp). Show the provisional string
+at the caret, update it while choosing a candidate, and insert the committed
+text exactly once. Canceling leaves the document unchanged.
+
+- [ ] Define an owned UTF-8 composition event with a selection range.
+  Document the index units, the absence of a selection and how composition
+  ends. Keep [`EventText`](../src/EventText.ixx) for commits.
+- [ ] Add the event to [`Event`](../src/Events.ixx) and route updates to the
+  owning window in [EventPump.cpp](../src/EventPump.cpp). Copy transient data
+  before the next native poll. Check handlers that visit every event type.
+- [ ] Let the application report the caret or editing rectangle in window
+  units through [RenderWindow](../src/RenderWindow.ixx). Update placement
+  after scrolling, resizing and scale changes. Define what happens on focus
+  loss, text input shutdown and window close.
+- [ ] Show provisional text separately from [document edits](../example/texteditor/Document.cpp).
+  Use a font with suitable glyphs for manual tests. The example's bitmap
+  font displays non-ASCII characters as `?`.
+- [ ] Extend [EventText tests](../test/EventText.test.cpp) with multibyte
+  text, repeated updates, cancellation, interleaved keys and two windows.
+  Verify candidate placement with a real IME as well as injected events.
+
+### Text layout and editing
+
+- [ ] Expose line metrics, wrapping and alignment on top of
+  [font measurement](../src/Font.ixx) and [text layout](../src/TextLayout.cpp).
+  Use the same layout for measuring, drawing, hit testing, caret positions
+  and selection rectangles. Test empty lines, trailing spaces, CRLF and scaling.
+- [ ] Extend the editor beyond code-point navigation. Test combining marks
+  and multi-code-point emoji as single user-visible characters. Plan fallback
+  fonts, shaping and bidirectional text with representative scripts and fonts.
+  See the [current text limitations](../README.md#measurement-and-errors).
+- [ ] Use a proportional font and exercise selection, undo, redo, open, save
+  and unsaved changes in the example. Keep document history and editing
+  commands in the application.
+  Recheck the [large-document benchmark](../example/README.md#repeatable-benchmark).
+- [ ] Let [Text Editor](../example/texteditor/main.cpp) sleep while idle using
+  [Pixel Painter's timed wait](../example/pixelpainter/main.cpp). Wake for
+  caret blinking, queued edits, redraw and close. Keep its benchmark mode
+  repeatable.
+
+### Files and storage
+
+- [ ] **Asset and save locations.** Provide a recipe for finding packaged
+  assets and writable per-user settings outside the working directory.
+  Reuse byte-based [image](../src/Image.ixx) and [font](../src/Font.ixx) loading.
+  Launch from a different directory and verify saved settings after restart.
+- [ ] **Open, save and paste.** Decide where native file dialogs and browser
+  adapters belong. Add open and save dialogs to Pixel Painter. Reuse
+  [PNG export](../example/pixelpainter/exportPng.cpp),
+  [file selection](../example/meteorcourier/main.cpp) and the
+  [editor paste queue](../example/texteditor/Input.cpp). Distinguish user
+  cancellation from failure. Test late results after the owner closes.
+
+### Desktop windows and application input
+
+- [ ] **Window management.** Extend [window options](../src/WindowOptions.ixx)
+  and [window operations](../src/RenderWindow.cpp) with window icons,
+  runtime size and position, minimum and maximum size, show, hide, raise,
+  minimize, maximize and restore. Add queries for current focus, visibility
+  and fullscreen state. Test
+  closed windows and requests the window manager delays or rejects.
+- [ ] **Displays.** Enumerate displays, work areas, scales and modes. Report
+  moves and display changes through [window events](../src/EventWindow.ixx).
+  Move a window between mixed-density screens and unplug one. Verify that
+  saved placement can be restored inside a usable work area.
+- [ ] **Pointer control.** Add standard cursor shapes, custom images with
+  hotspots, and drag capture beyond the window edge. Test release outside,
+  focus loss, relative mode and closing the capturing window. Keep cursor
+  visibility and capture semantics clear across windows.
+- [ ] **File and text drops.** Deliver ordered, owned payloads to the target
+  window. Test multiple files, non-ASCII paths, cancellation and a target
+  closed before dispatch. Demonstrate dropping a PNG onto
+  [Meteor Courier](../example/meteorcourier/main.cpp).
+- [ ] **Keyboard shortcuts.** Build layout-aware shortcut labels on top of
+  existing physical keys, characters and modifiers. Keep text entry separate.
+  Test non-US layouts, modifier changes, repeats and composition using
+  [keyboard events](../src/EventKeyboard.ixx).
+- [ ] **Application lifecycle.** Add background, suspend and resume handling
+  where supported. Check held input, simulation time, audio, pending saves
+  and rendering after a long suspension. Verify these on an actual device.
+
+## 4. Ecosystem and release
+
+### Optional UI
+
+- [ ] Compare an existing toolkit integration with an optional `fungl.ui`
+  module. Prototype a settings panel with labels, buttons, checkboxes,
+  sliders and a text field. Reuse coordinate mapping, clipping and retained
+  drawing. Check keyboard focus, tab order, pointer capture and scaling.
+- [ ] Add layout containers, scrolling, multiline editing, menus, modal
+  dialogs, styling and themes as needed. Include accessible names, roles,
+  focus and keyboard navigation in the design. Test with a screen reader.
+
+### Distribution
+
+- [ ] Turn the working `add_subdirectory` integration into minimal standalone
+  game and application templates. Link `fungl` and optionally `fungl::scene`.
+  Document module imports, shared libraries, assets and the shader toolchain.
+- [ ] Add CMake install rules and package exports for
+  `find_package(fungl CONFIG REQUIRED)`. Build an external consumer from
+  a clean install with both static and shared libraries. Check that it
+  needs no paths into the original build tree.
+- [ ] Publish an API reference, supported compiler and platform matrix,
+  versioning policy, compatibility guarantees and upgrade notes. Document
+  ownership, thread restrictions and error behavior for each subsystem.
+
+### Platform verification
+
+- [ ] Check [macOS CI on the merge](https://github.com/funnansoftware/fungl/actions/runs/52454443761).
+  The [PR's final macOS job](https://github.com/funnansoftware/fungl/actions/runs/52452793531/job/162262734888)
+  was canceled before a runner picked it up. Confirm the Apple Silicon build
+  and unit tests, then run GPU tests on a machine with Metal.
+- [ ] Run the Windows GPU suite on Direct3D 12 and Vulkan where available.
+  Manually check live resize, two windows, a physical gamepad, touch and IME.
+  Linux CI already runs window and rendering tests under Xvfb with software Vulkan.
+- [ ] Run the [WebGPU tests](../README.md#tests) and the examples in a browser.
+  Check idle waits, clipboard, file selection, touch and controller behavior.
+  The WebAssembly CI unit suite runs in Node.js.
+- [ ] Package an Android sample and run it on a device. Check startup,
+  rotation, safe areas, touch, the software keyboard and background/resume.
+  [Android CI](../.github/workflows/android.yml) cross-compiles and checks
+  the ARM64 executable. Device execution is a separate step.
+
+## Finishing a feature
+
+1. Start a branch from current `main`. Prefer a small, testable change.
+   Follow the existing `std::expected<T, fungl::Error>` convention for failures.
+2. Register new public partitions in [src/CMakeLists.txt](../src/CMakeLists.txt)
+   and [Module.ixx](../src/Module.ixx). Register tests in
+   [test/CMakeLists.txt](../test/CMakeLists.txt). Use `UNIT_TEST` for display-free
+   behavior and `GPU_TEST` for native windows or graphics.
+3. Update a working example and the [README](../README.md). Run matching
+   unit and GPU presets. For input changes, include [input state](../test/InputState.test.cpp),
+   [window routing](../test/Window.test.cpp) and the relevant event tests.
+4. Follow [code analysis](../README.md#code-analysis) and check [CI](../README.md#continuous-integration).
+   Record untested platforms or hardware here so the next checkout starts
+   with a clear verification task.
+
+Keep physics engines, networking, entity-component systems, scripting,
+pathfinding and level editors outside the initial library scope. Applications
+can choose their own solutions for these.
