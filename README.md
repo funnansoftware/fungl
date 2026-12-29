@@ -8,6 +8,9 @@ a bouncing ball, launch fireworks, [pour sand](example/README.md#falling-sand),
 [triangle test](test/Triangle.test.cpp) draws shapes, sprites and multiline
 text in one frame.
 
+See the [development roadmap](docs/roadmap.md) for the current feature set,
+suggested next work and instructions for resuming on another machine.
+
 Create and use windows on the main thread. `fungl::RenderWindow::create()`
 returns `std::expected<fungl::RenderWindow, fungl::Error>`. A successful result
 contains an open window ready for drawing. The name `fungl::Window` remains
