@@ -9,6 +9,7 @@ import :error;
 export import :event_handler;
 import :events;
 import :gamepad_dead_zones;
+import :gamepad_info;
 import :input_state;
 import :native_event;
 import :overloaded;
@@ -72,6 +73,8 @@ export namespace fungl
         auto sendEvent(const Event& e) -> void;
         // Updated before each event handler. Presses and releases last until the next poll or wait.
         [[nodiscard]] auto input() const noexcept -> const InputState&;
+        // Query the live device. A disconnected ID or closed window returns GamepadNotConnected.
+        [[nodiscard]] auto gamepadInfo(std::uint32_t device) const -> std::expected<GamepadInfo, Error>;
         // Set defaults or override one device. Events keep their original values.
         [[nodiscard]] auto setGamepadDeadZones(GamepadDeadZones zones) -> std::expected<void, Error>;
         [[nodiscard]] auto setGamepadDeadZones(std::uint32_t device, GamepadDeadZones zones) -> std::expected<void, Error>;

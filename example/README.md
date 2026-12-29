@@ -69,6 +69,13 @@ ship. A second pad can pause or change volume without taking over.
 Disconnecting or remapping the steering pad clears its selection.
 Move a stick or press a direction to take over again.
 
+When a gamepad connects or its mapping changes, the terminal or browser
+console shows its name, device ID and how many buttons and axes it supports.
+Meteor Courier [checks the current bindings](meteorcourier/main.cpp)
+against the controller's supported controls. The report shows whether
+both stick axes, all four direction buttons, launch and pause are
+available. Unplugging the controller prints its device ID.
+
 You can combine the keyboard and D-pad. Holding **A** and **Left** moves
 at the same speed as holding either alone. Opposite directions cancel.
 Digital directions take priority over the stick until you release them.

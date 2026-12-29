@@ -1,11 +1,12 @@
 # fungl development roadmap
 
-**Starting point** — Meteor Courier now uses [keyboard and gamepad action bindings](../example/README.md#action-bindings).
-[Streaming music](../README.md#streaming-music) landed in
-[PR #27](https://github.com/funnansoftware/fungl/pull/27) on
-[`main` at `fe8698d`](https://github.com/funnansoftware/fungl/commit/fe8698defc560e5b25879d48ee66c006e095e6b0).
+**Starting point** — Meteor Courier now checks its bindings against
+[gamepad capabilities](../README.md#gamepad-information) on connection and remapping.
+[Keyboard and gamepad action bindings](../example/README.md#action-bindings) landed in
+[PR #28](https://github.com/funnansoftware/fungl/pull/28) on
+[`main` at `a85bb14`](https://github.com/funnansoftware/fungl/commit/a85bb14799bc8e85d0338dff9c089879be9146f5).
 
-**Next game PR** — Add [controller information and capability queries](#controls-and-animation).
+**Next game PR** — Add [controller rumble](#controls-and-animation) for collisions in Meteor Courier.
 For a smaller change in the core library, start with [geometry helpers](#1-core-completeness).
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
@@ -65,7 +66,7 @@ the pinned `emsdk` submodule.
 | Windows | [`RenderWindow`](../src/RenderWindow.ixx), also called `Window`, supports multiple windows, logical sizing, resizable and fullscreen flags, title changes, presentation modes, scale and safe-area queries, state notifications and live redraws. |
 | Events | [Polling, timed or indefinite waits and thread-safe wakeups](../README.md#waiting-for-events) share one pump. [`NativeEvent`](../src/NativeEvent.ixx) lets a library inspect otherwise unrecognized events inside a fallback callback. |
 | Input | [`InputState`](../src/InputState.ixx) provides single-control and list queries for held, pressed and released keys and buttons, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. |
-| Gamepads | Device IDs, connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
+| Gamepads | Device IDs, [names and capabilities](../src/GamepadInfo.ixx), connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
 | Audio | Optional [sound effects](../README.md#sound-effects), [WAV streaming](../README.md#streaming-music), independent playback controls, offline stereo mixing and concurrent [microphone capture](../README.md#microphone-capture). |
 | Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), text input toggling, clipboard text, built-in bitmap text, loadable fonts, measurement and editable multiline [labels](../src/Text.ixx). |
 | Drawing | [Window and texture targets](../README.md#render-targets), shapes, outlines, custom geometry, images, PNG export, sprites, full texture updates, sampling options, blend modes and [fragment shaders](shaders.md). |
@@ -126,7 +127,7 @@ the pinned `emsdk` submodule.
   once per pickup or damaging collision. Stop them on pause and restart.
 - [ ] Check two rapid pickups, pause, focus loss and restart on speakers
   or headphones. Check browser playback after the first user interaction.
-- [x] Stream longer [WAV tracks](../README.md#streaming-music) with bounded
+- [x] [Stream](https://github.com/funnansoftware/fungl/pull/27) longer [WAV tracks](../README.md#streaming-music) with bounded
   buffering, looping, pause, resume and separate music and effects volume.
   [Test](../test/Music.test.cpp) loop boundaries, resampling, recovery after
   a missed refill, end of stream, replacement and shutdown.
@@ -167,11 +168,17 @@ the pinned `emsdk` submodule.
 - [ ] Check flight controls and volume with physical gamepads on desktop
   and in a browser. Verify that a second pad can pause without taking over
   steering, then unplug the steering pad while moving.
-- [ ] **Controller information and feedback.** Add device names, supported
-  controls and capability queries before rumble. Use [gamepad IDs](../src/EventGamepad.ixx)
-  and the backend handles in [Context.cpp](../src/Context.cpp). Test stale
-  IDs, unsupported feedback and unplugging during an effect. Decide whether
-  to offer held-state resynchronization on focus gain without inventing presses.
+- [x] **Controller information.** Query [names, mapped buttons and axes](../README.md#gamepad-information)
+  and support for rumble and trigger rumble by device ID. [Virtual controller
+  tests](../test/EventGamepad.test.cpp) cover remapping, stale IDs, delayed
+  input and windows that process a disconnect at different times.
+- [ ] Check names and available controls against physical controllers on
+  desktop and in a browser. Confirm that the example reports an unplug.
+- [ ] **Controller feedback.** Use the [shared gamepad handles](../src/Context.cpp)
+  to rumble on a damaging collision. Check support first and test stale IDs,
+  unsupported feedback and unplugging during an effect.
+- [ ] Decide whether to resynchronize held controls on focus gain without
+  inventing presses.
 - [ ] **Touch gestures.** If a sample needs pan, pinch or rotation, build it
   on contact IDs and snapshots first. Verify finger replacement, cancellation
   and duplicate synthetic mouse input before promoting a reusable API.
