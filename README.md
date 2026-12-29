@@ -910,13 +910,46 @@ samples and their rate to `Sound::fromSamples` and play the result as a
   is still open. If the prompt takes focus, press the talk key again after
   returning to the page.
 
+## Vector math
+
+Use [`fungl::Point`](src/Point.ixx) for both positions and 2D vectors.
+Subtract two positions to get a displacement. Add a displacement to move
+a position. For example, this step moves at most 2.5 units toward a target
+and stops at the target if it is closer.
+
+```cpp
+fungl::Point position{.x = 10, .y = 10};
+constexpr fungl::Point target{.x = 13, .y = 14};
+const auto offset = target - position;          // (3, 4)
+position += fungl::ClampLength(offset, 2.5F);   // (11.5, 12)
+```
+
+Here `fungl::Length(offset)` is 5 and `fungl::Normalize(offset)` gives
+the direction (0.6, 0.8). You can add, subtract and negate vectors,
+multiply by a scalar on either side, or divide by a nonzero scalar.
+The compound forms are `+=`, `-=`, `*=` and `/=`. Both coordinates default to zero.
+
+| Operation | Result |
+| --- | --- |
+| `fungl::Length(v)`, `fungl::Distance(a, b)` | The length of a vector or the straight-line distance between two positions. |
+| `fungl::LengthSquared(v)`, `fungl::DistanceSquared(a, b)` | The corresponding squared values. Compare with a squared radius to skip the square root. |
+| `fungl::Normalize(v)` | A unit vector in the same direction. A zero vector stays zero. |
+| `fungl::ClampLength(v, limit)` | Shortens vectors longer than the limit, preserving direction. A nonpositive limit returns zero. |
+| `fungl::Dot(a, b)` | The scalar product `a.x * b.x + a.y * b.y`. Perpendicular vectors give zero. |
+| `fungl::Cross(a, b)` | The signed value `a.x * b.y - a.y * b.x`. Turning from right to down is positive in window coordinates. |
+| `fungl::Lerp(a, b, t)` | Interpolates each coordinate. Values of 0 and 1 give the endpoints. Values outside that range extrapolate. |
+
+The squared measurements use `float` arithmetic. Use `Length` and `Distance`
+when squaring a component could overflow or underflow. [Meteor Courier](example/README.md#action-bindings)
+uses `ClampLength` to cap diagonal speed while preserving a partial stick tilt.
+
 ## Drawing shapes
 
 Use `clear(color)` to start a frame, `draw(shape)` to record each shape in
 order, and `display()` to present the frame. Drawing captures the geometry
 immediately, so you can reuse or change a shape before presenting it.
 
-- `Point{x, y}` uses floating-point coordinates measured from the top left
+- [`Point{x, y}`](#vector-math) uses floating-point coordinates measured from the top left
   in the same units as `RenderTarget::size()` by default. A [fixed logical size](#moving-the-view)
   lets a drawing keep its own coordinates across resizes.
 - `Color` uses RGBA components from 0 to 1, with alpha defaulting to 1.

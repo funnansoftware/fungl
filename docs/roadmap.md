@@ -1,17 +1,16 @@
 # fungl development roadmap
 
-**Starting point** — Meteor Courier sends one [rumble pulse](../README.md#gamepad-rumble)
-to the steering controller when a collision costs a heart. This builds on
-[action bindings](https://github.com/funnansoftware/fungl/pull/28) and
-[gamepad capabilities](https://github.com/funnansoftware/fungl/pull/29).
+**Starting point** — Meteor Courier uses [2D vector math](../README.md#vector-math)
+for steering, movement and collision checks. The ship responds to partial
+stick movement and stays within its speed limit on diagonals.
 
-**Next game PR** — Add [vector math](#1-core-completeness) and use it for
-steering and collision checks in Meteor Courier.
+**Next core PR** — Define [bounds and hit tests](#1-core-completeness)
+and try them on adjacent tiles in Pixel Painter.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
-| [1. Core completeness](#1-core-completeness) | Math, bounds and timing | Falling Sand and Meteor Courier |
+| [1. Core completeness](#1-core-completeness) | Bounds, hit tests and timing | Pixel Painter, Falling Sand and Meteor Courier |
 | [2. Game readiness](#2-game-readiness) | Audio and controller checks, focus handling, gestures, animation, assets and texture updates | Push to Talk, Meteor Courier and Pixel Painter |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
@@ -68,6 +67,7 @@ the pinned `emsdk` submodule.
 | Gamepads | Device IDs, [names and capabilities](../src/GamepadInfo.ixx), [timed rumble](../README.md#gamepad-rumble), connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
 | Audio | Optional [sound effects](../README.md#sound-effects), [WAV streaming](../README.md#streaming-music), independent playback controls, offline stereo mixing and concurrent [microphone capture](../README.md#microphone-capture). |
 | Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), text input toggling, clipboard text, built-in bitmap text, loadable fonts, measurement and editable multiline [labels](../src/Text.ixx). |
+| Geometry | [Vector arithmetic and measurements](../README.md#vector-math) on [Point](../src/Point.ixx), plus [2D transforms](../src/Transform2D.ixx) with checked inversion. |
 | Drawing | [Window and texture targets](../README.md#render-targets), shapes, outlines, custom geometry, images, PNG export, sprites, full texture updates, sampling options, blend modes and [fragment shaders](shaders.md). |
 | Scene composition | Immediate drawing, [retained lists](retained-rendering.md), scoped transforms, cameras, viewports, clipping, [pointer mapping](../src/ViewMapping.ixx) and the optional [`fungl.scene` module](../src/scene/Scene.ixx). |
 
@@ -97,12 +97,12 @@ the pinned `emsdk` submodule.
 - [x] Event waiting, timeout, worker wakeup and backend-neutral event forwarding.
 - [x] Per-window and standalone [input state queries](../README.md#querying-input-state),
   including same-frame transitions and configurable gamepad dead zones.
-- [ ] **Vector math.** Build on [Point](../src/Point.ixx) and
-  [Transform2D](../src/Transform2D.ixx). Add vector arithmetic, length,
-  normalization, distance and interpolation. Replace duplicated math in
-  [steering](../example/meteorcourier/Controls.cpp) and
-  [collision checks](../example/meteorcourier/Game.cpp). Test zero-length
-  vectors, diagonal movement and interpolation endpoints.
+- [x] **Vector math.** [Point](../src/Point.ixx) supports arithmetic, dot and
+  cross products, length, distance, normalization, length limits and interpolation.
+  Meteor Courier uses `ClampLength` for [steering](../example/meteorcourier/Controls.cpp)
+  and `Distance` for [collision checks](../example/meteorcourier/Game.cpp).
+  [Vector tests](../test/Point.test.cpp) cover zero and extreme lengths,
+  diagonals and interpolation endpoints.
 - [ ] **Bounds and hit tests.** Define containment, intersection and edge
   conventions for 2D bounds. Try [Pixel Painter's layout](../example/pixelpainter/Layout.cpp).
   Test adjacent tiles, empty bounds and coordinates mapped through a camera.
@@ -156,7 +156,7 @@ the pinned `emsdk` submodule.
 
 ### Controls and animation
 
-- [x] **Action bindings.** Map keyboard and gamepad input to movement, start,
+- [x] **[Action bindings](https://github.com/funnansoftware/fungl/pull/28).** Map keyboard and gamepad input to movement, start,
   pause and volume commands in [Meteor Courier](../example/meteorcourier/Controls.cpp).
   One player shares the keyboard and pads. The last pad used for steering
   supplies the filtered stick axes and directional buttons. Replace the
@@ -167,13 +167,13 @@ the pinned `emsdk` submodule.
 - [ ] Check flight controls and volume with physical gamepads on desktop
   and in a browser. Verify that a second pad can pause without taking over
   steering, then unplug the steering pad while moving.
-- [x] **Controller information.** Query [names, mapped buttons and axes](../README.md#gamepad-information)
+- [x] **[Controller information](https://github.com/funnansoftware/fungl/pull/29).** Query [names, mapped buttons and axes](../README.md#gamepad-information)
   and support for rumble and trigger rumble by device ID. [Virtual controller
   tests](../test/EventGamepad.test.cpp) cover remapping, stale IDs, delayed
   input and windows that process a disconnect at different times.
 - [ ] Check names and available controls against physical controllers on
   desktop and in a browser. Confirm that the example reports an unplug.
-- [x] **Controller feedback.** [Check live rumble support](../src/GamepadEvent.cpp)
+- [x] **[Controller feedback](https://github.com/funnansoftware/fungl/pull/30).** [Check live rumble support](../src/GamepadEvent.cpp)
   on the shared device and send one pulse to [the steering pad](../example/meteorcourier/Controls.cpp)
   on a damaging collision. [Virtual gamepad tests](../test/EventGamepad.test.cpp)
   cover replacement, stopping, invalid requests, unsupported feedback, retry,
@@ -347,6 +347,11 @@ text exactly once. Canceling leaves the document unchanged.
 - [x] Run the Windows GPU suite on Direct3D 12 and Vulkan. The Release unit
   and Vulkan suites passed with controller feedback. The [virtual gamepad
   tests](../test/EventGamepad.test.cpp) also passed on Direct3D 12 in Debug and Release.
+  The Release unit and Direct3D 12 suites passed with vector math.
+- [ ] Check the [audio DLL exports](../src/audio/CMakeLists.txt) on Windows.
+  With `BUILD_SHARED_LIBS=ON`, linking Meteor Courier in MSVC Release failed
+  on the same 15 audio symbols with vector math and on [`main` at `2fa51ff`](https://github.com/funnansoftware/fungl/commit/2fa51ff846b0da2f3d3d953db5f178ce018cca23).
+  Point, steering and game tests passed separately against `fungl.dll`.
 - [ ] Investigate the [camera submission allocation check](../test/SceneAllocation.test.cpp)
   on MSVC Debug. It counted six allocations instead of zero on Direct3D 12,
   including on [`main` at `ac10b58`](https://github.com/funnansoftware/fungl/commit/ac10b58c9e2b82bd1ea3417abfcce8efed03941d).

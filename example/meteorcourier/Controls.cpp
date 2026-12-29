@@ -65,24 +65,22 @@ auto Controls::direction(const fungl::InputState& input) const -> fungl::Point
     const bool right = held(bindings_.right);
     const bool up = held(bindings_.up);
     const bool down = held(bindings_.down);
-    float x{};
-    float y{};
+    fungl::Point movement{};
 
     // Opposite directions cancel even if a stick is tilted.
     if (left || right || up || down)
     {
-        x = static_cast<float>(right) - static_cast<float>(left);
-        y = static_cast<float>(down) - static_cast<float>(up);
+        movement.x = static_cast<float>(right) - static_cast<float>(left);
+        movement.y = static_cast<float>(down) - static_cast<float>(up);
     }
     else if (device_)
     {
-        x = input.axis(*device_, bindings_.horizontal);
-        y = input.axis(*device_, bindings_.vertical);
+        movement.x = input.axis(*device_, bindings_.horizontal);
+        movement.y = input.axis(*device_, bindings_.vertical);
     }
 
     // Preserve partial tilt and cap diagonals, even for axes from different sticks.
-    const float scale = std::max(1.0F, std::hypot(x, y));
-    return {.x = x / scale, .y = y / scale};
+    return fungl::ClampLength(movement, 1.0F);
 }
 
 auto Controls::read(const fungl::InputState& input) const -> Actions

@@ -5,11 +5,6 @@ namespace
     constexpr unsigned int Seed = 42;
     constexpr float CrystalDelay = 1.6F;
     constexpr float CrystalRadius = 22;
-
-    [[nodiscard]] auto Distance(fungl::Point a, fungl::Point b) -> float
-    {
-        return std::hypot(a.x - b.x, a.y - b.y);
-    }
 }
 
 // Use the same obstacle course on each attempt.
@@ -71,8 +66,9 @@ auto Game::update(float seconds, fungl::Point direction) -> FlightEvents
     constexpr float maxBank = 18;
     constexpr float turnRate = 10;
     auto& ship = flight_.ship;
-    ship.x = std::clamp(ship.x + (direction.x * speed * seconds), sideMargin, Width - sideMargin);
-    ship.y = std::clamp(ship.y + (direction.y * speed * seconds), topMargin, Height - bottomMargin);
+    ship += direction * speed * seconds;
+    ship.x = std::clamp(ship.x, sideMargin, Width - sideMargin);
+    ship.y = std::clamp(ship.y, topMargin, Height - bottomMargin);
     flight_.bank = std::lerp(flight_.bank, maxBank * direction.x, std::min(1.0F, turnRate * seconds));
     spawn(seconds);
 
@@ -90,7 +86,7 @@ auto Game::update(float seconds, fungl::Point direction) -> FlightEvents
     {
         flight_.phase = Flight::Phase::Wrecked;
     }
-    else if (flight_.cargo == Capacity && Distance(ship, Gate) < gateRadius)
+    else if (flight_.cargo == Capacity && fungl::Distance(ship, Gate) < gateRadius)
     {
         flight_.phase = Flight::Phase::Delivered;
     }
@@ -109,7 +105,7 @@ auto Game::remove(const Body& body) -> bool
 
     constexpr float shipRadius = 20;
 
-    if (Distance(flight_.ship, body.position) >= shipRadius + body.radius || flight_.hull == 0)
+    if (fungl::Distance(flight_.ship, body.position) >= shipRadius + body.radius || flight_.hull == 0)
     {
         return false;
     }
@@ -154,7 +150,7 @@ auto Game::spawn(float seconds) -> void
         constexpr float margin = 60;
         constexpr float clearance = 140;
         const fungl::Point entry{.x = range(margin, Width - margin), .y = -margin};
-        const auto nearby = [entry](const Body& body) { return Distance(body.position, entry) < clearance; };
+        const auto nearby = [entry](const Body& body) { return fungl::Distance(body.position, entry) < clearance; };
         const auto cargo = static_cast<float>(flight_.cargo);
 
         if (std::ranges::none_of(flight_.bodies, nearby))
