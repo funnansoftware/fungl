@@ -34,7 +34,9 @@ export namespace fungl
         AudioPlaybackFailed,
         AudioCaptureFailed,
         GamepadNotConnected,
-        GamepadQueryFailed
+        GamepadQueryFailed,
+        GamepadRumbleUnsupported,
+        GamepadRumbleFailed
     };
 
     struct Error

@@ -331,6 +331,41 @@ closed windows. A failure reading device properties returns
 `ErrorCode::GamepadQueryFailed`. For an example, see how
 [Meteor Courier](example/meteorcourier/main.cpp) checks its bindings.
 
+### Gamepad rumble
+
+Call `window->rumbleGamepad(device, effect)` once per impact. Use the ID
+of the controller that should vibrate. The call checks the live device's
+`rumble` capability before starting the motors. A pad with only
+`triggerRumble` support cannot play this effect.
+
+```cpp
+using namespace std::chrono_literals;
+
+constexpr fungl::GamepadRumble hit{.lowFrequency = 0.7F, .highFrequency = 0.3F, .duration = 120ms};
+const auto result = window->rumbleGamepad(device, hit);
+
+if (!result && result.error().code != fungl::ErrorCode::GamepadRumbleUnsupported
+    && result.error().code != fungl::ErrorCode::GamepadNotConnected)
+{
+    std::cerr << result.error().message << '\n';
+}
+```
+
+[GamepadRumble](src/GamepadRumble.ixx) takes two independent motor strengths
+from 0 to 1 and a duration from 0 to 65,535 milliseconds. A new effect
+replaces the previous one on that controller, even across windows. Call
+`window->rumbleGamepad(device, {})` to stop early. A zero duration or two
+zero strengths also stop the motors. Keep processing events while the
+effect plays so the motors stop on time.
+
+Nonfinite strengths and out-of-range values return `InvalidOperation`
+and leave the active effect alone. The same connection and query errors
+as [gamepad information](#gamepad-information) apply. An unsupported
+controller returns `GamepadRumbleUnsupported`. A controller that reports
+support can still reject a command with `GamepadRumbleFailed`.
+[Meteor Courier](example/README.md#action-bindings) keeps playing even
+if a controller disconnects or cannot rumble.
+
 ### Querying input state
 
 After `processEvents()` or `waitEvents()`, read the window's
@@ -1725,8 +1760,9 @@ grid with overlapping colors, a clear-only frame and 5,001 texture runs, then dr
 scene again. It presents 13 frames and closes automatically. Native GPU tests also cover
 event routing, live redraws, deferred redraw errors, sprite geometry and texture lifetime
 across windows.
-Input tests inject mouse, keyboard and touch events and attach a virtual
-gamepad to check mappings, capabilities, focus changes and disconnections.
+Input tests inject mouse, keyboard and touch events and attach a [virtual
+gamepad](test/EventGamepad.test.cpp) to check mappings, capabilities, focus
+changes, motor strengths, rumble failures and disconnections during feedback.
 
 For headless Linux tests, the dev container includes Xvfb and Mesa's software
 Vulkan driver. Run these commands from the repository root in the container.

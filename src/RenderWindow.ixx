@@ -10,6 +10,7 @@ export import :event_handler;
 import :events;
 import :gamepad_dead_zones;
 import :gamepad_info;
+import :gamepad_rumble;
 import :input_state;
 import :native_event;
 import :overloaded;
@@ -75,6 +76,8 @@ export namespace fungl
         [[nodiscard]] auto input() const noexcept -> const InputState&;
         // Query the live device. A disconnected ID or closed window returns GamepadNotConnected.
         [[nodiscard]] auto gamepadInfo(std::uint32_t device) const -> std::expected<GamepadInfo, Error>;
+        // Replace the shared device's current rumble. Pass {} to stop it.
+        [[nodiscard]] auto rumbleGamepad(std::uint32_t device, GamepadRumble rumble) const -> std::expected<void, Error>;
         // Set defaults or override one device. Events keep their original values.
         [[nodiscard]] auto setGamepadDeadZones(GamepadDeadZones zones) -> std::expected<void, Error>;
         [[nodiscard]] auto setGamepadDeadZones(std::uint32_t device, GamepadDeadZones zones) -> std::expected<void, Error>;

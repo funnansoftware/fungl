@@ -126,6 +126,31 @@ UNIT_TEST(Controls, DriftUnboundInputsAndCommandsDoNotStealSteering)
     EXPECT_FALSE(player.read().pause);
 }
 
+UNIT_TEST(Controls, OnlyDamageRumblesTheSteeringPad)
+{
+    Player player;
+    constexpr FlightEvents hit{.hit = true};
+    player.key(Key::A);
+    player.pad({.type = ButtonPressed, .device = First, .button = Button::South});
+    EXPECT_FALSE(player.controls.rumbleTarget(hit));
+
+    player.pad({.type = AxisMoved, .device = First, .axis = Axis::LeftY, .value = 1});
+    player.pad({.type = ButtonPressed, .device = Second, .button = Button::RightShoulder});
+    EXPECT_FALSE(player.controls.rumbleTarget({}));
+    EXPECT_FALSE(player.controls.rumbleTarget({.pickups = 1}));
+    EXPECT_EQ(player.controls.rumbleTarget(hit), First);
+
+    player.pad({.type = ButtonPressed, .device = Second, .button = Button::DPadDown});
+    player.pad({.type = Disconnected, .device = First});
+    EXPECT_EQ(player.controls.rumbleTarget(hit), Second);
+    player.pad({.type = Remapped, .device = Second});
+    EXPECT_FALSE(player.controls.rumbleTarget(hit));
+    player.pad({.type = AxisMoved, .device = Second, .axis = Axis::LeftX, .value = 1});
+    EXPECT_EQ(player.controls.rumbleTarget(hit), Second);
+    player.pad({.type = Disconnected, .device = Second});
+    EXPECT_FALSE(player.controls.rumbleTarget(hit));
+}
+
 UNIT_TEST(Controls, DisconnectAndRemapClearOnlyTheAffectedPad)
 {
     for (const auto change : {Disconnected, Remapped})
@@ -188,6 +213,7 @@ UNIT_TEST(Controls, ReplacementBindingsSurviveFocusLossWithoutStaleActions)
     player.input.handleEvent(fungl::EventWindow{.type = fungl::EventWindow::Type::Focused});
     EXPECT_FALSE(player.read().start);
     EXPECT_EQ(player.read().move, fungl::Point{});
+    EXPECT_FALSE(player.controls.rumbleTarget({.hit = true}));
 
     player.pad({.type = ButtonPressed, .device = Second, .button = Button::East});
     player.pad({.type = AxisMoved, .device = Second, .axis = Axis::RightY, .value = 1});

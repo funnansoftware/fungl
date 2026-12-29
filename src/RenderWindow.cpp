@@ -45,6 +45,32 @@ namespace fungl
                 auto operator=(JoystickLock&&) -> JoystickLock& = delete;
             };
 
+            template <typename T>
+            [[nodiscard]] auto WithGamepad(const RenderSurface* surface, std::uint32_t device, auto operation) -> std::expected<T, Error>
+            {
+                if (surface != nullptr && !surface->closeRequested)
+                {
+                    // Keep the connection and mapping stable from lookup through the operation.
+                    const JoystickLock lock;
+                    const auto& gamepads = surface->context->gamepads;
+
+                    if (const auto pad = gamepads.find(device); pad != std::end(gamepads) && SDL_GamepadConnected(pad->second.get()))
+                    {
+                        auto* const gamepad = pad->second.get();
+                        const auto properties = SDL_GetGamepadProperties(gamepad);
+
+                        if (properties == 0)
+                        {
+                            return SDLError(ErrorCode::GamepadQueryFailed, "SDL_GetGamepadProperties");
+                        }
+
+                        return operation(gamepad, properties);
+                    }
+                }
+
+                return std::unexpected{Error{.code = ErrorCode::GamepadNotConnected, .message = std::format("Gamepad {} is not connected", device)}};
+            }
+
             [[nodiscard]] auto CreateClaimedWindow(SDL_GPUDevice* device, const WindowOptions& options) -> std::expected<ClaimedWindow, Error>
             {
                 SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
@@ -472,21 +498,14 @@ namespace fungl
 
     auto RenderWindow::gamepadInfo(std::uint32_t device) const -> std::expected<GamepadInfo, Error>
     {
-        if (isOpen())
-        {
-            const auto surface = windowSurface();
-            const auto& gamepads = surface->context->gamepads;
+        return detail::WithGamepad<GamepadInfo>(windowSurface().get(), device, [device](SDL_Gamepad* pad, SDL_PropertiesID properties)
+                                                { return detail::DescribeGamepad(device, pad, properties); });
+    }
 
-            // Keep the connection and mapping stable while copying the snapshot.
-            const detail::JoystickLock lock;
-
-            if (const auto pad = gamepads.find(device); pad != std::end(gamepads) && SDL_GamepadConnected(pad->second.get()))
-            {
-                return detail::DescribeGamepad(pad->second.get(), device);
-            }
-        }
-
-        return std::unexpected{Error{.code = ErrorCode::GamepadNotConnected, .message = std::format("Gamepad {} is not connected", device)}};
+    auto RenderWindow::rumbleGamepad(std::uint32_t device, GamepadRumble rumble) const -> std::expected<void, Error>
+    {
+        return detail::WithGamepad<void>(windowSurface().get(), device, [rumble](SDL_Gamepad* pad, SDL_PropertiesID properties)
+                                         { return detail::RumbleGamepad(pad, properties, rumble); });
     }
 
     auto RenderWindow::setGamepadDeadZones(GamepadDeadZones zones) -> std::expected<void, Error>

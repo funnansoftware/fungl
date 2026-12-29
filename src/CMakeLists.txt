@@ -93,6 +93,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         GamepadAxisState.ixx
         GamepadDeadZones.ixx
         GamepadInfo.ixx
+        GamepadRumble.ixx
         Graphics.ixx
         Image.ixx
         InputState.ixx

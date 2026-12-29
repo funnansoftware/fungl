@@ -61,11 +61,17 @@ meteor takes a heart. The game [generates both sounds](meteorcourier/Effects.cpp
 when you launch. Effects can overlap and stop when you pause or restart.
 If audio is unavailable, the game continues silently.
 
+When a meteor costs you a heart, the steering gamepad gives one short
+[rumble](../README.md#gamepad-rumble) if it supports feedback. The pulse
+lasts 120 ms and works with audio off. Collecting a crystal or touching a
+meteor while invulnerable gives no pulse.
+
 ### Action bindings
 
 Meteor Courier is a single-player game. The last gamepad to press a
 steering button or move a bound stick beyond its dead zone steers the
-ship. A second pad can pause or change volume without taking over.
+ship and receives collision feedback. A second pad can pause or change
+volume without taking over or receiving the pulse.
 Disconnecting or remapping the steering pad clears its selection.
 Move a stick or press a direction to take over again.
 
@@ -73,7 +79,7 @@ When a gamepad connects or its mapping changes, the terminal or browser
 console shows its name, device ID and how many buttons and axes it supports.
 Meteor Courier [checks the current bindings](meteorcourier/main.cpp)
 against the controller's supported controls. The report shows whether
-both stick axes, all four direction buttons, launch and pause are
+both stick axes, all four direction buttons, launch, pause and rumble are
 available. Unplugging the controller prints its device ID.
 
 You can combine the keyboard and D-pad. Holding **A** and **Left** moves

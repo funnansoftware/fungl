@@ -5,6 +5,7 @@ import fungl;
 
 #include "Actions.h"
 #include "Bindings.h"
+#include "FlightEvents.h"
 
 class Controls
 {
@@ -16,6 +17,7 @@ public:
     auto handle(const fungl::EventGamepad& event, const fungl::InputState& input) -> void;
     auto reset() -> void;
     [[nodiscard]] auto read(const fungl::InputState& input) const -> Actions;
+    [[nodiscard]] auto rumbleTarget(FlightEvents events) const -> std::optional<std::uint32_t>;
 
 private:
     [[nodiscard]] auto direction(const fungl::InputState& input) const -> fungl::Point;

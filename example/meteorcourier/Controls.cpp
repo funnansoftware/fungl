@@ -16,6 +16,11 @@ auto Controls::reset() -> void
     device_.reset();
 }
 
+auto Controls::rumbleTarget(FlightEvents events) const -> std::optional<std::uint32_t>
+{
+    return events.hit ? device_ : std::nullopt;
+}
+
 auto Controls::handle(const fungl::EventGamepad& event, const fungl::InputState& input) -> void
 {
     using Type = fungl::EventGamepad::Type;

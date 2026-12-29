@@ -95,9 +95,10 @@ namespace
             { return std::ranges::any_of(action.buttons, [&](auto button) { return info->hasButton(button); }); };
             const bool stick = info->hasAxis(bindings.horizontal) && info->hasAxis(bindings.vertical);
             const bool directions = supports(bindings.left) && supports(bindings.right) && supports(bindings.up) && supports(bindings.down);
-            std::cout << std::format("Gamepad {} {} ({}) | {} buttons, {} axes | stick {} | direction buttons {} | launch {} | pause {}\n",
-                                     pad.device, pad.type == Type::Connected ? "connected" : "remapped", info->name, std::size(info->buttons),
-                                     std::size(info->axes), stick, directions, supports(bindings.start), supports(bindings.pause));
+            std::cout << std::format(
+                "Gamepad {} {} ({}) | {} buttons, {} axes | stick {} | direction buttons {} | launch {} | pause {} | rumble {}\n", pad.device,
+                pad.type == Type::Connected ? "connected" : "remapped", info->name, std::size(info->buttons), std::size(info->axes), stick,
+                directions, supports(bindings.start), supports(bindings.pause), info->rumble);
         }
         else if (info.error().code != fungl::ErrorCode::GamepadNotConnected)
         {
@@ -174,6 +175,25 @@ namespace
         }
 
         return game.update(seconds, direction);
+    }
+
+    auto RumbleOnHit(const fungl::Window& window, const Controls& controls, FlightEvents events) -> void
+    {
+        const auto device = controls.rumbleTarget(events);
+
+        if (!device)
+        {
+            return;
+        }
+
+        constexpr fungl::GamepadRumble hit{.lowFrequency = 0.7F, .highFrequency = 0.3F, .duration = std::chrono::milliseconds{120}};
+        const auto result = window.rumbleGamepad(*device, hit);
+
+        if (!result && result.error().code != fungl::ErrorCode::GamepadRumbleUnsupported
+            && result.error().code != fungl::ErrorCode::GamepadNotConnected)
+        {
+            std::cerr << result.error().message << '\n';
+        }
     }
 
     [[nodiscard]] auto UpdateEffects(std::optional<Effects>& effects, Flight::Phase before, Flight::Phase after, FlightEvents events,
@@ -344,6 +364,7 @@ try
         }
 
         const auto events = Advance(game, actions.move, previous, time);
+        RumbleOnHit(*window, controls, events);
         const auto status = UpdateEffects(effects, previousPhase, game.state().phase, events, track, actions);
 
         if (auto animated = ship->update(game.state(), time); !animated)
