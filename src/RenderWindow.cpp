@@ -8,6 +8,7 @@ module;
 module fungl;
 import std;
 import :context;
+import :gamepad_event;
 import :render_surface;
 import :release_window;
 import :renderer;
@@ -26,6 +27,24 @@ namespace fungl
 
         namespace
         {
+            struct JoystickLock
+            {
+                JoystickLock()
+                {
+                    SDL_LockJoysticks();
+                }
+
+                ~JoystickLock()
+                {
+                    SDL_UnlockJoysticks();
+                }
+
+                JoystickLock(const JoystickLock&) = delete;
+                JoystickLock(JoystickLock&&) = delete;
+                auto operator=(const JoystickLock&) -> JoystickLock& = delete;
+                auto operator=(JoystickLock&&) -> JoystickLock& = delete;
+            };
+
             [[nodiscard]] auto CreateClaimedWindow(SDL_GPUDevice* device, const WindowOptions& options) -> std::expected<ClaimedWindow, Error>
             {
                 SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
@@ -449,6 +468,25 @@ namespace fungl
     {
         static const InputState empty;
         return isOpen() ? windowSurface()->input : empty;
+    }
+
+    auto RenderWindow::gamepadInfo(std::uint32_t device) const -> std::expected<GamepadInfo, Error>
+    {
+        if (isOpen())
+        {
+            const auto surface = windowSurface();
+            const auto& gamepads = surface->context->gamepads;
+
+            // Keep the connection and mapping stable while copying the snapshot.
+            const detail::JoystickLock lock;
+
+            if (const auto pad = gamepads.find(device); pad != std::end(gamepads) && SDL_GamepadConnected(pad->second.get()))
+            {
+                return detail::DescribeGamepad(pad->second.get(), device);
+            }
+        }
+
+        return std::unexpected{Error{.code = ErrorCode::GamepadNotConnected, .message = std::format("Gamepad {} is not connected", device)}};
     }
 
     auto RenderWindow::setGamepadDeadZones(GamepadDeadZones zones) -> std::expected<void, Error>

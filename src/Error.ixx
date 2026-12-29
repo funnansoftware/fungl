@@ -32,7 +32,9 @@ export namespace fungl
         IncompatibleShader,
         SoundLoadFailed,
         AudioPlaybackFailed,
-        AudioCaptureFailed
+        AudioCaptureFailed,
+        GamepadNotConnected,
+        GamepadQueryFailed
     };
 
     struct Error

@@ -294,6 +294,43 @@ particular window. Events queued by a typed handler wait until the next
 Mouse and touch events mark emulated input with `synthetic`. If you handle
 both, use this flag to avoid acting twice on a single gesture.
 
+### Gamepad information
+
+Use `window->gamepadInfo(device)` to check which controls a player can use
+before they press a button or move a stick. Pass the ID from a `Connected`
+or `Remapped` event, or from `window->input().gamepads()`.
+
+```cpp
+using Pad = fungl::EventGamepad;
+
+for (const auto device : window->input().gamepads())
+{
+    if (const auto info = window->gamepadInfo(device))
+    {
+        const bool stick = info->hasAxis(Pad::Axis::LeftX) && info->hasAxis(Pad::Axis::LeftY);
+        const bool launch = info->hasButton(Pad::Button::South);
+        std::cout << std::format("{} ({}) | left stick {} | launch {}\n", info->name, device, stick, launch);
+    }
+    else if (info.error().code != fungl::ErrorCode::GamepadNotConnected)
+    {
+        std::cerr << info.error().message << '\n';
+    }
+}
+```
+
+[GamepadInfo](src/GamepadInfo.ixx) owns its name and the lists of mapped
+`buttons` and `axes`. The name is empty if the system supplies none.
+`rumble` and `triggerRumble` report support for each kind of feedback.
+Query again after a remap to get the new layout. Earlier snapshots remain
+valid even after unplugging.
+
+Windows share live devices but dispatch events separately. A controller
+can disappear while its ID is still in a window's input state.
+`ErrorCode::GamepadNotConnected` covers unknown or disconnected IDs and
+closed windows. A failure reading device properties returns
+`ErrorCode::GamepadQueryFailed`. For an example, see how
+[Meteor Courier](example/meteorcourier/main.cpp) checks its bindings.
+
 ### Querying input state
 
 After `processEvents()` or `waitEvents()`, read the window's
@@ -1689,7 +1726,7 @@ scene again. It presents 13 frames and closes automatically. Native GPU tests al
 event routing, live redraws, deferred redraw errors, sprite geometry and texture lifetime
 across windows.
 Input tests inject mouse, keyboard and touch events and attach a virtual
-gamepad to check connections and focus changes without physical controllers.
+gamepad to check mappings, capabilities, focus changes and disconnections.
 
 For headless Linux tests, the dev container includes Xvfb and Mesa's software
 Vulkan driver. Run these commands from the repository root in the container.

@@ -92,6 +92,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         Font.ixx
         GamepadAxisState.ixx
         GamepadDeadZones.ixx
+        GamepadInfo.ixx
         Graphics.ixx
         Image.ixx
         InputState.ixx

@@ -74,6 +74,38 @@ namespace
         return true;
     }
 
+    auto ReportGamepad(const fungl::Window& window, const fungl::EventGamepad& pad, const Bindings& bindings) -> void
+    {
+        using Type = fungl::EventGamepad::Type;
+
+        if (pad.type == Type::Disconnected)
+        {
+            std::cout << "Gamepad " << pad.device << " disconnected\n";
+            return;
+        }
+
+        if (pad.type != Type::Connected && pad.type != Type::Remapped)
+        {
+            return;
+        }
+
+        if (const auto info = window.gamepadInfo(pad.device))
+        {
+            const auto supports = [&](const Bindings::Digital& action)
+            { return std::ranges::any_of(action.buttons, [&](auto button) { return info->hasButton(button); }); };
+            const bool stick = info->hasAxis(bindings.horizontal) && info->hasAxis(bindings.vertical);
+            const bool directions = supports(bindings.left) && supports(bindings.right) && supports(bindings.up) && supports(bindings.down);
+            std::cout << std::format("Gamepad {} {} ({}) | {} buttons, {} axes | stick {} | direction buttons {} | launch {} | pause {}\n",
+                                     pad.device, pad.type == Type::Connected ? "connected" : "remapped", info->name, std::size(info->buttons),
+                                     std::size(info->axes), stick, directions, supports(bindings.start), supports(bindings.pause));
+        }
+        else if (info.error().code != fungl::ErrorCode::GamepadNotConnected)
+        {
+            // A disconnect in the same poll is already reported by its own event.
+            std::cerr << info.error().message << '\n';
+        }
+    }
+
     auto RegisterHandlers(fungl::Window& window, Game& game, Controls& controls) -> void
     {
         using WindowEvent = fungl::EventWindow;
@@ -94,7 +126,11 @@ namespace
                     }
                 }
             },
-            [&](const fungl::EventGamepad& pad) { controls.handle(pad, window.input()); });
+            [&](const fungl::EventGamepad& pad)
+            {
+                controls.handle(pad, window.input());
+                ReportGamepad(window, pad, controls.getBindings());
+            });
     }
 
     [[nodiscard]] auto ReloadShip(Ship& ship, const std::filesystem::path& path, const fungl::Texture& sheet) -> std::string_view

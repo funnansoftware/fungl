@@ -4,7 +4,11 @@ module;
 
 module fungl:gamepad_event;
 
+import std;
+import :error;
 import :event_gamepad;
+import :gamepad_info;
+import :sdl_error;
 
 namespace fungl::detail
 {
@@ -106,6 +110,48 @@ namespace fungl::detail
 
             return static_cast<float>(value) / SDL_JOYSTICK_AXIS_MAX;
         }
+    }
+
+    [[nodiscard]] extern auto DescribeGamepad(SDL_Gamepad* gamepad, std::uint32_t device) -> std::expected<GamepadInfo, Error>
+    {
+        const auto properties = SDL_GetGamepadProperties(gamepad);
+
+        if (properties == 0)
+        {
+            return SDLError(ErrorCode::GamepadQueryFailed, "SDL_GetGamepadProperties");
+        }
+
+        const auto* name = SDL_GetGamepadName(gamepad);
+        GamepadInfo info{.device = device,
+                         .name = name != nullptr ? name : "",
+                         .buttons = {},
+                         .axes = {},
+                         .rumble = SDL_GetBooleanProperty(properties, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false),
+                         .triggerRumble = SDL_GetBooleanProperty(properties, SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false)};
+        info.buttons.reserve(SDL_GAMEPAD_BUTTON_COUNT);
+        info.axes.reserve(SDL_GAMEPAD_AXIS_COUNT);
+
+        for (const auto index : std::views::iota(Uint8{}, static_cast<Uint8>(SDL_GAMEPAD_BUTTON_COUNT)))
+        {
+            const auto button = GamepadButton(index);
+
+            if (button != EventGamepad::Button::Unknown && SDL_GamepadHasButton(gamepad, static_cast<SDL_GamepadButton>(index)))
+            {
+                info.buttons.push_back(button);
+            }
+        }
+
+        for (const auto index : std::views::iota(Uint8{}, static_cast<Uint8>(SDL_GAMEPAD_AXIS_COUNT)))
+        {
+            const auto axis = GamepadAxis(index);
+
+            if (axis != EventGamepad::Axis::Unknown && SDL_GamepadHasAxis(gamepad, static_cast<SDL_GamepadAxis>(index)))
+            {
+                info.axes.push_back(axis);
+            }
+        }
+
+        return info;
     }
 
     [[nodiscard]] extern auto GamepadEvent(const SDL_Event& event) noexcept -> EventGamepad

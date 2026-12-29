@@ -90,6 +90,13 @@ namespace fungl
     auto detail::Context::routeGamepad(EventGamepad event) -> std::expected<void, Error>
     {
         using enum EventGamepad::Type;
+        const auto existing = gamepads.find(event.device);
+
+        // A late remap or input event must not restore a disconnected device.
+        if (event.type != Connected && existing == std::end(gamepads))
+        {
+            return {};
+        }
 
         if (event.type == ButtonPressed || event.type == ButtonReleased || event.type == AxisMoved)
         {
@@ -103,7 +110,7 @@ namespace fungl
 
         if (event.type == Connected)
         {
-            if (gamepads.contains(event.device))
+            if (existing != std::end(gamepads))
             {
                 return {};
             }
@@ -126,9 +133,9 @@ namespace fungl
 
             gamepads.emplace(event.device, std::move(gamepad));
         }
-        else if (event.type == Disconnected && gamepads.erase(event.device) == 0)
+        else if (event.type == Disconnected)
         {
-            return {};
+            gamepads.erase(existing);
         }
 
         for (auto* target : windows | std::views::values)
