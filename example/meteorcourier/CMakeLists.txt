@@ -9,6 +9,7 @@ target_sources(${PROJECT_NAME} PRIVATE
     Effects.cpp
     Game.cpp
     Ship.cpp
+    Simulation.cpp
     View.cpp
     sky.cpp
 )

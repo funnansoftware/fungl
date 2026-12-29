@@ -18,6 +18,19 @@ namespace
     }
 }
 
+auto Brush::press(Button button, fungl::Point position) -> void
+{
+    // Preserve earlier taps in order when several presses arrive before a step.
+    if (pressed_)
+    {
+        pending_.push_back(current_);
+    }
+
+    current_ = {.button = button, .start = position, .position = position};
+    held_ = true;
+    pressed_ = true;
+}
+
 auto Brush::handle(const fungl::EventMouse& event) -> void
 {
     using Type = fungl::EventMouse::Type;
@@ -29,21 +42,17 @@ auto Brush::handle(const fungl::EventMouse& event) -> void
 
     if (event.type == Type::ButtonPressed && (event.button == Button::Left || event.button == Button::Right))
     {
-        position_ = event.position;
-        eraseFrom_ = event.position;
-        button_ = event.button;
-        held_ = true;
-        pressed_ = true;
+        press(event.button, event.position);
     }
     else if (event.type == Type::Moved && held_)
     {
-        position_ = event.position;
+        current_.position = event.position;
     }
-    else if (event.type == Type::ButtonReleased && event.button == button_)
+    else if (event.type == Type::ButtonReleased && event.button == current_.button)
     {
-        if (held_ && button_ == Button::Right)
+        if (held_ && current_.button == Button::Right)
         {
-            position_ = event.position;
+            current_.position = event.position;
             pressed_ = true;
         }
 
@@ -66,17 +75,16 @@ auto Brush::handle(const fungl::EventTouch& event) -> void
 
     if (event.type == Type::Pressed && !finger_)
     {
-        position_ = event.position;
+        press(Button::Left, event.position);
         finger_ = event;
-        button_ = Button::Left;
-        held_ = true;
-        pressed_ = true;
     }
     else if (finger_ && finger_->device == event.device && finger_->finger == event.finger)
     {
         if (event.type == Type::Canceled)
         {
-            reset();
+            finger_.reset();
+            held_ = false;
+            pressed_ = false;
         }
         else if (event.type == Type::Released)
         {
@@ -85,7 +93,7 @@ auto Brush::handle(const fungl::EventTouch& event) -> void
         }
         else
         {
-            position_ = event.position;
+            current_.position = event.position;
         }
     }
 }
@@ -93,37 +101,52 @@ auto Brush::handle(const fungl::EventTouch& event) -> void
 auto Brush::reset() -> void
 {
     finger_.reset();
+    pending_.clear();
     held_ = false;
     pressed_ = false;
 }
 
 auto Brush::apply(Sand& sand, const fungl::Rectangle& field) -> void
 {
-    // A quick click may have been released between two simulation ticks.
-    if ((!std::exchange(pressed_, false) && !held_) || field.size.width <= 0 || field.size.height <= 0)
+    for (const auto& stroke : pending_)
+    {
+        paint(sand, field, stroke);
+    }
+
+    pending_.clear();
+
+    if (std::exchange(pressed_, false) || held_)
+    {
+        paint(sand, field, current_);
+        current_.start = current_.position;
+    }
+}
+
+auto Brush::paint(Sand& sand, const fungl::Rectangle& field, const Stroke& stroke) -> void
+{
+    if (field.size.width <= 0 || field.size.height <= 0)
     {
         return;
     }
 
     const auto grid = sand.image().size();
-    const auto cell = CellAt(position_, field, grid);
+    const auto cell = CellAt(stroke.position, field, grid);
 
     if (!cell)
     {
-        eraseFrom_ = position_;
         return;
     }
 
     const auto [x, y] = *cell;
 
-    if (button_ == Button::Left)
+    if (stroke.button == Button::Left)
     {
         sand.pour(x, y);
         return;
     }
 
     // Overlap the eraser footprints even when the pointer skips many cells.
-    const auto [startX, startY] = CellAt(eraseFrom_, field, grid).value_or(*cell);
+    const auto [startX, startY] = CellAt(stroke.start, field, grid).value_or(*cell);
     const int dx = x - startX;
     const int dy = y - startY;
     const int distance = std::max(std::abs(dx), std::abs(dy));
@@ -135,5 +158,4 @@ auto Brush::apply(Sand& sand, const fungl::Rectangle& field) -> void
     }
 
     sand.erase(x, y);
-    eraseFrom_ = position_;
 }

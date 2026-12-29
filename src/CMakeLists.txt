@@ -90,6 +90,8 @@ target_sources(${PROJECT_NAME} PUBLIC
         EventText.ixx
         EventTouch.ixx
         EventWindow.ixx
+        FixedStepClock.ixx
+        FixedStepFrame.ixx
         Font.ixx
         GamepadAxisState.ixx
         GamepadDeadZones.ixx

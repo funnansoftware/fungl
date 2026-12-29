@@ -204,7 +204,8 @@ if (auto changed = window->setPresentMode(fungl::PresentMode::Mailbox); !changed
 - `PresentMode::Mailbox` waits for the refresh and replaces a pending frame with the newest one.
 
 In a browser, `RenderWindow::display()` waits for the next animation frame in every mode.
-A closed window supports no present mode.
+A closed window supports no present mode. You can run the simulation at a
+[fixed rate](#fixed-step-simulation) with any presentation mode.
 
 ## Input events
 
@@ -396,7 +397,9 @@ for (const auto device : input.gamepads())
 `released()` report transitions during the current poll or wait. Reading
 them leaves them set. A quick tap can set both while leaving `held()`
 false. Key repeats do not count as new presses. The next poll or wait
-on that window clears both transitions, even if it times out.
+on that window clears both transitions, even if it times out. If you run
+[fixed simulation steps](#fixed-step-simulation), save commands across
+polls until an update can consume them.
 
 To inspect all matching controls, use these read-only spans. Each one
 contains the same enum values you pass to the single-control queries.
@@ -909,6 +912,60 @@ samples and their rate to `Sound::fromSamples` and play the result as a
   A refusal surfaces on `read()`. Close the microphone even if the prompt
   is still open. If the prompt takes focus, press the talk key again after
   returning to the page.
+
+## Fixed-step simulation
+
+Use [`fungl::FixedStepClock`](src/FixedStepClock.ixx) to run simulation
+updates at a steady rate while drawing once per frame. Construct it with
+the number of updates per second and the most updates to run in one frame.
+The defaults are 60 and 8. Both settings have a minimum of one.
+
+For example, at 100 Hz each update covers 10 ms. After 25 ms, the clock
+returns two steps and an interpolation fraction of 0.5.
+
+```cpp
+using namespace std::chrono_literals;
+fungl::FixedStepClock simulation{100, 4};
+fungl::Point previous{};
+fungl::Point current{};
+constexpr fungl::Point velocity{.x = 100}; // units per second
+
+// Once per frame, after polling input
+const auto frame = simulation.advance(25ms);
+const auto seconds = static_cast<float>(simulation.step().count());
+
+for (int i = 0; i < frame.steps; ++i)
+{
+    previous = current;
+    current += velocity * seconds;
+}
+
+const auto position = fungl::Lerp(previous, current, static_cast<float>(frame.interpolation));
+// Draw at x = 1.5. The next simulation step starts at x = 2.
+```
+
+In a live loop, keep the clock and both positions across frames. Sample
+`std::chrono::steady_clock::now()` once per frame and pass the difference
+from the previous sample to `advance()`. It accepts `std::chrono::nanoseconds`
+and returns a [`FixedStepFrame`](src/FixedStepFrame.ixx).
+
+- `delta` is the elapsed duration before limiting catch-up. Negative input
+  counts as zero. Use `step()`, a `std::chrono::duration<double>`, for each update.
+- `steps` can be zero. After a stall the clock discards whole steps beyond
+  the limit. It keeps the fraction left over, so the stall creates no backlog.
+- `interpolation` ranges from zero up to, but excluding, one. Blend the last
+  two simulation states for drawing. Keep collision checks on the current state.
+
+Call `pause()` to freeze the fraction. While `paused()` is true, `advance()`
+returns zero elapsed time and no steps. Keep sampling while paused, or
+take a fresh time sample when you `resume()` so the next interval excludes
+the pause. Use `reset()` to clear the fraction without changing the pause state.
+The clock never sleeps. Keep any frame limit in the presentation loop.
+
+Poll once per frame. Queue one-shot commands until the first update, then
+consume them once. Use the latest held state for every step. [Falling Sand](example/fallingsand/Brush.cpp)
+keeps quick taps in order. [Meteor Courier](example/meteorcourier/Simulation.cpp)
+collects pickups and impacts across all steps before playing feedback.
 
 ## Vector math
 

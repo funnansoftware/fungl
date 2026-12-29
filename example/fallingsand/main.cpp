@@ -214,12 +214,12 @@ try
     labels.controls.color = muted;
 
     using Clock = std::chrono::steady_clock;
-    constexpr double tick = 1.0 / 144;
-    constexpr double maxElapsed = 0.05;
+    constexpr int stepsPerSecond = 144;
+    constexpr int maxSteps = 8;
     constexpr double sampleInterval = 0.5;
+    fungl::FixedStepClock simulation{stepsPerSecond, maxSteps};
     auto previous = Clock::now();
     auto sampleStart = previous;
-    double pending{};
     int frames{};
     std::optional<fungl::Texture> texture;
 
@@ -245,14 +245,13 @@ try
         }
 
         const auto now = Clock::now();
-        pending += std::min(maxElapsed, std::chrono::duration<double>{now - previous}.count());
+        const auto frame = simulation.advance(now - previous);
         previous = now;
 
-        while (pending >= tick)
+        for (int step = 0; step < frame.steps; ++step)
         {
             brush.apply(sand, Field(*size));
             sand.step();
-            pending -= tick;
         }
 
         const auto current = Upload(texture, sand.image(), sand.takeChanges());

@@ -125,6 +125,7 @@ target_sources(${discovery_target} PRIVATE
     DrawList.test.cpp
     Ellipse.test.cpp
     EnumFlags.test.cpp
+    FixedStepClock.test.cpp
     Font.test.cpp
     Image.test.cpp
     InputState.test.cpp
@@ -147,12 +148,22 @@ target_sources(${discovery_target} PRIVATE
     support/House.cpp
 )
 
+if(TARGET fallingsand)
+    target_sources(${discovery_target} PRIVATE
+        Brush.test.cpp
+        ../example/fallingsand/Brush.cpp
+        ../example/fallingsand/Sand.cpp
+    )
+endif()
+
 if(TARGET meteorcourier)
     target_sources(${discovery_target} PRIVATE
         Controls.test.cpp
         Game.test.cpp
+        Simulation.test.cpp
         ../example/meteorcourier/Controls.cpp
         ../example/meteorcourier/Game.cpp
+        ../example/meteorcourier/Simulation.cpp
     )
 endif()
 
