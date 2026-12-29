@@ -3,4 +3,10 @@
 import std;
 import fungl;
 
-[[nodiscard]] auto ExportPng(const fungl::Image& image) -> std::expected<void, fungl::Error>;
+enum class Png : std::uint8_t
+{
+    Artwork,
+    Preview
+};
+
+[[nodiscard]] auto ExportPng(const fungl::Image& image, Png output) -> std::expected<void, fungl::Error>;

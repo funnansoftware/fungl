@@ -37,7 +37,8 @@ export namespace fungl
         GamepadQueryFailed,
         GamepadRumbleUnsupported,
         GamepadRumbleFailed,
-        InvalidAnimation
+        InvalidAnimation,
+        TextureCaptureFailed
     };
 
     struct Error

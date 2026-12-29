@@ -14,6 +14,7 @@ struct Layout
     fungl::Rectangle canvas;
     fungl::Rectangle preview;
     fungl::Rectangle previewToggle;
+    fungl::Rectangle savePreview;
     fungl::Rectangle pencil;
     fungl::Rectangle eraser;
     fungl::Rectangle undo;

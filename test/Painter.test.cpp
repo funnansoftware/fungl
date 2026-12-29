@@ -101,3 +101,49 @@ UNIT_TEST(Painter, TilingOnlyChangesThePreviewSource)
     EXPECT_EQ(painter.dirty, (fungl::TextureRect{.x = last, .y = last, .width = 1, .height = 1}));
     EXPECT_EQ(std::size(painter.history), 1U);
 }
+
+#ifndef __EMSCRIPTEN__
+GPU_TEST(Painter, CapturesTheCurrentPreviewIncludingPendingEdits)
+{
+    auto image = fungl::Image::create(Canvas, Transparent);
+    ASSERT_TRUE(image) << image.error().message;
+    Painter painter{std::move(*image)};
+    const Layout layout{WindowSize};
+    constexpr fungl::Size size{.width = 192, .height = 192};
+    const auto red = Palette[Painter::RedSwatch];
+    painter.press(layout, layout.canvas.position);
+    painter.endStroke();
+    const auto single = painter.capturePreview();
+    ASSERT_TRUE(single) << single.error().message;
+    ASSERT_EQ(single->size(), size);
+    constexpr int scale = size.width / CanvasSide;
+    EXPECT_EQ(single->getPixel(scale - 1, scale - 1), red);
+    EXPECT_EQ(single->getPixel(scale, scale), Transparent);
+
+    // Export a new corner before the next window draw uploads that edit.
+    constexpr int last = CanvasSide - 1;
+    painter.togglePreview();
+    painter.press(layout, layout.tile(last, last).position);
+    painter.endStroke();
+    ASSERT_TRUE(painter.dirty);
+    const auto tiled = painter.capturePreview();
+    ASSERT_TRUE(tiled) << tiled.error().message;
+    ASSERT_EQ(tiled->size(), size);
+    constexpr int tile = size.width / 3;
+
+    for (int y = 0; y < size.height; y += tile)
+    {
+        for (int x = 0; x < size.width; x += tile)
+        {
+            EXPECT_EQ(tiled->getPixel(x, y), red);
+            EXPECT_EQ(tiled->getPixel(x + (tile / 2), y + (tile / 2)), Transparent);
+            EXPECT_EQ(tiled->getPixel(x + tile - 1, y + tile - 1), red);
+        }
+    }
+
+    EXPECT_EQ(painter.image.size(), Canvas);
+    EXPECT_EQ(std::size(painter.history), 2U);
+    EXPECT_FALSE(painter.dirty);
+    EXPECT_TRUE(painter.tiledPreview);
+}
+#endif

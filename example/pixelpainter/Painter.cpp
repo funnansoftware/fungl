@@ -2,7 +2,6 @@
 
 #include "Artwork.h"
 #include "Layout.h"
-#include "exportPng.h"
 
 namespace
 {
@@ -18,6 +17,62 @@ auto Painter::previewSource() const -> fungl::TextureRect
     constexpr int tilesPerSide = 3;
     const int side = tiledPreview ? tilesPerSide * CanvasSide : CanvasSide;
     return {.width = side, .height = side};
+}
+
+// Keep pending edits until the upload succeeds.
+auto Painter::upload() -> std::expected<fungl::Texture, fungl::Error>
+{
+    if (!texture)
+    {
+        auto created = fungl::Texture::create(image, {.wrap = fungl::TextureWrap::Repeat});
+
+        if (!created)
+        {
+            return std::unexpected{std::move(created.error())};
+        }
+
+        texture = std::move(*created);
+    }
+    else if (dirty)
+    {
+        if (auto updated = texture->update(image, *dirty); !updated)
+        {
+            return std::unexpected{std::move(updated.error())};
+        }
+    }
+
+    dirty.reset();
+    return *texture;
+}
+
+auto Painter::capturePreview() -> std::expected<fungl::Image, fungl::Error>
+{
+    // The export event can follow a stroke before the next window draw.
+    auto uploaded = upload();
+
+    if (!uploaded)
+    {
+        return std::unexpected{std::move(uploaded.error())};
+    }
+
+    // Both preview modes scale by a whole number of pixels, independent of the window.
+    constexpr fungl::Size size{.width = 192, .height = 192};
+    auto target = fungl::RenderTexture::create(size);
+
+    if (!target)
+    {
+        return std::unexpected{std::move(target.error())};
+    }
+
+    target->clear({.a = 0});
+    target->draw(fungl::Sprite{.texture = std::move(*uploaded), .size = size, .source = previewSource()});
+
+    if (auto displayed = target->display(); !displayed)
+    {
+        return std::unexpected{std::move(displayed.error())};
+    }
+
+    return target->capture();
 }
 
 auto Painter::togglePreview() -> void
@@ -77,11 +132,13 @@ auto Painter::undo() -> void
     }
 }
 
-auto Painter::save() -> void
+auto Painter::save(Png output) -> void
 {
-    const auto result = ExportPng(image);
+    const auto result = output == Png::Preview
+                            ? capturePreview().and_then([](const fungl::Image& preview) { return ExportPng(preview, Png::Preview); })
+                            : ExportPng(image, Png::Artwork);
     statusUntil = std::chrono::steady_clock::now() + std::chrono::seconds{2};
-    status = "EXPORTED";
+    status = output == Png::Preview ? "VIEW SAVED" : "EXPORTED";
 
     if (!result)
     {
@@ -170,6 +227,10 @@ auto Painter::press(const Layout& layout, fungl::Point point, bool rightClick) -
     if (layout.preview.bounds().contains(point) || layout.previewToggle.bounds().contains(point))
     {
         togglePreview();
+    }
+    else if (layout.savePreview.bounds().contains(point))
+    {
+        save(Png::Preview);
     }
     else if (layout.pencil.bounds().contains(point))
     {

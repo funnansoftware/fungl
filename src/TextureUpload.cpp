@@ -49,6 +49,18 @@ namespace fungl::detail
         return (width + alignment - 1) / alignment * alignment;
     }
 
+    template <typename T>
+        requires(std::same_as<T, Pixel> || std::same_as<T, std::uint8_t>)
+    [[nodiscard]] extern constexpr auto TransferPitch(Uint32 width) noexcept -> Uint32
+    {
+#ifdef __EMSCRIPTEN__
+        // SDL's WebGPU backend packs transfer rows tightly in both directions.
+        return width;
+#else
+        return AlignedWidth<T>(width);
+#endif
+    }
+
     // The image stride, transfer pitch and destination width can all differ.
     template <typename T>
         requires(std::same_as<T, Pixel> || std::same_as<T, std::uint8_t>)
@@ -75,12 +87,7 @@ namespace fungl::detail
 
         [[nodiscard]] auto pitch() const noexcept -> Uint32
         {
-#ifdef __EMSCRIPTEN__
-            // SDL's WebGPU backend reads tightly packed rows and realigns them internally.
-            return width();
-#else
-            return AlignedWidth<T>(width());
-#endif
+            return TransferPitch<T>(width());
         }
 
         [[nodiscard]] auto bytes() const noexcept -> Uint32

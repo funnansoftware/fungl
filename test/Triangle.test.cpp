@@ -151,6 +151,14 @@ namespace
             const auto rendered = layer->display();
             ASSERT_TRUE(rendered) << rendered.error().message;
 
+            // Read both short rows back before sampling the same layer on screen.
+            const auto captured = layer->capture();
+            ASSERT_TRUE(captured) << captured.error().message;
+            EXPECT_EQ(captured->size(), texture.size());
+            constexpr std::array expected{fungl::Pixel{.r = 255}, fungl::Pixel{.g = 255}, fungl::Pixel{.b = 255},
+                                          fungl::Pixel{.r = 255, .g = 255, .b = 255, .a = 128}};
+            EXPECT_TRUE(std::ranges::equal(captured->pixels(), expected));
+
             // Rotate around an off-center origin so the tall result lines up with the panel.
             const fungl::Sprite rotated{
                 .texture = layer->texture(),

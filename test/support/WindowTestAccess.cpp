@@ -7,7 +7,6 @@ module fungl;
 import std;
 import :context;
 import :frame;
-import :gpu_deleter;
 import :image;
 import :render_snapshot;
 import :render_surface;
@@ -16,6 +15,7 @@ import :renderer;
 import :resolved_state;
 import :sdl_error;
 import :surface;
+import :texture_download;
 import :texture_upload;
 import :view_mapping;
 import :view_schedule;
@@ -83,17 +83,14 @@ namespace fungl::detail
         [[nodiscard]] static auto captureFrame(const Window& window, Size windowSize, Size pixels) -> std::expected<Image, Error>
         {
             constexpr auto code = ErrorCode::PresentationFailed;
-            constexpr auto rowAlignment = 256;
             constexpr auto maxDimension = 8192;
-            static_assert(sizeof(Pixel) == 4);
 
             if (windowSize.width <= 0 || windowSize.height <= 0 || pixels.width <= 0 || pixels.height <= 0 || pixels.width > maxDimension
-                || pixels.height > maxDimension || (pixels.width * sizeof(Pixel)) % rowAlignment != 0)
+                || pixels.height > maxDimension)
             {
                 return std::unexpected{Error{.code = code, .message = "Invalid test capture dimensions"}};
             }
 
-            const auto bytes = static_cast<Uint32>(sizeof(Pixel) * pixels.width * pixels.height);
             const auto surface = window.windowSurface();
 
             if (!surface)
@@ -124,16 +121,6 @@ namespace fungl::detail
                 return SDLError(code, "SDL_CreateGPUTexture");
             }
 
-            SDL_GPUTransferBufferCreateInfo transferInfo{};
-            transferInfo.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
-            transferInfo.size = bytes;
-            const GPUTransfer transfer{SDL_CreateGPUTransferBuffer(device, &transferInfo), {device}};
-
-            if (!transfer)
-            {
-                return SDLError(code, "SDL_CreateGPUTransferBuffer");
-            }
-
             CommandBuffer commands{SDL_AcquireGPUCommandBuffer(device), SDL_CancelGPUCommandBuffer};
 
             if (!commands)
@@ -149,41 +136,12 @@ namespace fungl::detail
                 return std::unexpected{std::move(result.error())};
             }
 
-            auto* pass = SDL_BeginGPUCopyPass(commands.get());
-
-            if (pass == nullptr)
-            {
-                return SDLError(code, "SDL_BeginGPUCopyPass");
-            }
-
-            const SDL_GPUTextureRegion source{
-                .texture = texture.get(), .mip_level = 0, .layer = 0, .x = 0, .y = 0, .z = 0, .w = info.width, .h = info.height, .d = 1};
-            const SDL_GPUTextureTransferInfo destination{
-                .transfer_buffer = transfer.get(), .offset = 0, .pixels_per_row = info.width, .rows_per_layer = info.height};
-            SDL_DownloadFromGPUTexture(pass, &source, &destination);
-            SDL_EndGPUCopyPass(pass);
-
-            if (!SDL_SubmitGPUCommandBuffer(commands.release()) || !SDL_WaitForGPUIdle(device))
-            {
-                return SDLError(code, "Frame readback");
-            }
-
-            auto image = Image::create(pixels);
+            auto image = DownloadTexture(device, std::move(commands), texture.get(), pixels, code);
 
             if (!image)
             {
                 return image;
             }
-
-            const auto* mapped = SDL_MapGPUTransferBuffer(device, transfer.get(), false);
-
-            if (mapped == nullptr)
-            {
-                return SDLError(code, "SDL_MapGPUTransferBuffer");
-            }
-
-            std::memcpy(std::data(image->pixels()), mapped, bytes);
-            SDL_UnmapGPUTransferBuffer(device, transfer.get());
 
             if (info.format == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM)
             {

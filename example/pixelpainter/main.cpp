@@ -89,35 +89,12 @@ namespace
             case Keyboard::Key::S:
                 painter.save();
                 break;
+            case Keyboard::Key::V:
+                painter.save(Png::Preview);
+                break;
             default:
                 break;
         }
-    }
-
-    // Keep pending edits until the upload succeeds.
-    [[nodiscard]] auto Upload(Painter& painter) -> std::expected<void, fungl::Error>
-    {
-        if (!painter.texture)
-        {
-            auto texture = fungl::Texture::create(painter.image, {.wrap = fungl::TextureWrap::Repeat});
-
-            if (!texture)
-            {
-                return std::unexpected{std::move(texture.error())};
-            }
-
-            painter.texture = std::move(*texture);
-        }
-        else if (painter.dirty)
-        {
-            if (auto updated = painter.texture->update(painter.image, *painter.dirty); !updated)
-            {
-                return updated;
-            }
-        }
-
-        painter.dirty.reset();
-        return {};
     }
 }
 
@@ -181,15 +158,17 @@ auto main() -> int
 
     while (window->isOpen())
     {
-        // Upload at most once per frame. The canvas and preview share one texture.
-        if (auto uploaded = Upload(painter); !uploaded)
+        // The canvas and preview share one texture.
+        auto uploaded = painter.upload();
+
+        if (!uploaded)
         {
             std::cerr << uploaded.error().message << '\n';
             return 1;
         }
 
         const bool showingStatus = std::chrono::steady_clock::now() < painter.statusUntil;
-        view.draw(*window, layout, painter);
+        view.draw(*window, layout, painter, *uploaded);
 
         if (auto presented = window->display(); !presented)
         {

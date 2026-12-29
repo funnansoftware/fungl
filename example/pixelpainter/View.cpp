@@ -121,13 +121,8 @@ View::View()
     }
 }
 
-auto View::draw(fungl::Window& window, const Layout& layout, const Painter& painter) -> void
+auto View::draw(fungl::Window& window, const Layout& layout, const Painter& painter, const fungl::Texture& artwork) -> void
 {
-    if (!painter.texture)
-    {
-        return;
-    }
-
     const int unit = layout.unit;
     const int scale = std::max(1, (unit + 2) / 4);
     const bool compact = unit < 3;
@@ -173,11 +168,10 @@ auto View::draw(fungl::Window& window, const Layout& layout, const Painter& pain
 
     const auto canvas = ArtworkView(layout.canvas.position, layout.canvas.size.width / CanvasSide);
     window.draw(checkerboard_, canvas);
-    window.draw(fungl::Sprite{.texture = *painter.texture}, canvas);
+    window.draw(fungl::Sprite{.texture = artwork}, canvas);
     DrawGrid(window, layout, painter.hover);
 
-    const std::string_view heading = painter.tiledPreview ? "3X3 PREVIEW" : "16X16 VIEW";
-    preview_.text = compact ? "VIEW" : heading;
+    preview_.text = unit <= 4 * scale ? "VIEW" : "PREVIEW";
     preview_.position = {.x = layout.preview.position.x, .y = layout.previewToggle.position.y};
     preview_.scale = scale;
     preview_.color = White;
@@ -190,7 +184,9 @@ auto View::draw(fungl::Window& window, const Layout& layout, const Painter& pain
     window.draw(preview_);
     previewToggle_.text = compact ? "T" : "TILE [T]";
     button(layout.previewToggle, painter.tiledPreview ? Mint : Panel, previewToggle_, painter.tiledPreview ? Background : White);
-    DrawPreview(window, layout, *painter.texture, painter.previewSource());
+    savePreview_.text = compact ? "V" : "PNG [V]";
+    button(layout.savePreview, Panel, savePreview_, Mint);
+    DrawPreview(window, layout, artwork, painter.previewSource());
 
     constexpr int paletteTop = 41;
     constexpr int paletteLeft = 68;
