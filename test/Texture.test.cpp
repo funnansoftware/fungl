@@ -84,21 +84,26 @@ GPU_TEST_F(Texture, KeepsTheOptionsItWasCreatedWith)
     EXPECT_EQ(smooth->options(), fungl::TextureOptions{});
 }
 
-GPU_TEST_F(Texture, RepeatsOnlyAtAWidthWithoutPadding)
+GPU_TEST_F(Texture, RepeatingTexturesKeepTheirSizeAndOptionsAcrossUpdates)
 {
-    constexpr fungl::TextureOptions repeat{.wrap = fungl::TextureWrap::Repeat};
-    const auto aligned = fungl::Image::create({.width = 128, .height = 3});
-    ASSERT_TRUE(aligned) << aligned.error().message;
-    const auto accepted = fungl::Texture::create(*aligned, repeat);
-    ASSERT_TRUE(accepted) << accepted.error().message;
-    EXPECT_EQ(accepted->options(), repeat);
-
-    const auto rejected = fungl::Texture::create(image(), repeat);
-    ASSERT_FALSE(rejected);
-    EXPECT_EQ(rejected.error().code, fungl::ErrorCode::TextureCreationFailed);
-    EXPECT_NE(rejected.error().message.find("multiple of 64"), std::string::npos) << rejected.error().message;
+    // Keep a clamped texture alive on the same device while creating each tile.
     const auto clamped = fungl::Texture::create(image());
     ASSERT_TRUE(clamped) << clamped.error().message;
+    constexpr fungl::TextureOptions repeat{.wrap = fungl::TextureWrap::Repeat};
+    constexpr std::array widths{1, 16, 32, 63, 64, 65, 128};
+
+    for (const int width : widths)
+    {
+        SCOPED_TRACE(width);
+        const auto tile = fungl::Image::create({.width = width, .height = 3});
+        ASSERT_TRUE(tile) << tile.error().message;
+        auto texture = fungl::Texture::create(*tile, repeat);
+        ASSERT_TRUE(texture) << texture.error().message;
+        const auto updated = texture->update(*tile);
+        ASSERT_TRUE(updated) << updated.error().message;
+        EXPECT_EQ(texture->size(), tile->size());
+        EXPECT_EQ(texture->options(), repeat);
+    }
 }
 
 GPU_TEST_F(Texture, RejectsUnknownFilterAndWrapValues)

@@ -125,7 +125,10 @@ namespace
             constexpr fungl::Size size{.width = 64, .height = 64};
             const fungl::Rectangle panel{.position = position, .size = {.width = 112, .height = size.height}, .color = {.r = 0, .g = 0, .b = 0}};
             window_->draw(panel);
-            window_->draw(fungl::Sprite{.texture = texture, .position = position, .size = size});
+
+            // Cross both repeat seams. Flipping the 2 by 2 tile puts each texel back in its original quadrant.
+            constexpr fungl::TextureRect seam{.x = 1, .y = -1, .width = 2, .height = 2};
+            window_->draw(fungl::Sprite{.texture = texture, .position = position, .size = size, .source = seam, .flipX = true, .flipY = true});
 
             // Overlap the first sprite with a tinted copy of its translucent white texel.
             const fungl::Sprite tinted{
@@ -352,19 +355,18 @@ namespace
 
         auto prepareTexture() -> void
         {
-            // The WebGPU runner checks both rows of an odd-width upload and the untouched right column.
+            // The WebGPU runner checks both rows of the right-edge update and the untouched left column.
             constexpr fungl::Size size{.width = 2, .height = 2};
-            constexpr std::array initial{fungl::Pixel{}, fungl::Pixel{.g = 255}, fungl::Pixel{},
-                                         fungl::Pixel{.r = 255, .g = 255, .b = 255, .a = 128}};
+            constexpr std::array initial{fungl::Pixel{.r = 255}, fungl::Pixel{}, fungl::Pixel{.b = 255}, fungl::Pixel{}};
             const auto image = fungl::Image::create(size, initial);
             ASSERT_TRUE(image) << image.error().message;
-            auto texture = fungl::Texture::create(*image);
+            auto texture = fungl::Texture::create(*image, {.wrap = fungl::TextureWrap::Repeat});
             ASSERT_TRUE(texture) << texture.error().message;
 
-            constexpr std::array left{fungl::Pixel{.r = 255}, fungl::Pixel{}, fungl::Pixel{.b = 255}, fungl::Pixel{}};
-            const auto source = fungl::Image::create(size, left);
+            constexpr std::array right{fungl::Pixel{}, fungl::Pixel{.g = 255}, fungl::Pixel{}, fungl::Pixel{.r = 255, .g = 255, .b = 255, .a = 128}};
+            const auto source = fungl::Image::create(size, right);
             ASSERT_TRUE(source) << source.error().message;
-            const auto updated = texture->update(*source, {.width = 1, .height = size.height});
+            const auto updated = texture->update(*source, {.x = 1, .width = 1, .height = size.height});
             ASSERT_TRUE(updated) << updated.error().message;
             texture_.emplace(std::move(*texture));
         }

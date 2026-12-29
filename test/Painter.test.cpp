@@ -73,3 +73,31 @@ UNIT_TEST(Painter, ClearAndUndoOnlyMarkCellsThatChange)
     EXPECT_EQ(painter.dirty, cell);
     EXPECT_EQ(painter.image.getPixel(cell.x, cell.y), Transparent);
 }
+
+UNIT_TEST(Painter, TilingOnlyChangesThePreviewSource)
+{
+    auto image = fungl::Image::create(Canvas, Transparent);
+    ASSERT_TRUE(image) << image.error().message;
+    Painter painter{std::move(*image)};
+    const Layout layout{WindowSize};
+    constexpr fungl::TextureRect single{.width = CanvasSide, .height = CanvasSide};
+    constexpr fungl::TextureRect tiled{.width = 3 * CanvasSide, .height = 3 * CanvasSide};
+    EXPECT_EQ(painter.previewSource(), single);
+    painter.press(layout, layout.preview.position, true);
+    EXPECT_EQ(painter.previewSource(), single);
+
+    painter.press(layout, layout.preview.position);
+    EXPECT_EQ(painter.previewSource(), tiled);
+    EXPECT_FALSE(painter.dirty);
+    EXPECT_TRUE(std::empty(painter.history));
+
+    constexpr int last = CanvasSide - 1;
+    painter.press(layout, layout.tile(last, last).position);
+    painter.endStroke();
+    painter.press(layout, layout.previewToggle.position);
+    EXPECT_EQ(painter.previewSource(), single);
+    EXPECT_EQ(painter.image.size(), Canvas);
+    EXPECT_EQ(painter.image.getPixel(last, last), Palette[Painter::RedSwatch]);
+    EXPECT_EQ(painter.dirty, (fungl::TextureRect{.x = last, .y = last, .width = 1, .height = 1}));
+    EXPECT_EQ(std::size(painter.history), 1U);
+}

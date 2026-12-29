@@ -1,12 +1,13 @@
 # fungl development roadmap
 
-**Starting point** — [Pixel Painter](../example/pixelpainter/main.cpp) uses
-[partial texture updates](../README.md#updating-a-texture) to upload one
-rectangle covering the changed cells. The canvas and preview share the result.
+**Starting point** — [Pixel Painter](../example/README.md#pixel-painter)
+shares a 16 × 16 [repeating texture](../README.md#filtering-and-wrapping)
+between its canvas and live preview. Press **T** to see a 3 × 3 grid.
+One partial upload updates every copy of an edit.
 
-**Next game PR** — Support [repeating tiles](#rendering-and-scene-tools)
-at arbitrary widths. Start with 16- and 32-pixel tiles. Check for seams
-with both filters and after a partial update along a tile edge.
+**Next game PR** — [Capture a render texture to an image](#rendering-and-scene-tools).
+Start with the last displayed frame. Check transparency, orientation and a
+PNG round trip before considering window screenshots.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
@@ -213,16 +214,19 @@ the pinned `emsdk` submodule.
 
 ### Rendering and scene tools
 
-- [x] **Partial texture updates.** [Texture::update](../src/Texture.ixx)
+- [x] **[Partial texture updates](https://github.com/funnansoftware/fungl/pull/35).** [Texture::update](../src/Texture.ixx)
   accepts a rectangle in a same-sized image. [Uploads](../src/TextureUpload.cpp)
-  preserve surrounding texels and refresh filter padding at the right edge.
+  preserve surrounding texels and refresh the right-edge padding on clamped textures.
   [Pixel Painter](../example/pixelpainter/Painter.cpp) combines edits across
   events. Tests cover [strokes, clear and undo](../test/Painter.test.cpp),
   [invalid regions](../test/Texture.test.cpp), [shared sprites, odd row widths
   and filtering](../test/TextureRendering.test.cpp) and [WebGPU](../test/Triangle.test.cpp).
-- [ ] **Repeating tiles.** Remove the [width restriction](../README.md#filtering-and-wrapping)
-  on repeating uploads. They currently need a width divisible by 64. Test
-  16- and 32-pixel tiles for seams. Render textures already support arbitrary widths.
+- [x] **Repeating tiles.** [Uploaded images](../src/TextureUpload.cpp) and render
+  textures [repeat](../README.md#filtering-and-wrapping) at any supported width.
+  [Pixel Painter](../example/pixelpainter/View.cpp) switches between one image
+  and nine tiles without changing the canvas or PNG. [Rendering tests](../test/TextureRendering.test.cpp)
+  check negative source coordinates and nearest and linear filtering across
+  16-, 32- and 65-pixel tile boundaries after a right-edge update.
 - [ ] **Capture to an image.** Start with the last displayed frame of a
   [render texture](../src/RenderTexture.ixx). Specify origin, dimensions,
   alpha conversion and whether capture blocks. Test transparent pixels and
@@ -367,6 +371,13 @@ text exactly once. Canceling leaves the document unchanged.
   on both backends after a corner edit, a stroke and both undo operations.
   The shipped canvas stays 16 × 16 for Meteor Courier. Pixel Painter also
   linked against `fungl.dll`.
+- [x] Verify repeating tiles on Windows and WebGPU. The Release unit and
+  Direct3D 12 suites passed, along with the Vulkan texture tests. A temporary
+  [Pixel Painter](../example/pixelpainter/View.cpp) capture on both native
+  backends showed identical tiles after a corner edit and the original frame
+  after undo. Pixel Painter linked against `fungl.dll` and built for WebAssembly.
+  The Node.js unit suite and [WebGPU wrap test](../test/Triangle.test.cpp)
+  passed. Check the preview on Metal and Android when devices are available.
 - [ ] Check the [audio DLL exports](../src/audio/CMakeLists.txt) on Windows.
   With `BUILD_SHARED_LIBS=ON`, linking Meteor Courier in MSVC Release failed
   on the same 15 audio symbols with vector math and on [`main` at `2fa51ff`](https://github.com/funnansoftware/fungl/commit/2fa51ff846b0da2f3d3d953db5f178ce018cca23).

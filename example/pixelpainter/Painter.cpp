@@ -13,6 +13,18 @@ Painter::Painter(fungl::Image initial) : image{std::move(initial)}
 {
 }
 
+auto Painter::previewSource() const -> fungl::TextureRect
+{
+    constexpr int tilesPerSide = 3;
+    const int side = tiledPreview ? tilesPerSide * CanvasSide : CanvasSide;
+    return {.width = side, .height = side};
+}
+
+auto Painter::togglePreview() -> void
+{
+    tiledPreview = !tiledPreview;
+}
+
 auto Painter::markDirty(int x, int y) -> void
 {
     if (!dirty)
@@ -155,7 +167,11 @@ auto Painter::press(const Layout& layout, fungl::Point point, bool rightClick) -
         }
     }
 
-    if (layout.pencil.bounds().contains(point))
+    if (layout.preview.bounds().contains(point) || layout.previewToggle.bounds().contains(point))
+    {
+        togglePreview();
+    }
+    else if (layout.pencil.bounds().contains(point))
     {
         erasing = false;
     }

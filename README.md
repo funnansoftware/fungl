@@ -1173,7 +1173,13 @@ texture exists. The default is nearest filtering with clamping, which suits
 pixel art.
 
 ```cpp
-auto texture = fungl::Texture::create(*image, {.filter = fungl::TextureFilter::Linear, .wrap = fungl::TextureWrap::Repeat});
+auto tile = fungl::Texture::create(*image, {.filter = fungl::TextureFilter::Linear, .wrap = fungl::TextureWrap::Repeat});
+
+if (!tile)
+{
+    std::cerr << tile.error().message << '\n';
+    return 1;
+}
 ```
 
 `Linear` smooths a scaled texture. For uploaded images it blends straight-alpha
@@ -1182,15 +1188,25 @@ It also blends neighbouring cells of a sprite sheet, so leave a gutter between
 them. [Render textures](#render-targets) store premultiplied RGBA8 pixels.
 The built-in sprite shader handles this automatically.
 
-`Repeat` works at any width for a render texture. Uploaded images require a
-width that is a multiple of 64 pixels, such as 64 or 256. Any height works.
-A repeating sprite's `source` can start at a negative position and extend
-beyond the texture, which tiles and scrolls it.
+`TextureWrap::Repeat` tiles an uploaded image or a render texture at its
+exact width and height. Any supported size works, including 16 × 16, 32 × 32
+and odd widths. A sprite's `source` can start at a negative position and
+extend beyond the texture. `Nearest` keeps pixels distinct. `Linear` blends
+across the boundary using texels from opposite edges.
 
 ```cpp
-// A 256 by 256 tile covering a scrolling 1280 by 720 background.
-window->draw(fungl::Sprite{.texture = tile, .source = {scroll, 0, 1280, 720}});
+// Show a 16 × 16 tile three times in each direction at 3× magnification.
+window->draw(fungl::Sprite{.texture = *tile, .size = {144, 144}, .source = {0, 0, 48, 48}});
 ```
+
+For a scrolling background, leave `size` at its default and set
+`source = {scroll, 0, 1280, 720}`. Changing `scroll` by one moves the
+pattern by one texel.
+
+[Pixel Painter](example/README.md#pixel-painter) uses one repeating texture
+for the canvas and the preview. Press **T** to inspect the joins between
+tiles. A [partial update](#updating-a-texture) changes every visible copy
+of the edited pixels. The update rectangle itself must stay inside the image.
 
 ### Working with pixels
 
@@ -1967,9 +1983,10 @@ The triangle test checks blend order, clearing, triangle gradient, line thicknes
 rectangle corners and all four outlines, including the translucent join
 at the triangle's tip. It samples the foreground, gaps and accent in multiline
 UTF-8 text and checks sprite cropping, tint, alpha blending, flipping and
-rotation around an off-center origin. It checks both columns of a 2 × 2
-texture after a [one-column update](#updating-a-texture). The rotated sprite
-comes from a render texture with a transparent background. The test also checks that a frame with
+rotation around an off-center origin. It samples across both wrap boundaries
+of a 2 × 2 repeating texture after a [right-column update](#updating-a-texture).
+The rotated sprite comes from a render texture with a transparent background.
+The test also checks that a frame with
 5,001 texture runs reaches the screen. At the fragment uniform limit, the runner
 samples two six-box scenes. One fits only after grouping draws by color.
 The other fits only when the renderer falls back to painter order.

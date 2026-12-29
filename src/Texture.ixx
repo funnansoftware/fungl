@@ -18,7 +18,7 @@ export namespace fungl
     class Texture
     {
     public:
-        // Repeat needs a width that uploads without row padding.
+        // A repeating texture tiles at the image boundaries with either filter.
         [[nodiscard]] static auto create(const Image& image, TextureOptions options = {}) -> std::expected<Texture, Error>;
         [[nodiscard]] auto size() const noexcept -> Size;
         [[nodiscard]] auto options() const noexcept -> TextureOptions;

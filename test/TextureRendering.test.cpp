@@ -13,7 +13,7 @@ namespace
     constexpr fungl::Pixel Black{};
     constexpr fungl::Pixel White{.r = 255, .g = 255, .b = 255};
     constexpr fungl::Color ClearColor{.b = 1};
-    // Widths that are not a multiple of the upload alignment leave padding in the texture.
+    // Exercise a row narrower than the transfer alignment.
     constexpr fungl::Size SolidSize{.width = 5, .height = 3};
     // Allow for rounding differences between GPU drivers.
     constexpr int Tolerance = 3;
@@ -331,6 +331,60 @@ GPU_TEST(TextureRendering, RepeatTilesTheSourceInBothDirections)
     }
 
     SaveOnFailure(*frame, "repeat");
+}
+
+GPU_TEST(TextureRendering, RepeatFiltersAcrossBothSeamsAfterARightEdgeUpdate)
+{
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window) << window.error().message;
+    constexpr std::array tiles{fungl::Size{.width = 16, .height = 16}, fungl::Size{.width = 32, .height = 32}, fungl::Size{.width = 65, .height = 3}};
+
+    for (const auto tile : tiles)
+    {
+        SCOPED_TRACE(tile.width);
+        auto image = fungl::Image::create(tile, Red);
+        ASSERT_TRUE(image) << image.error().message;
+        auto nearest = fungl::Texture::create(*image, {.wrap = fungl::TextureWrap::Repeat});
+        auto linear = fungl::Texture::create(*image, {.filter = fungl::TextureFilter::Linear, .wrap = fungl::TextureWrap::Repeat});
+        ASSERT_TRUE(nearest) << nearest.error().message;
+        ASSERT_TRUE(linear) << linear.error().message;
+
+        // The left column must stay red even though the source image has changed everywhere.
+        std::ranges::fill(image->pixels(), Green);
+        image->pixels().back() = White;
+        const fungl::TextureRect edge{.x = tile.width - 1, .width = 1, .height = tile.height};
+        ASSERT_TRUE(nearest->update(*image, edge));
+        ASSERT_TRUE(linear->update(*image, edge));
+
+        // Include one extra texel on each side. Start on the last row, then wrap to the first.
+        const fungl::TextureRect source{.x = -1, .y = -1, .width = tile.width + 2, .height = tile.height};
+        const fungl::Size size{.width = 2 * source.width, .height = source.height};
+        const fungl::Point below{.y = static_cast<float>(size.height)};
+        window->clear(ClearColor);
+        window->draw(fungl::Sprite{.texture = *nearest, .size = size, .source = source});
+        window->draw(fungl::Sprite{.texture = *linear, .position = below, .size = size, .source = source});
+        const auto frame = Present(*window);
+        ASSERT_TRUE(frame) << frame.error().message;
+
+        // At double width the samples straddle each boundary by a quarter texel.
+        constexpr std::uint8_t full = 255;
+        constexpr std::uint8_t low = 64;
+        constexpr std::uint8_t high = full - low;
+
+        for (const int seam : {2, size.width - 2})
+        {
+            ExpectPixel(*frame, seam - 1, 0, White);
+            ExpectPixel(*frame, seam, 0, Red);
+            ExpectPixel(*frame, seam - 1, 1, Green);
+            ExpectPixel(*frame, seam, 1, Red);
+            ExpectPixel(*frame, seam - 1, size.height, {.r = full, .g = high, .b = high});
+            ExpectPixel(*frame, seam, size.height, {.r = full, .g = low, .b = low});
+            ExpectPixel(*frame, seam - 1, size.height + 1, {.r = low, .g = high});
+            ExpectPixel(*frame, seam, size.height + 1, {.r = high, .g = low});
+        }
+
+        SaveOnFailure(*frame, std::format("repeat-edge-{}", tile.width));
+    }
 }
 
 GPU_TEST(TextureRendering, ARetainedEntryUsesItsNewTexturesFilter)

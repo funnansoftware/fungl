@@ -40,7 +40,6 @@ namespace fungl
             return std::unexpected{std::move(context.error())};
         }
 
-        // No transfer buffer is involved, so the target can use its exact width even with repeat wrapping.
         std::shared_ptr<SDL_GPUDevice> device{*context, (*context)->device.get()};
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
