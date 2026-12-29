@@ -194,10 +194,17 @@ namespace
     class Window : public test::InputWindow
     {
     protected:
-        [[nodiscard]] static auto pushUserEvent(SDL_UserEvent user) -> bool
+        struct UserEvent
         {
-            SDL_Event event{};
-            event.user = user;
+            Uint32 type{};
+            Sint32 code{};
+        };
+
+        [[nodiscard]] static auto pushUserEvent(UserEvent user) -> bool
+        {
+            SDL_Event event{.user = {}};
+            event.user.type = user.type;
+            event.user.code = user.code;
             return SDL_PushEvent(&event);
         }
 
