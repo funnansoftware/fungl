@@ -14,27 +14,32 @@ import fungl;
 #include "sky.h"
 
 #ifdef __EMSCRIPTEN__
-// The browser picker copies the chosen PNG into this page's virtual filesystem.
+// Stage a local file in the page's virtual filesystem before the game opens it.
 // clang-format off
-EM_JS(void, chooseShip, (), {
-    const picker = document.getElementById('ship');
+EM_JS(void, chooseFile, (int music), {
+    const picker = document.getElementById(music ? 'music' : 'ship');
+    const selection = music ? 'musicSelection' : 'shipSelection';
+    if (Module[selection] === 2) return;
     picker.value = "";
     picker.onchange = async () => {
         const file = picker.files[0];
         if (!file) return;
+        Module[selection] = 2;
         try {
-            FS.writeFile('pixel-painter.png', new Uint8Array(await file.arrayBuffer()));
-            Module['shipSelection'] = 1;
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            FS.writeFile(music ? 'flight.wav' : 'pixel-painter.png', bytes);
+            Module[selection] = 1;
         } catch {
-            Module['shipSelection'] = -1;
+            Module[selection] = -1;
         }
     };
     picker.click();
 });
 
-EM_JS(int, shipSelection, (), {
-    const result = Module['shipSelection'] || 0;
-    Module['shipSelection'] = 0;
+EM_JS(int, fileSelection, (int music), {
+    const selection = music ? 'musicSelection' : 'shipSelection';
+    const result = Module[selection] || 0;
+    if (result !== 2) Module[selection] = 0;
     return result;
 });
 // clang-format on
@@ -42,6 +47,33 @@ EM_JS(int, shipSelection, (), {
 
 namespace
 {
+    using Clock = std::chrono::steady_clock;
+
+    [[nodiscard]] auto ParseFiles(auto remaining, std::filesystem::path& ship, std::filesystem::path& track) -> bool
+    {
+        while (!std::empty(remaining))
+        {
+            const std::filesystem::path argument{remaining.front()};
+            remaining = remaining.subspan(1);
+
+            if (argument == "--music" && std::empty(track) && !std::empty(remaining))
+            {
+                track = remaining.front();
+                remaining = remaining.subspan(1);
+            }
+            else if (argument != "--music" && std::empty(ship))
+            {
+                ship = argument;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     auto RegisterHandlers(fungl::Window& window, Game& game, Controls& controls) -> void
     {
         using WindowEvent = fungl::EventWindow;
@@ -94,10 +126,27 @@ namespace
         }
     }
 
-    auto UpdateEffects(std::optional<Effects>& effects, Flight::Phase before, Flight::Phase after, FlightEvents events) -> void
+    [[nodiscard]] auto Advance(Game& game, fungl::Point direction, Clock::time_point& previous, float& time) -> FlightEvents
+    {
+        const auto now = Clock::now();
+        constexpr float maxTimeStep = 0.05F;
+        const float seconds = std::min(maxTimeStep, std::chrono::duration<float>{now - previous}.count());
+        previous = now;
+        const auto phase = game.state().phase;
+
+        if (phase == Flight::Phase::Ready || phase == Flight::Phase::Flying)
+        {
+            time += seconds;
+        }
+
+        return game.update(seconds, direction);
+    }
+
+    [[nodiscard]] auto UpdateEffects(std::optional<Effects>& effects, Flight::Phase before, Flight::Phase after, FlightEvents events,
+                                     const std::filesystem::path& track, const fungl::InputState& input) -> std::string
     {
         // Wait for the player to launch before opening audio in a browser.
-        if (before == Flight::Phase::Ready && after == Flight::Phase::Flying)
+        if (!effects && before != after && after == Flight::Phase::Flying)
         {
             if (auto opened = Effects::create())
             {
@@ -108,16 +157,20 @@ namespace
                 std::cerr << "Continuing without sound. " << opened.error().message << '\n';
             }
         }
-        else if (effects && before != after)
+
+        if (!effects)
         {
-            // Pausing (including focus loss) or starting another flight cuts off old effects.
-            effects->device.stopAll();
+            return "AUDIO OFF";
         }
 
-        if (effects)
+        if (before != after)
         {
-            effects->play(events);
+            effects->transition(before, after, track);
         }
+
+        effects->update(input);
+        effects->play(events);
+        return effects->status();
     }
 }
 
@@ -128,14 +181,15 @@ auto main(int argc, char* argv[]) -> int
 #endif
 try
 {
-    if (argc > 2)
+    const std::span args{argv, static_cast<std::size_t>(argc)};
+    std::filesystem::path path;
+    std::filesystem::path track;
+
+    if (!ParseFiles(args | std::views::drop(1), path, track))
     {
-        std::cerr << "Usage: meteorcourier [ship.png]\n";
+        std::cerr << "Usage: meteorcourier [ship.png] [--music track.wav]\n";
         return 1;
     }
-
-    const std::span args{argv, static_cast<std::size_t>(argc)};
-    const std::filesystem::path path = argc == 2 ? std::filesystem::path{args.back()} : std::filesystem::path{};
 
     constexpr float leftStickDeadZone = 0.2F;
     auto window = fungl::Window::create({.logicalSize = Game::Playfield, .gamepadDeadZones = {.leftStick = leftStickDeadZone}});
@@ -176,13 +230,14 @@ try
     std::optional<Effects> effects;
     RegisterHandlers(*window, game, controls);
 
-    using Clock = std::chrono::steady_clock;
     auto previous = Clock::now();
     float time{};
 #ifdef __EMSCRIPTEN__
     std::string_view notice = "L TO CHOOSE A PIXEL PAINTER PNG";
+    std::string_view musicNotice = "B TO CHOOSE A WAV";
 #else
     std::string_view notice = ship->custom() ? "CUSTOM SHIP   L TO RELOAD" : "L TO LOAD PIXEL-PAINTER.PNG";
+    const std::string_view musicNotice = std::empty(track) ? "" : "WAV SELECTED";
 #endif
 
     while (window->isOpen())
@@ -201,16 +256,38 @@ try
         }
 
         const auto& input = window->input();
-        const bool loadRequested = game.state().phase == Flight::Phase::Ready && input.pressed(fungl::EventKeyboard::Key::L);
+        const bool ready = game.state().phase == Flight::Phase::Ready;
+        const bool loadRequested = ready && input.pressed(fungl::EventKeyboard::Key::L);
 
 #ifdef __EMSCRIPTEN__
         if (loadRequested)
         {
-            chooseShip();
+            chooseFile(false);
+        }
+        else if (ready && input.pressed(fungl::EventKeyboard::Key::B))
+        {
+            chooseFile(true);
         }
 
-        const int selection = shipSelection();
+        const int selection = fileSelection(false);
         const bool load = selection == 1;
+        const int music = fileSelection(true);
+        const bool loading = music == 2 || selection == 2;
+
+        if (music == 2)
+        {
+            musicNotice = "READING WAV";
+        }
+        else if (music == 1)
+        {
+            track = "flight.wav";
+            musicNotice = "WAV SELECTED   B TO CHANGE";
+        }
+        else if (music < 0)
+        {
+            track.clear();
+            musicNotice = "COULD NOT READ WAV   B TO RETRY";
+        }
 
         if (selection < 0)
         {
@@ -218,6 +295,7 @@ try
         }
 #else
         const bool load = loadRequested;
+        constexpr bool loading = false;
 #endif
 
         if (load)
@@ -225,21 +303,13 @@ try
             notice = ReloadShip(*ship, path, *sheet);
         }
 
-        ApplyControls(game, controls, input);
-        const auto phase = game.state().phase;
-
-        const auto now = Clock::now();
-        constexpr float maxTimeStep = 0.05F;
-        const float seconds = std::min(maxTimeStep, std::chrono::duration<float>{now - previous}.count());
-        previous = now;
-
-        if (phase == Flight::Phase::Ready || phase == Flight::Phase::Flying)
+        if (!loading)
         {
-            time += seconds;
+            ApplyControls(game, controls, input);
         }
 
-        const auto events = game.update(seconds, controls.direction(input));
-        UpdateEffects(effects, previousPhase, phase, events);
+        const auto events = Advance(game, controls.direction(input), previous, time);
+        const auto status = UpdateEffects(effects, previousPhase, game.state().phase, events, track, input);
 
         if (auto animated = ship->update(game.state(), time); !animated)
         {
@@ -247,7 +317,7 @@ try
             return 1;
         }
 
-        view.draw(game.state(), time, notice);
+        view.draw(game.state(), time, game.state().phase == Flight::Phase::Ready ? std::format("{}    {}", notice, musicNotice) : status);
 
         if (auto presented = window->display(); !presented)
         {

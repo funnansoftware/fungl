@@ -94,12 +94,41 @@ UNIT_TEST(Mixer, RejectsInvalidVolumesWithoutChangingPlayback)
     {
         ExpectInvalid(mixer.play(*sound, volume));
         ExpectInvalid(playing->setVolume(volume));
+        ExpectInvalid(mixer.setMusicVolume(volume));
+        ExpectInvalid(mixer.setEffectsVolume(volume));
     }
 
     std::array<Frame, 1> frame{};
     mixer.mix(frame);
     ExpectFrame(frame[0], samples[0] * HalfVolume);
     EXPECT_FALSE(playing->playing());
+}
+
+UNIT_TEST(Mixer, PausingAnEffectPreservesItsPositionWhileOtherEffectsFinish)
+{
+    constexpr std::array samples{0.5F, -0.25F};
+    const auto sound = Sound::fromSamples(samples, Sound::SampleRate);
+    ASSERT_TRUE(sound);
+    Mixer mixer;
+    const auto effect = mixer.play(*sound);
+    ASSERT_TRUE(effect);
+    std::array<Frame, 1> frame{};
+    mixer.mix(frame);
+    effect->pause();
+    EXPECT_TRUE(effect->paused());
+    EXPECT_FALSE(effect->playing());
+    ASSERT_TRUE(effect->setVolume(HalfVolume));
+    ASSERT_TRUE(mixer.play(*sound));
+    std::array<Frame, 2> other{};
+    mixer.mix(other);
+    ExpectFrame(other[0], samples[0]);
+    ExpectFrame(other[1], samples[1]);
+    effect->resume();
+    EXPECT_TRUE(effect->playing());
+    mixer.mix(frame);
+    ExpectFrame(frame.front(), samples[1] * HalfVolume);
+    EXPECT_FALSE(effect->playing());
+    EXPECT_FALSE(effect->paused());
 }
 
 UNIT_TEST(Mixer, StopAllAndDestructionInvalidateOutstandingHandles)

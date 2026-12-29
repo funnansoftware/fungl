@@ -2,6 +2,7 @@ export module fungl.audio:audio_device;
 
 import std;
 import fungl;
+import :music_options;
 import :playback;
 import :sound;
 
@@ -19,6 +20,12 @@ export namespace fungl::audio
         auto operator=(AudioDevice&&) noexcept -> AudioDevice&;
 
         [[nodiscard]] auto play(const Sound& sound, float volume = 1.0F) -> std::expected<Playback, Error>;
+        [[nodiscard]] auto playMusic(const std::filesystem::path& path, MusicOptions options = {}) -> std::expected<Playback, Error>;
+        // Refill the current track on the application thread, typically once per frame.
+        [[nodiscard]] auto updateMusic() -> std::expected<void, Error>;
+        [[nodiscard]] auto setMusicVolume(float volume) -> std::expected<void, Error>;
+        [[nodiscard]] auto setEffectsVolume(float volume) -> std::expected<void, Error>;
+        auto stopEffects() -> void;
         auto stopAll() -> void;
 
     private:
