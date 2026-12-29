@@ -4,7 +4,7 @@ import std;
 import fungl;
 import :music_stream;
 
-namespace fungl::audio
+extern "C++" namespace fungl::audio
 {
     namespace
     {
@@ -147,7 +147,7 @@ namespace fungl::audio
         return prepared;
     }
 
-    auto Mixer::startMusic(std::shared_ptr<Music>& prepared) noexcept -> Playback
+    auto Mixer::startMusic(std::shared_ptr<Music> & prepared) noexcept -> Playback
     {
         // The caller releases the previous decoder after unlocking the device.
         music_.swap(prepared);

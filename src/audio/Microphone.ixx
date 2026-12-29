@@ -10,7 +10,7 @@ namespace fungl::audio::detail
     struct MicrophoneTestAccess;
 }
 
-export namespace fungl::audio
+export extern "C++" namespace fungl::audio
 {
     class Microphone
     {

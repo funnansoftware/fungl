@@ -1,6 +1,6 @@
 export module fungl.audio:music_options;
 
-export namespace fungl::audio
+export extern "C++" namespace fungl::audio
 {
     struct MusicOptions
     {

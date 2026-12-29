@@ -37,6 +37,13 @@
                 "host-windows",
                 "target-windows"
             ]
+        },
+        {
+            "name": "windows-shared-release",
+            "inherits": "windows-release",
+            "cacheVariables": {
+                "BUILD_SHARED_LIBS": true
+            }
         }
     ],
     "buildPresets": [
@@ -47,6 +54,10 @@
         {
             "name": "windows-release",
             "configurePreset": "windows-release"
+        },
+        {
+            "name": "windows-shared-release",
+            "configurePreset": "windows-shared-release"
         }
     ],
     "testPresets": [
@@ -75,6 +86,19 @@
         {
             "name": "windows-release-gpu",
             "inherits": ["windows-release", "test-gpu"]
+        },
+        {
+            "name": "windows-shared-release",
+            "configurePreset": "windows-shared-release",
+            "inherits": "test-all"
+        },
+        {
+            "name": "windows-shared-release-unit",
+            "inherits": ["windows-shared-release", "test-unit"]
+        },
+        {
+            "name": "windows-shared-release-gpu",
+            "inherits": ["windows-shared-release", "test-gpu"]
         }
     ]
 }

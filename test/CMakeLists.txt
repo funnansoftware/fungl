@@ -168,10 +168,12 @@ if(TARGET meteorcourier)
         ../example/meteorcourier/Simulation.cpp
     )
 
-    if(NOT EMSCRIPTEN AND NOT BUILD_SHARED_LIBS)
+    if(NOT EMSCRIPTEN)
         target_sources(fungl-tests PRIVATE
+            Effects.test.cpp
             Ship.test.cpp
             ../example/meteorcourier/Artwork.cpp
+            ../example/meteorcourier/Effects.cpp
             ../example/meteorcourier/Ship.cpp
         )
     endif()
