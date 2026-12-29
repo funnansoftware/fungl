@@ -286,33 +286,52 @@ UNIT_TEST(InputState, OnlyActiveContactsCanBeCanceledOrReleased)
     EXPECT_TRUE(std::empty(input.touchesCanceled()));
 }
 
-UNIT_TEST(InputState, AccumulatesTouchMotionPerContactAndClearsOnlyDeltasBetweenFrames)
+UNIT_TEST(InputState, AccumulatesTouchMotionPerContact)
 {
     using enum EventTouch::Type;
-    constexpr fungl::Point position{.x = 35, .y = 28.5F};
     constexpr fungl::Point motion{.x = 1.5F, .y = -2};
     constexpr fungl::Point total{.x = 3, .y = -4};
-    constexpr float pressure = 0.75F;
     fungl::InputState input;
     input.handleEvent(EventTouch{.device = First});
     input.handleEvent(EventTouch{.device = Second});
     input.handleEvent(EventTouch{.type = Moved, .device = First, .delta = motion});
     input.handleEvent(EventTouch{.type = Moved, .device = Second, .delta = motion});
-    input.handleEvent(EventTouch{.type = Moved, .device = First, .position = position, .delta = motion, .pressure = pressure});
+    input.handleEvent(EventTouch{.type = Moved, .device = First, .delta = motion});
     const auto first = input.touch(First, 0);
     const auto second = input.touch(Second, 0);
-    ASSERT_TRUE(first);
-    ASSERT_TRUE(second);
+
+    if (!first || !second)
+    {
+        FAIL() << "Expected an active contact on each device after motion";
+    }
+
     EXPECT_EQ(first->delta, total);
     EXPECT_EQ(second->delta, motion);
+}
+
+UNIT_TEST(InputState, ClearingTouchDeltasPreservesContactStateAndPreviousSnapshots)
+{
+    using enum EventTouch::Type;
+    constexpr fungl::Point position{.x = 35, .y = 28.5F};
+    constexpr fungl::Point motion{.x = 1.5F, .y = -2};
+    constexpr float pressure = 0.75F;
+    fungl::InputState input;
+    input.handleEvent(EventTouch{.device = First});
+    input.handleEvent(EventTouch{.type = Moved, .device = First, .position = position, .delta = motion, .pressure = pressure});
+    const auto previous = input.touch(First, 0);
 
     input.beginFrame();
     const auto next = input.touch(First, 0);
-    ASSERT_TRUE(next);
+
+    if (!previous || !next)
+    {
+        FAIL() << "Expected the contact to stay active across frames";
+    }
+
     EXPECT_EQ(next->position, position);
     EXPECT_FLOAT_EQ(next->pressure, pressure);
     EXPECT_EQ(next->delta, fungl::Point{});
-    EXPECT_EQ(first->delta, total);
+    EXPECT_EQ(previous->delta, motion);
 }
 
 UNIT_TEST(InputState, RepeatedPressRestartsTouchAndMotionAfterFocusLossCannotRestoreIt)

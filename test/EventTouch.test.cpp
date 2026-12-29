@@ -95,7 +95,12 @@ GPU_TEST_F(EventTouch, ScalesUnclampedCoordinatesAndPreservesIndependentFingers)
     EXPECT_FLOAT_EQ(moved.position.y, height * motion.y);
     EXPECT_FLOAT_EQ(moved.delta.x, width * delta.x);
     EXPECT_FLOAT_EQ(moved.delta.y, height * delta.y);
-    ASSERT_TRUE(duringMotion);
+
+    if (!duringMotion)
+    {
+        FAIL() << "Expected an active contact during the motion callback";
+    }
+
     EXPECT_EQ(duringMotion->position, moved.position);
     EXPECT_EQ(duringMotion->delta, moved.delta);
     EXPECT_FLOAT_EQ(duringMotion->pressure, pressure);
@@ -111,6 +116,11 @@ GPU_TEST_F(EventTouch, ScalesUnclampedCoordinatesAndPreservesIndependentFingers)
     EXPECT_FALSE(window().input().touch(Device, Finger));
     EXPECT_FALSE(window().input().touch(Device, Finger + 1));
     const auto emulated = window().input().touch(events.back().device, events.back().finger);
-    ASSERT_TRUE(emulated);
+
+    if (!emulated)
+    {
+        FAIL() << "Expected an active contact from the emulated touch";
+    }
+
     EXPECT_TRUE(emulated->synthetic);
 }
