@@ -16,9 +16,13 @@ concurrency:
 
 jobs:
   build:
-    name: windows-debug
+    name: ${{ matrix.preset }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [windows-debug, windows-shared-release]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -28,7 +32,7 @@ jobs:
 
       - uses: ./.github/actions/setup-build
         with:
-          preset: windows-debug
+          preset: ${{ matrix.preset }}
 
       - name: Configure and build in Visual Studio Developer PowerShell
         run: .\.github\scripts\build-windows.ps1

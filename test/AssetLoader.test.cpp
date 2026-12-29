@@ -98,6 +98,26 @@ UNIT_TEST_F(AssetLoader, DeliversBinaryBytesOnceAndRejectsOverlappingRequests)
     EXPECT_TRUE(std::ranges::equal(*result, std::as_bytes(std::span{bytes})));
 }
 
+UNIT_TEST_F(AssetLoader, LoadsACustomShipPngForDecodingOnTheCallingThread)
+{
+    constexpr fungl::Size size{.width = 16, .height = 16};
+    auto ship = fungl::Image::create(size, fungl::Pixel{.a = 0});
+    ASSERT_TRUE(ship) << ship.error().message;
+    ASSERT_TRUE(ship->setPixel(8, 6, {.g = 255}));
+    const auto saved = ship->savePng(path());
+    ASSERT_TRUE(saved) << saved.error().message;
+
+    auto loader = fungl::AssetLoader::create();
+    ASSERT_TRUE(loader) << loader.error().message;
+    ASSERT_TRUE(loader->load(path()));
+    const auto png = WaitForResult(*loader);
+    ASSERT_TRUE(png) << png.error().message;
+    const auto decoded = fungl::Image::create(*png);
+    ASSERT_TRUE(decoded) << decoded.error().message;
+    EXPECT_EQ(decoded->size(), size);
+    EXPECT_TRUE(std::ranges::equal(decoded->pixels(), ship->pixels()));
+}
+
 UNIT_TEST_F(AssetLoader, ReportsReadFailureOnceAndRetriesTheSamePathWithAnEmptyFile)
 {
     auto loader = fungl::AssetLoader::create();

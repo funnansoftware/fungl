@@ -6,7 +6,7 @@ import :music_options;
 import :playback;
 import :sound;
 
-export namespace fungl::audio
+export extern "C++" namespace fungl::audio
 {
     class AudioDevice
     {

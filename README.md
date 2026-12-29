@@ -1782,10 +1782,8 @@ The default build includes all [examples](example/README.md). To skip
 them, add `-DBUILD_ENABLE_EXAMPLES=OFF` when configuring a preset. You can
 build the examples with or without tests.
 
-The `fungl` target builds a static library by default. Set `BUILD_SHARED_LIBS`
-when configuring a native build to select a shared library. For example, use
-`cmake --preset windows-release -DBUILD_SHARED_LIBS=ON` for a Windows DLL
-or `-DBUILD_SHARED_LIBS=OFF` to switch back to static linking. Both variants
+The `fungl` target builds a static library by default. Set `BUILD_SHARED_LIBS=ON`
+when configuring a native build to select shared libraries. Both variants
 use `target_link_libraries(myapp PRIVATE fungl)` and `import fungl;`.
 Windows shared builds stage `fungl.dll` beside the examples and tests.
 Executables using `fungl::scene` or `fungl::audio`, including through another
@@ -1811,6 +1809,29 @@ git submodule update --init vcpkg
 cmake --preset windows-debug
 cmake --build --preset windows-debug
 ```
+
+For a separate Release build with `BUILD_SHARED_LIBS=ON`, use the
+[`windows-shared-release` preset](cmake/platform/windows.json). It builds
+[Meteor Courier](example/README.md#meteor-courier) and stages `fungl.dll`,
+`fungl_audio.dll` and `fungl_scene.dll` beside the executable.
+
+```powershell
+cmake --preset windows-shared-release
+cmake --build --preset windows-shared-release
+ctest --preset windows-shared-release-unit
+ctest --preset windows-shared-release-gpu -R 'GPU_Ship\.'
+.\build\windows-shared-release\example\meteorcourier.exe ".\pixel-painter.png"
+```
+
+The unit suite checks [effect playback](test/Effects.test.cpp) with SDL's
+dummy driver and [custom PNG loading](test/AssetLoader.test.cpp) without a
+display. The [ship tests](test/Ship.test.cpp) need a GPU. They capture the
+rendered hull and exhaust through the public `RenderTexture` API.
+
+Keep using `import fungl.audio;` and link `fungl::audio` for sound. Rebuild
+applications and libraries together when upgrading from a build that
+predates the [audio export fix](src/audio/Module.ixx). The MSVC linker
+names changed.
 
 SDL selects the GPU driver automatically. To try a specific driver on Windows,
 set `$env:SDL_GPU_DRIVER` to `"vulkan"` or `"direct3d12"` before running the tests.
@@ -2009,7 +2030,7 @@ The platform workflows run on pull requests targeting `main` and pushes to
 | [Linux](.github/workflows/linux.yml) | `linux-clang-coverage` | Unit and GPU tests with HTML and LCOV reports |
 | [macOS](.github/workflows/macos.yml) | `arm64-macos-clang-release` | Unit tests and GPU tests when Metal is available |
 | [WebAssembly](.github/workflows/webassembly.yml) | `windows-emcc-release` | Unit tests in Node.js |
-| [Windows](.github/workflows/windows.yml) | `windows-debug` | MSVC unit tests |
+| [Windows](.github/workflows/windows.yml) | `windows-debug`, `windows-shared-release` | Build examples and run MSVC unit tests with static libraries and DLLs |
 
 A preparation job checks GitHub Actions for a Linux image keyed by the
 [dev container Dockerfile](.devcontainer/Dockerfile). On a cache miss it

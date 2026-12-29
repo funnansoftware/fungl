@@ -3,10 +3,10 @@
 #include "../example/meteorcourier/Artwork.h"
 #include "../example/meteorcourier/Flight.h"
 #include "../example/meteorcourier/Ship.h"
-#include "support/WindowTestAccess.h"
 
 namespace
 {
+    constexpr fungl::Size TargetSize{.width = 256, .height = 128};
     constexpr fungl::Pixel Cockpit{.r = 54, .g = 223, .b = 255};
 
     auto CheckShipPixels(const fungl::Image& image, fungl::Pixel flame, fungl::Pixel tip, fungl::Pixel hull) -> void
@@ -25,7 +25,7 @@ namespace
         EXPECT_EQ(*actualTip, tip);
     }
 
-    auto ExpectShip(fungl::Window& window, Ship& ship, std::chrono::milliseconds time, fungl::Pixel flame, fungl::Pixel tip,
+    auto ExpectShip(fungl::RenderTexture& target, Ship& ship, std::chrono::milliseconds time, fungl::Pixel flame, fungl::Pixel tip,
                     fungl::Pixel hull = Cockpit) -> void
     {
         SCOPED_TRACE(std::format("animation time {} ms", time.count()));
@@ -33,11 +33,11 @@ namespace
         const Flight flight{.phase = Flight::Phase::Flying, .ship = center, .bodies = {}};
         const auto updated = ship.update(flight, time);
         ASSERT_TRUE(updated) << updated.error().message;
-        window.clear();
-        window.draw(ship.scene());
-        const auto displayed = window.display();
+        target.clear();
+        target.draw(ship.scene());
+        const auto displayed = target.display();
         ASSERT_TRUE(displayed) << displayed.error().message;
-        const auto image = test::CaptureFrame(window);
+        const auto image = target.capture();
         ASSERT_TRUE(image) << image.error().message;
 
         CheckShipPixels(*image, flame, tip, hull);
@@ -53,8 +53,8 @@ namespace
 GPU_TEST(Ship, ExhaustLoopsAndHoldsAtTheSameSimulationTime)
 {
     using namespace std::chrono_literals;
-    auto window = fungl::Window::create();
-    ASSERT_TRUE(window) << window.error().message;
+    auto target = fungl::RenderTexture::create(TargetSize);
+    ASSERT_TRUE(target) << target.error().message;
     const auto sheet = art::SpriteSheet();
     ASSERT_TRUE(sheet) << sheet.error().message;
     auto ship = Ship::create(*sheet);
@@ -65,19 +65,19 @@ GPU_TEST(Ship, ExhaustLoopsAndHoldsAtTheSameSimulationTime)
     constexpr fungl::Pixel red{.r = 255, .g = 78, .b = 107};
     constexpr fungl::Pixel black{};
     constexpr auto frame = 80ms;
-    ExpectShip(*window, *ship, 0ms, orange, black);
-    ExpectShip(*window, *ship, frame - 1ms, orange, black);
-    ExpectShip(*window, *ship, frame, yellow, red);
-    ExpectShip(*window, *ship, frame, yellow, red);
-    ExpectShip(*window, *ship, (2 * frame) - 1ms, yellow, red);
-    ExpectShip(*window, *ship, 2 * frame, orange, black);
+    ExpectShip(*target, *ship, 0ms, orange, black);
+    ExpectShip(*target, *ship, frame - 1ms, orange, black);
+    ExpectShip(*target, *ship, frame, yellow, red);
+    ExpectShip(*target, *ship, frame, yellow, red);
+    ExpectShip(*target, *ship, (2 * frame) - 1ms, yellow, red);
+    ExpectShip(*target, *ship, 2 * frame, orange, black);
 }
 
 GPU_TEST(Ship, KeepsTheLastGoodHullAndExhaustWhenReloadFails)
 {
     using namespace std::chrono_literals;
-    auto window = fungl::Window::create();
-    ASSERT_TRUE(window) << window.error().message;
+    auto target = fungl::RenderTexture::create(TargetSize);
+    ASSERT_TRUE(target) << target.error().message;
     const auto sheet = art::SpriteSheet();
     ASSERT_TRUE(sheet) << sheet.error().message;
     auto ship = Ship::create(*sheet);
@@ -90,7 +90,7 @@ GPU_TEST(Ship, KeepsTheLastGoodHullAndExhaustWhenReloadFails)
     ASSERT_FALSE(corrupt);
     EXPECT_EQ(corrupt.error().code, fungl::ErrorCode::ImageLoadFailed);
     EXPECT_FALSE(ship->custom());
-    ExpectShip(*window, *ship, frame, yellow, red);
+    ExpectShip(*target, *ship, frame, yellow, red);
 
     constexpr fungl::Size size{.width = art::TileSize, .height = art::TileSize};
     constexpr fungl::Pixel green{.g = 255};
@@ -101,7 +101,7 @@ GPU_TEST(Ship, KeepsTheLastGoodHullAndExhaustWhenReloadFails)
     const auto installed = ship->replaceHull(*png);
     ASSERT_TRUE(installed) << installed.error().message;
     EXPECT_TRUE(ship->custom());
-    ExpectShip(*window, *ship, frame, yellow, red, green);
+    ExpectShip(*target, *ship, frame, yellow, red, green);
 
     const auto reject = [&](fungl::Size dimensions, fungl::Pixel color)
     {
@@ -113,7 +113,7 @@ GPU_TEST(Ship, KeepsTheLastGoodHullAndExhaustWhenReloadFails)
         ASSERT_FALSE(rejected);
         EXPECT_EQ(rejected.error().code, fungl::ErrorCode::InvalidImage);
         EXPECT_TRUE(ship->custom());
-        ExpectShip(*window, *ship, frame, yellow, red, green);
+        ExpectShip(*target, *ship, frame, yellow, red, green);
     };
 
     reject(size, {.a = 0});

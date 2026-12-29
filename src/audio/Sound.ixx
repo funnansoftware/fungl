@@ -3,7 +3,7 @@ export module fungl.audio:sound;
 import std;
 import fungl;
 
-export namespace fungl::audio
+export extern "C++" namespace fungl::audio
 {
     class Sound
     {

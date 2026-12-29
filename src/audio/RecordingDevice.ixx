@@ -2,7 +2,7 @@ export module fungl.audio:recording_device;
 
 import std;
 
-export namespace fungl::audio
+export extern "C++" namespace fungl::audio
 {
     // Keep the enumeration session alive so device identities survive until open.
     class RecordingDevice

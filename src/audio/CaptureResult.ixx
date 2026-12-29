@@ -2,7 +2,7 @@ export module fungl.audio:capture_result;
 
 import std;
 
-export namespace fungl::audio
+export extern "C++" namespace fungl::audio
 {
     struct CaptureResult
     {

@@ -3,7 +3,7 @@ export module fungl.audio:playback;
 import std;
 import fungl;
 
-export namespace fungl::audio
+export extern "C++" namespace fungl::audio
 {
     // Copies control one effect or music track. Dropping them leaves it playing.
     class Playback

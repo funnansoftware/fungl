@@ -11,7 +11,7 @@ module fungl.audio;
 import std;
 import fungl;
 
-namespace fungl::audio
+extern "C++" namespace fungl::audio
 {
     namespace
     {

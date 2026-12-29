@@ -7,7 +7,7 @@ import :music_options;
 import :playback;
 import :sound;
 
-export namespace fungl::audio
+export extern "C++" namespace fungl::audio
 {
     // The same stereo mixer can run offline or feed a playback device.
     class Mixer

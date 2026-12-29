@@ -1,13 +1,14 @@
 # fungl development roadmap
 
-**Starting point** — [Meteor Courier](../example/README.md#fly-your-pixel-painter-ship)
-uses [background asset loading](#asset-loading) for custom ships. Export a
-16 × 16 PNG with **S** in Pixel Painter. Press **L** on the launch screen to
-load it. A failed read or invalid image leaves the current ship available.
+**Starting point** — Build [Meteor Courier](../example/README.md#meteor-courier)
+with the [Windows shared Release preset](../README.md#windows). The game
+links against the core, scene and audio DLLs. Load a custom ship with **L**
+and launch to hear the pickup and impact effects.
 
-**Next game PR** — Fix the [Windows audio DLL exports](#platform-verification)
-so Meteor Courier links with `BUILD_SHARED_LIBS=ON`. Add a shared build
-check that exercises both audio playback and custom ship loading.
+**Next game PR** — Check [held controls after focus changes](#controls-and-animation)
+in Meteor Courier. Define what happens when a player holds a direction
+while switching windows. Returning to the game should never trigger a
+launch or pause command on its own.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
@@ -205,7 +206,7 @@ the pinned `emsdk` submodule.
 
 ### Asset loading
 
-- [x] **Background loading.** [`AssetLoader`](../src/AssetLoader.ixx) publishes
+- [x] **[Background loading](https://github.com/funnansoftware/fungl/pull/38).** [`AssetLoader`](../src/AssetLoader.ixx) publishes
   bytes or a read error before [waking the event loop](../test/Window.test.cpp).
   [Loader tests](../test/AssetLoader.test.cpp) cover retry, cancellation,
   moves and shutdown with pending work. [Meteor Courier](../example/meteorcourier/main.cpp)
@@ -406,12 +407,14 @@ text exactly once. Canceling leaves the document unchanged.
   suites passed. In a WebGPU webview, simulated file selections changed the
   hull, preserved it after a wrong-sized PNG and changed it again on retry.
   Check the real browser picker, Metal and Android on their target devices.
-- [ ] Check the [audio DLL exports](../src/audio/CMakeLists.txt) on Windows.
-  With `BUILD_SHARED_LIBS=ON`, linking Meteor Courier in MSVC Release failed
-  on the same 15 audio symbols with vector math and on [`main` at `2fa51ff`](https://github.com/funnansoftware/fungl/commit/2fa51ff846b0da2f3d3d953db5f178ce018cca23).
-  The 15 unresolved audio symbols also blocked the background loading build
-  of Meteor Courier. Point, steering, game and asset loader tests passed
-  separately against `fungl.dll`.
+- [x] Fix [Windows audio DLL exports](../src/audio/Module.ixx). The public
+  audio declarations and definitions use `extern "C++"` to keep the dotted
+  module name out of MSVC symbols. Meteor Courier now imports all 15 audio
+  functions from `fungl_audio.dll`. [Windows CI](../.github/workflows/windows.yml)
+  builds the game with [`BUILD_SHARED_LIBS=ON`](../cmake/platform/windows.json)
+  and runs [playback](../test/Effects.test.cpp) and [ship PNG loading](../test/AssetLoader.test.cpp)
+  tests. The [ship rendering checks](../test/Ship.test.cpp) also passed
+  locally on Direct3D 12 and Vulkan with the DLLs.
 - [ ] Investigate the [camera submission allocation check](../test/SceneAllocation.test.cpp)
   on MSVC Debug. It counted six allocations instead of zero on Direct3D 12,
   including on [`main` at `ac10b58`](https://github.com/funnansoftware/fungl/commit/ac10b58c9e2b82bd1ea3417abfcce8efed03941d).
