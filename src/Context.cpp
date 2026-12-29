@@ -7,6 +7,7 @@ module fungl:context;
 import std;
 import :error;
 import :events;
+import :input_state;
 import :renderer;
 import :sdl_deleter;
 import :sdl_error;
@@ -25,6 +26,8 @@ namespace fungl::detail
         Device device;
         std::unordered_map<SDL_WindowID, Surface*> windows;
         std::unordered_map<SDL_JoystickID, Gamepad> gamepads;
+        // Follow SDL's event order even while no window receives controller input.
+        InputState gamepadInput;
         SDL_WindowID focused{};
         bool scanGamepads{};
         SDL_WindowID unhandledOwner{};
@@ -35,6 +38,7 @@ namespace fungl::detail
         [[nodiscard]] auto connectExistingGamepads() -> std::expected<void, Error>;
         [[nodiscard]] auto routeGamepad(EventGamepad event) -> std::expected<void, Error>;
         [[nodiscard]] auto routeResize(SDL_WindowID id) const -> std::expected<void, Error>;
+        auto routeFocus(const SDL_WindowEvent& event) -> void;
         auto routeText(const SDL_TextInputEvent& event) const -> void;
         [[nodiscard]] auto routeUnhandled(const SDL_Event& event) const -> std::expected<void, Error>;
         auto requestQuit() -> void;

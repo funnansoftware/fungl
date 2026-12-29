@@ -6,6 +6,7 @@ module fungl:keyboard_event;
 
 import std;
 import :event_keyboard;
+import :input_state;
 
 namespace fungl::detail
 {
@@ -183,6 +184,17 @@ namespace fungl::detail
             }
 
             return modifiers;
+        }
+    }
+
+    extern auto ReadKeys(InputState& input, std::span<const bool> keys) -> void
+    {
+        for (const auto [down, key] : std::views::zip(keys, KeyboardKeys))
+        {
+            if (down && key != EventKeyboard::Key::Unknown)
+            {
+                input.handleEvent(EventKeyboard{.key = key});
+            }
         }
     }
 

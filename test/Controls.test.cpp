@@ -30,6 +30,19 @@ namespace
             controls.handle(event, input);
         }
 
+        auto loseFocus() -> void
+        {
+            input.handleEvent(fungl::EventWindow{.type = fungl::EventWindow::Type::LostFocus});
+            controls.loseFocus();
+        }
+
+        auto gainFocus(const fungl::InputState& snapshot = {}) -> void
+        {
+            input.restoreHeld(snapshot);
+            input.handleEvent(fungl::EventWindow{.type = fungl::EventWindow::Type::Focused});
+            controls.gainFocus(input);
+        }
+
         [[nodiscard]] auto read() const -> Actions
         {
             return controls.read(input);
@@ -208,9 +221,8 @@ UNIT_TEST(Controls, ReplacementBindingsSurviveFocusLossWithoutStaleActions)
     player.pad({.type = ButtonPressed, .device = First, .button = Button::West});
     EXPECT_TRUE(player.read().start);
     EXPECT_EQ(player.read().move, (fungl::Point{.y = -1}));
-    player.input.handleEvent(fungl::EventWindow{.type = fungl::EventWindow::Type::LostFocus});
-    player.controls.reset();
-    player.input.handleEvent(fungl::EventWindow{.type = fungl::EventWindow::Type::Focused});
+    player.loseFocus();
+    player.gainFocus();
     EXPECT_FALSE(player.read().start);
     EXPECT_EQ(player.read().move, fungl::Point{});
     EXPECT_FALSE(player.controls.rumbleTarget({.hit = true}));
@@ -219,4 +231,75 @@ UNIT_TEST(Controls, ReplacementBindingsSurviveFocusLossWithoutStaleActions)
     player.pad({.type = AxisMoved, .device = Second, .axis = Axis::RightY, .value = 1});
     EXPECT_TRUE(player.read().start);
     EXPECT_EQ(player.read().move, (fungl::Point{.y = 1}));
+}
+
+UNIT_TEST(Controls, FocusRestoresBoundSteeringWithoutFiringCommands)
+{
+    Player player;
+    auto bindings = player.controls.getBindings();
+    bindings.right.buttons = {Button::East};
+    player.controls.setBindings(std::move(bindings));
+    player.pad({.type = Connected, .device = First});
+    player.loseFocus();
+    player.key(Key::Space);
+    EXPECT_FALSE(player.read().start);
+    EXPECT_EQ(player.read().move, fungl::Point{});
+
+    fungl::InputState held;
+    held.handleEvent(fungl::EventKeyboard{.key = Key::W});
+    held.handleEvent(fungl::EventKeyboard{.key = Key::Space});
+    held.handleEvent(fungl::EventKeyboard{.key = Key::P});
+    held.handleEvent(fungl::EventKeyboard{.key = Key::L});
+    held.handleEvent(fungl::EventKeyboard{.key = Key::B});
+    held.handleEvent(Pad{.type = ButtonPressed, .device = First, .button = Button::East});
+    held.handleEvent(Pad{.type = ButtonPressed, .device = First, .button = Button::South});
+    held.handleEvent(Pad{.type = ButtonPressed, .device = First, .button = Button::Start});
+    held.handleEvent(Pad{.type = ButtonPressed, .device = First, .button = Button::LeftShoulder});
+    held.handleEvent(Pad{.type = ButtonPressed, .device = First, .button = Button::RightShoulder});
+    player.gainFocus(held);
+    const auto restored = player.read();
+    constexpr float diagonal = std::numbers::sqrt2_v<float> / 2;
+    EXPECT_FLOAT_EQ(restored.move.x, diagonal);
+    EXPECT_FLOAT_EQ(restored.move.y, -diagonal);
+    EXPECT_FALSE(restored.start);
+    EXPECT_FALSE(restored.pause);
+    EXPECT_FALSE(restored.musicVolume);
+    EXPECT_FALSE(restored.effectsVolume);
+    EXPECT_FALSE(restored.loadShip);
+    EXPECT_FALSE(restored.chooseMusic);
+    player.key(Key::Space, fungl::EventKeyboard::Type::Released);
+    player.key(Key::Space);
+    player.pad({.type = ButtonReleased, .device = First, .button = Button::Start});
+    player.pad({.type = ButtonPressed, .device = First, .button = Button::Start});
+    EXPECT_TRUE(player.read().start);
+    EXPECT_TRUE(player.read().pause);
+}
+
+UNIT_TEST(Controls, FocusPrefersTheLastSteeringPadOnlyWhileItStillSteers)
+{
+    Player player;
+    constexpr FlightEvents hit{.hit = true};
+    constexpr float deadZone = 0.2F;
+    constexpr float tilt = 0.6F;
+    constexpr float filtered = 0.5F;
+    ASSERT_TRUE(player.input.setGamepadDeadZones({.leftStick = deadZone}));
+    player.pad({.type = Connected, .device = First});
+    player.pad({.type = ButtonPressed, .device = Second, .button = Button::DPadDown});
+    player.loseFocus();
+    EXPECT_FALSE(player.controls.rumbleTarget(hit));
+    fungl::InputState held;
+    held.handleEvent(Pad{.type = ButtonPressed, .device = First, .button = Button::DPadLeft});
+    held.handleEvent(Pad{.type = AxisMoved, .device = Second, .axis = Axis::LeftX, .value = tilt});
+    player.gainFocus(held);
+    EXPECT_EQ(player.controls.rumbleTarget(hit), Second);
+    EXPECT_FLOAT_EQ(player.read().move.x, filtered);
+
+    player.loseFocus();
+    held.handleEvent(Pad{.type = AxisMoved, .device = Second, .axis = Axis::LeftX, .value = deadZone});
+    held.handleEvent(Pad{.type = AxisMoved, .device = Second, .axis = Axis::RightX, .value = 1});
+    held.handleEvent(Pad{.type = ButtonPressed, .device = Second, .button = Button::South});
+    player.gainFocus(held);
+    EXPECT_EQ(player.controls.rumbleTarget(hit), First);
+    EXPECT_EQ(player.read().move, (fungl::Point{.x = -1}));
+    EXPECT_FALSE(player.read().start);
 }

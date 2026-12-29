@@ -9,6 +9,7 @@ import :error;
 import :event_gamepad;
 import :gamepad_info;
 import :gamepad_rumble;
+import :input_state;
 import :sdl_error;
 
 namespace fungl::detail
@@ -146,6 +147,27 @@ namespace fungl::detail
         }
 
         return {};
+    }
+
+    // An already held control need not send an event when we open the controller.
+    extern auto ReadGamepad(InputState& input, std::uint32_t device, SDL_Gamepad* gamepad) -> void
+    {
+        using enum EventGamepad::Type;
+
+        for (const auto index : std::views::iota(Uint8{}, static_cast<Uint8>(SDL_GAMEPAD_BUTTON_COUNT)))
+        {
+            if (SDL_GetGamepadButton(gamepad, static_cast<SDL_GamepadButton>(index)))
+            {
+                input.handleEvent(EventGamepad{.type = ButtonPressed, .device = device, .button = GamepadButton(index)});
+            }
+        }
+
+        for (const auto index : std::views::iota(Uint8{}, static_cast<Uint8>(SDL_GAMEPAD_AXIS_COUNT)))
+        {
+            const auto value = SDL_GetGamepadAxis(gamepad, static_cast<SDL_GamepadAxis>(index));
+            const auto axis = GamepadAxis(index);
+            input.handleEvent(EventGamepad{.type = AxisMoved, .device = device, .axis = axis, .value = GamepadValue(axis, value)});
+        }
     }
 
     [[nodiscard]] extern auto DescribeGamepad(std::uint32_t device, SDL_Gamepad* gamepad, SDL_PropertiesID properties) -> GamepadInfo
