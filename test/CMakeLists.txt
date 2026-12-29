@@ -69,6 +69,7 @@ else()
         EventText.test.cpp
         EventTouch.test.cpp
         EventWindow.test.cpp
+        Microphone.test.cpp
         RenderScope.test.cpp
         RenderState.test.cpp
         Shader.test.cpp
@@ -89,6 +90,11 @@ else()
     set(discovery_timeout 30)
 
     if(NOT BUILD_SHARED_LIBS)
+        # Feed synthetic samples into a paused dummy stream with no public SDL types.
+        target_compile_definitions(fungl_audio PRIVATE FUNGL_CAPTURE_TESTS)
+        target_include_directories(fungl_audio PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support")
+        target_sources(fungl-tests PRIVATE MicrophoneStream.test.cpp)
+
         # Frame readback uses a private test bridge, never exported from the DLL.
         target_sources(fungl PRIVATE support/WindowTestAccess.cpp)
         target_sources(fungl-tests PRIVATE BlendModeRendering.test.cpp RenderTextureRendering.test.cpp SceneRendering.test.cpp
@@ -142,6 +148,13 @@ if(TARGET meteorcourier)
     target_sources(${discovery_target} PRIVATE
         Game.test.cpp
         ../example/meteorcourier/Game.cpp
+    )
+endif()
+
+if(TARGET pushtotalk AND NOT EMSCRIPTEN)
+    target_sources(fungl-tests PRIVATE
+        PushToTalk.test.cpp
+        ../example/pushtotalk/PushToTalk.cpp
     )
 endif()
 

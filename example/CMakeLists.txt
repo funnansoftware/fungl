@@ -14,6 +14,7 @@ set(example_targets
     fallingsand
     pixelpainter
     meteorcourier
+    pushtotalk
     texteditor
     experiment
 )

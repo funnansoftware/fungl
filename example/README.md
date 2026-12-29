@@ -80,6 +80,19 @@ starting the desktop game. Press **L** on the launch screen to reload that path.
 ./build/linux-gcc-debug/example/meteorcourier "./pixel-painter-1.png"
 ```
 
+## [Push to Talk](pushtotalk/main.cpp)
+
+Hold **Space** to record a message through the default microphone. The
+first press may prompt for permission. Watch the input meter as you speak.
+Release **Space** to close the microphone and hear your message. After
+five seconds recording stops automatically and waits for you to release
+the key. Messages stay in memory and never leave the device.
+
+Press **T** for a short test tone, even during recording. Try headphones
+to keep the tone out of the recording. **Escape**, losing focus or closing
+the window cancels recording and stops playback. If a permission prompt
+takes focus, return to the window and press **Space** again.
+
 ## [Text Editor](texteditor/main.cpp)
 
 Open a generated 100,000-line log and start typing. On desktop you can pass
@@ -145,6 +158,7 @@ cmake --build --preset windows-debug
 .\build\windows-debug\example\fallingsand.exe
 .\build\windows-debug\example\pixelpainter.exe
 .\build\windows-debug\example\meteorcourier.exe
+.\build\windows-debug\example\pushtotalk.exe
 .\build\windows-debug\example\texteditor.exe
 ```
 
@@ -161,6 +175,7 @@ cmake --build --preset linux-gcc-debug
 ./build/linux-gcc-debug/example/fallingsand
 ./build/linux-gcc-debug/example/pixelpainter
 ./build/linux-gcc-debug/example/meteorcourier
+./build/linux-gcc-debug/example/pushtotalk
 ./build/linux-gcc-debug/example/texteditor
 ```
 
@@ -179,7 +194,8 @@ Open [Bouncing Ball](http://127.0.0.1:8136/bouncingball.html),
 [Fireworks](http://127.0.0.1:8136/fireworks.html),
 [Falling Sand](http://127.0.0.1:8136/fallingsand.html),
 [Pixel Painter](http://127.0.0.1:8136/pixelpainter.html),
-[Meteor Courier](http://127.0.0.1:8136/meteorcourier.html) or
+[Meteor Courier](http://127.0.0.1:8136/meteorcourier.html),
+[Push to Talk](http://127.0.0.1:8136/pushtotalk.html) or
 [Text Editor](http://127.0.0.1:8136/texteditor.html) in a WebGPU-capable browser.
 Press Ctrl+C in the terminal to stop the server.
 
@@ -215,6 +231,10 @@ Press Ctrl+C in the terminal to stop the server.
   of three retained star layers its own camera with `fungl::RenderScope`.
   Both copies of each layer scroll together. The scope ends before the
   renderer draws the ship.
+- **Push to Talk** [handles key presses and releases](pushtotalk/PushToTalk.cpp)
+  in event order. It reads mono samples into a bounded buffer, calculates
+  the peak level and plays the finished message through `fungl::audio::AudioDevice`.
+  The [window](pushtotalk/main.cpp) waits for events while idle.
 - **Text Editor** stores the [document](texteditor/Document.cpp) as a vector
   of lines. Its [view](texteditor/View.cpp) reuses one `fungl::Text` per
   visible row and assigns the visible columns directly to `line.text`.

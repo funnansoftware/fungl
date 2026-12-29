@@ -5,7 +5,8 @@ public API. Explore the [working examples](example/README.md) to animate
 a bouncing ball, launch fireworks, [pour sand](example/README.md#falling-sand),
 [edit a large document](example/README.md#text-editor) or paint a spaceship and fly it in
 [Meteor Courier](example/README.md#meteor-courier) with optional
-[sound effects](#sound-effects). The
+[sound effects](#sound-effects). Try [Push to Talk](example/README.md#push-to-talk)
+to record a short message while playing a test tone. The
 [triangle test](test/Triangle.test.cpp) draws shapes, sprites and multiline
 text in one frame.
 
@@ -690,6 +691,79 @@ and call `play()` as above. Each `mix()` replaces a span of left/right
 thread at a time. The [mixer tests](test/Mixer.test.cpp) run without a
 window or audio device.
 
+## Microphone capture
+
+Link `fungl::audio` and import `fungl.audio`. Opening a window or playing
+a sound leaves the microphone off. After a user action, call
+[`Microphone::create()`](src/audio/Microphone.ixx) to start recording from
+the default input. For a device picker, call `Microphone::devices()`, show
+each [device's name](src/audio/RecordingDevice.ixx) and pass the chosen
+device to `create(device)`. Enumeration keeps the audio subsystem alive
+without starting a recording. Both operations return `std::expected`.
+
+Use the microphone on the main thread. Keep pumping events and call
+`read()` regularly while holding the talk key. The following function
+reads up to 20 ms of audio without waiting for the buffer to fill.
+
+```cpp
+import std;
+import fungl;
+import fungl.audio;
+
+auto readVoice(fungl::audio::Microphone& mic, auto&& consume) -> void
+{
+    std::array<float, 960> buffer;
+    const auto result = mic.read(buffer);
+
+    if (!result)
+    {
+        std::cerr << result.error().message << '\n';
+        mic.close();
+        return;
+    }
+
+    if (result->count || result->dropped)
+    {
+        consume(std::span<const float>{buffer}.first(result->count), result->dropped);
+    }
+}
+```
+
+Samples are mono floats in `[-1, 1]` at 48 kHz. The caller owns the buffer.
+Only the first `count` entries are written, oldest first. Zero means no
+samples are ready. Drain additional blocks if a read fills the buffer.
+The microphone holds at most 24,000 samples (half a second). On overflow
+it keeps the newest samples and reports the number discarded in `dropped`
+on the next read. Even an empty read clears that counter.
+
+Call `close()` on release, cancellation or focus loss. Closing or destroying
+the microphone ends its callback and discards unread samples. A reported
+disconnect or conversion failure closes the input on the next read and
+returns `AudioCaptureFailed`. Reading a closed microphone returns
+`InvalidOperation`. Playback on an `AudioDevice` can continue throughout.
+See [Push to Talk](example/pushtotalk/PushToTalk.cpp) for a live meter,
+simultaneous test tone and replay on release.
+
+For voice chat, have `consume` pass each block and any gap to a communications
+library before the buffer goes out of scope. Copy samples if queuing them.
+Leave encoding, networking, echo cancellation and continuous playout to
+that library. For a complete incoming voice message, pass the decoded mono
+samples and their rate to `Sound::fromSamples` and play the result as a
+[sound effect](#sound-effects).
+
+### Microphone permissions
+
+- On macOS, include [`NSMicrophoneUsageDescription`](https://developer.apple.com/documentation/bundleresources/information-property-list/nsmicrophoneusagedescription)
+  in the app's property list. The standalone example embeds its
+  [usage description](example/pushtotalk/Info.plist) in the executable.
+- On Android, declare [`RECORD_AUDIO`](https://developer.android.com/media/platform/mediarecorder#permission)
+  in the host application's manifest and obtain runtime permission.
+- In a browser, serve over HTTPS or localhost. Permission can resolve
+  after `create()` succeeds. While waiting, reads return no samples.
+  A refusal surfaces on `read()`. Close the microphone even if the prompt
+  is still open. If the prompt takes focus, press the talk key again after
+  returning to the page.
+
 ## Drawing shapes
 
 Use `clear(color)` to start a frame, `draw(shape)` to record each shape in
@@ -1281,7 +1355,10 @@ The [SDL3 overlay](cmake/ports/sdl3) pins SDL's development branch at
 (3.5.3) for its experimental SDL_GPU WebGPU driver. The Windows
 [live-resize patch](cmake/ports/sdl3/fix-windows-live-resize.patch) builds
 on Aspire's `3e72967`. It requests redraws at the current monitor's refresh
-rate, even when you hold a window edge still.
+rate, even when you hold a window edge still. The Emscripten
+[microphone patch](cmake/ports/sdl3/fix-emscripten-microphone.patch)
+reports denied requests and stops recording tracks on close, including
+tracks granted after the application stopped waiting.
 
 When you drag the left or top edge, or any corner except the bottom-right,
 Direct3D 12 uses
@@ -1347,7 +1424,7 @@ If a build directory predates vcpkg integration, configure once with
 `cmake --fresh --preset <preset>` to load the toolchain.
 When updating vcpkg, keep the submodule commit and `builtin-baseline` in sync.
 When refreshing the SDL3 overlay, preserve its separate SDL source pin and
-WebGPU feature, and recheck the Windows live-resize patch.
+WebGPU feature, and recheck the Windows live-resize and browser microphone patches.
 
 ### Android ARM64
 
