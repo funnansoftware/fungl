@@ -187,7 +187,7 @@ namespace
         }
 
         constexpr fungl::GamepadRumble hit{.lowFrequency = 0.7F, .highFrequency = 0.3F, .duration = std::chrono::milliseconds{120}};
-        const auto result = window.rumbleGamepad(*device, hit);
+        const auto result = window.gamepadRumble(*device, hit);
 
         if (!result && result.error().code != fungl::ErrorCode::GamepadRumbleUnsupported
             && result.error().code != fungl::ErrorCode::GamepadNotConnected)

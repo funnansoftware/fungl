@@ -77,7 +77,7 @@ export namespace fungl
         // Query the live device. A disconnected ID or closed window returns GamepadNotConnected.
         [[nodiscard]] auto gamepadInfo(std::uint32_t device) const -> std::expected<GamepadInfo, Error>;
         // Replace the shared device's current rumble. Pass {} to stop it.
-        [[nodiscard]] auto rumbleGamepad(std::uint32_t device, GamepadRumble rumble) const -> std::expected<void, Error>;
+        [[nodiscard]] auto gamepadRumble(std::uint32_t device, GamepadRumble rumble) const -> std::expected<void, Error>;
         // Set defaults or override one device. Events keep their original values.
         [[nodiscard]] auto setGamepadDeadZones(GamepadDeadZones zones) -> std::expected<void, Error>;
         [[nodiscard]] auto setGamepadDeadZones(std::uint32_t device, GamepadDeadZones zones) -> std::expected<void, Error>;

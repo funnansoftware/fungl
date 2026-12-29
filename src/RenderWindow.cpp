@@ -502,7 +502,7 @@ namespace fungl
                                                 { return detail::DescribeGamepad(device, pad, properties); });
     }
 
-    auto RenderWindow::rumbleGamepad(std::uint32_t device, GamepadRumble rumble) const -> std::expected<void, Error>
+    auto RenderWindow::gamepadRumble(std::uint32_t device, GamepadRumble rumble) const -> std::expected<void, Error>
     {
         return detail::WithGamepad<void>(windowSurface().get(), device, [rumble](SDL_Gamepad* pad, SDL_PropertiesID properties)
                                          { return detail::RumbleGamepad(pad, properties, rumble); });

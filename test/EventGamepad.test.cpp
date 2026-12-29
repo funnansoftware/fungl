@@ -85,7 +85,7 @@ namespace
             ASSERT_FALSE(info);
             EXPECT_EQ(info.error().code, fungl::ErrorCode::GamepadNotConnected);
 
-            const auto result = target.rumbleGamepad(id, Pulse);
+            const auto result = target.gamepadRumble(id, Pulse);
             ASSERT_FALSE(result);
             EXPECT_EQ(result.error().code, fungl::ErrorCode::GamepadNotConnected);
         }
@@ -234,18 +234,18 @@ GPU_TEST_F(EventGamepad, WindowsCanReplaceAndStopTheSameRumble)
     auto second = fungl::Window::create();
     ASSERT_TRUE(second) << second.error().message;
 
-    ASSERT_TRUE(window().rumbleGamepad(device(), Pulse));
+    ASSERT_TRUE(window().gamepadRumble(device(), Pulse));
     EXPECT_EQ(motors(), PulseMotors);
-    ASSERT_TRUE(second->rumbleGamepad(device(), {.highFrequency = 1, .duration = 65535ms}));
+    ASSERT_TRUE(second->gamepadRumble(device(), {.highFrequency = 1, .duration = 65535ms}));
     EXPECT_EQ(motors(), (Motors{0, FullStrength}));
-    ASSERT_TRUE(window().rumbleGamepad(device(), {}));
+    ASSERT_TRUE(window().gamepadRumble(device(), {}));
     EXPECT_EQ(motors(), Motors{});
 
     for (const auto stop : {fungl::GamepadRumble{.duration = 1s}, fungl::GamepadRumble{.lowFrequency = 1, .duration = 0ms}})
     {
-        ASSERT_TRUE(second->rumbleGamepad(device(), Pulse));
+        ASSERT_TRUE(second->gamepadRumble(device(), Pulse));
         EXPECT_EQ(motors(), PulseMotors);
-        ASSERT_TRUE(window().rumbleGamepad(device(), stop));
+        ASSERT_TRUE(window().gamepadRumble(device(), stop));
         EXPECT_EQ(motors(), Motors{});
     }
 }
@@ -263,11 +263,11 @@ GPU_TEST_F(EventGamepad, InvalidRumblePreservesTheActiveEffect)
     };
     ASSERT_TRUE(attachRumbleGamepad()) << SDL_GetError();
     ASSERT_TRUE(window().processEvents());
-    ASSERT_TRUE(window().rumbleGamepad(device(), Pulse));
+    ASSERT_TRUE(window().gamepadRumble(device(), Pulse));
 
     for (const auto& effect : invalid)
     {
-        const auto result = window().rumbleGamepad(device(), effect);
+        const auto result = window().gamepadRumble(device(), effect);
         ASSERT_FALSE(result);
         EXPECT_EQ(result.error().code, fungl::ErrorCode::InvalidOperation);
         EXPECT_EQ(motors(), PulseMotors);
@@ -279,11 +279,11 @@ GPU_TEST_F(EventGamepad, CanRetryFailedRumbleAndUnplugDuringPlayback)
     ASSERT_TRUE(attachRumbleGamepad()) << SDL_GetError();
     ASSERT_TRUE(window().processEvents());
     failNextRumble();
-    const auto result = window().rumbleGamepad(device(), Pulse);
+    const auto result = window().gamepadRumble(device(), Pulse);
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().code, fungl::ErrorCode::GamepadRumbleFailed);
     EXPECT_EQ(motors(), Motors{});
-    ASSERT_TRUE(window().rumbleGamepad(device(), Pulse));
+    ASSERT_TRUE(window().gamepadRumble(device(), Pulse));
     EXPECT_EQ(motors(), PulseMotors);
 
     ASSERT_TRUE(SDL_DetachVirtualJoystick(device())) << SDL_GetError();
@@ -307,7 +307,7 @@ GPU_TEST_F(EventGamepad, RejectsDisconnectedIdsBeforeEveryWindowHasPolled)
     ASSERT_TRUE(info) << info.error().message;
     EXPECT_FALSE(info->rumble);
     EXPECT_TRUE(info->triggerRumble);
-    const auto result = second->rumbleGamepad(device(), Pulse);
+    const auto result = second->gamepadRumble(device(), Pulse);
     ASSERT_FALSE(result);
     EXPECT_EQ(result.error().code, fungl::ErrorCode::GamepadRumbleUnsupported);
     EXPECT_EQ(motors(), Motors{});

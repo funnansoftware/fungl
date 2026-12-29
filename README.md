@@ -333,7 +333,7 @@ closed windows. A failure reading device properties returns
 
 ### Gamepad rumble
 
-Call `window->rumbleGamepad(device, effect)` once per impact. Use the ID
+Call `window->gamepadRumble(device, effect)` once per impact. Use the ID
 of the controller that should vibrate. The call checks the live device's
 `rumble` capability before starting the motors. A pad with only
 `triggerRumble` support cannot play this effect.
@@ -342,7 +342,7 @@ of the controller that should vibrate. The call checks the live device's
 using namespace std::chrono_literals;
 
 constexpr fungl::GamepadRumble hit{.lowFrequency = 0.7F, .highFrequency = 0.3F, .duration = 120ms};
-const auto result = window->rumbleGamepad(device, hit);
+const auto result = window->gamepadRumble(device, hit);
 
 if (!result && result.error().code != fungl::ErrorCode::GamepadRumbleUnsupported
     && result.error().code != fungl::ErrorCode::GamepadNotConnected)
@@ -354,7 +354,7 @@ if (!result && result.error().code != fungl::ErrorCode::GamepadRumbleUnsupported
 [GamepadRumble](src/GamepadRumble.ixx) takes two independent motor strengths
 from 0 to 1 and a duration from 0 to 65,535 milliseconds. A new effect
 replaces the previous one on that controller, even across windows. Call
-`window->rumbleGamepad(device, {})` to stop early. A zero duration or two
+`window->gamepadRumble(device, {})` to stop early. A zero duration or two
 zero strengths also stop the motors. Keep processing events while the
 effect plays so the motors stop on time.
 
