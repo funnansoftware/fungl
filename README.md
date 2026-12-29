@@ -4,7 +4,8 @@ fungl is a C++23 window and drawing library. Use `import fungl` to access its
 public API. Explore the [working examples](example/README.md) to animate
 a bouncing ball, launch fireworks, [pour sand](example/README.md#falling-sand),
 [edit a large document](example/README.md#text-editor) or paint a spaceship and fly it in
-[Meteor Courier](example/README.md#meteor-courier). The
+[Meteor Courier](example/README.md#meteor-courier) with optional
+[sound effects](#sound-effects). The
 [triangle test](test/Triangle.test.cpp) draws shapes, sprites and multiline
 text in one frame.
 
@@ -638,6 +639,57 @@ if (const auto area = window->safeArea())
 }
 ```
 
+## Sound effects
+
+Link `fungl::audio` and import `fungl.audio` for short effects. Open the
+default playback device once on the main thread and keep it alive while
+sounds play. A window works even if audio initialization fails.
+[Meteor Courier](example/meteorcourier/main.cpp) waits until the player
+launches the ship and continues silently if the device is unavailable.
+
+```cpp
+import std;
+import fungl;
+import fungl.audio;
+
+// Call this once for each pickup, even if a previous sound is still playing.
+auto playPickup(fungl::audio::AudioDevice& device, const fungl::audio::Sound& pickup) -> void
+{
+    if (auto result = device.play(pickup, 0.5F); !result)
+    {
+        std::cerr << result.error().message << '\n';
+    }
+}
+```
+
+Before the loop, call `fungl::audio::AudioDevice::create()` and
+`fungl::audio::Sound::create("pickup.wav")`. Both return `std::expected`.
+When both succeed, pass the values to `playPickup(*device, *pickup)`.
+
+[`Sound::create`](src/audio/Sound.ixx) accepts a file path or a
+`std::span<const std::byte>` containing a trusted WAV asset.
+[`Sound::fromSamples`](example/meteorcourier/Effects.cpp) takes mono floats
+in `[-1, 1]` and a sample rate in Hz. Both copy or decode the input into
+shared, immutable stereo samples at 48 kHz. You can release the input
+immediately and reuse the same sound across devices.
+
+Each successful `play()` returns a [`Playback`](src/audio/Playback.ixx).
+Copies control the same instance. Dropping the handle lets it finish.
+The mixer keeps the samples alive even if the original `Sound` goes away.
+Call `setVolume()` with a linear gain from 0 to 1, or `stop()` to end the
+instance. Changes apply to future blocks. Audio already sent to the hardware
+can still be audible. `playing()` becomes false when the mixer consumes the
+last frame, you stop the instance, or the device closes. Adjusting an ended
+instance returns `InvalidOperation`. Use `device->stopAll()` to silence all
+effects on that device. Moving a device transfers its active playbacks.
+
+For offline mixing, construct a [`fungl::audio::Mixer`](src/audio/Mixer.ixx)
+and call `play()` as above. Each `mix()` replaces a span of left/right
+`std::array<float, 2>` frames with the next block, clamping the sum to
+`[-1, 1]` and filling unused frames with silence. Use the mixer from one
+thread at a time. The [mixer tests](test/Mixer.test.cpp) run without a
+window or audio device.
+
 ## Drawing shapes
 
 Use `clear(color)` to start a frame, `draw(shape)` to record each shape in
@@ -1197,8 +1249,9 @@ when configuring a native build to select a shared library. For example, use
 or `-DBUILD_SHARED_LIBS=OFF` to switch back to static linking. Both variants
 use `target_link_libraries(myapp PRIVATE fungl)` and `import fungl;`.
 Windows shared builds stage `fungl.dll` beside the examples and tests.
-Executables that use `fungl::scene`, including through another target, also
-need `fungl_scene.dll`. Deploy the required DLLs beside your executable or
+Executables using `fungl::scene` or `fungl::audio`, including through another
+target, also need `fungl_scene.dll` or `fungl_audio.dll` respectively.
+Deploy the required DLLs beside your executable or
 make them available on the DLL search path.
 The vcpkg triplet controls linkage of third-party dependencies separately.
 
@@ -1280,7 +1333,8 @@ display and a Metal device.
 
 ### Linux
 
-The dev container includes the native X11 and Wayland development packages.
+The dev container includes the native X11 and Wayland development packages
+and the Autotools needed to build ALSA for playback.
 
 ```sh
 git submodule update --init vcpkg

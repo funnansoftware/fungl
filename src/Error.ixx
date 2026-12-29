@@ -29,7 +29,9 @@ export namespace fungl
         InvalidClip,
         InvalidBlendMode,
         InvalidShaderParameters,
-        IncompatibleShader
+        IncompatibleShader,
+        SoundLoadFailed,
+        AudioPlaybackFailed
     };
 
     struct Error

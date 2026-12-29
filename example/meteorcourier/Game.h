@@ -4,6 +4,7 @@ import std;
 import fungl;
 
 #include "Flight.h"
+#include "FlightEvents.h"
 
 // Keep movement and collisions in a fixed playfield, independent of the window size.
 class Game
@@ -19,7 +20,7 @@ public:
     [[nodiscard]] auto state() const noexcept -> const Flight&;
     auto start() -> void;
     auto pause() -> void;
-    auto update(float seconds, fungl::Point direction) -> void;
+    [[nodiscard]] auto update(float seconds, fungl::Point direction) -> FlightEvents;
 
 private:
     Flight flight_;

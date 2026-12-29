@@ -1,24 +1,24 @@
 # fungl development roadmap
 
-**Starting point** — `main` at [`d72b0c3`](https://github.com/funnansoftware/fungl/commit/d72b0c30afdd5092e4b94d4a86e020e6cb5d67ef),
-after [PR #23](https://github.com/funnansoftware/fungl/pull/23). Event waiting,
-input state queries and per-gamepad dead zones are merged.
+**Starting point** — [PR #24](https://github.com/funnansoftware/fungl/pull/24)
+added the roadmap. This revision adds [overlapping sound effects](#audio)
+to Meteor Courier.
 
-**Next suggested PR** — [Play overlapping sound effects in Meteor Courier](#audio).
+**Next audio PR** — [Capture microphone input](#microphone-capture).
 For a smaller change in the core library, start with [geometry helpers](#1-core-completeness).
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Math, bounds and timing | Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Audio, controls, animation, assets and texture updates | Meteor Courier and Pixel Painter |
+| [2. Game readiness](#2-game-readiness) | Microphone capture, streaming, controls, animation, assets and texture updates | Meteor Courier and Pixel Painter |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
 These are proposed milestones. They can proceed independently. As work
 lands, check off the item, link the merged PR and update the starting point.
-The only existing public modules are `fungl` and `fungl.scene`. Other module
-names below are suggestions.
+The public modules are `fungl`, `fungl.scene` and `fungl.audio`. Other
+module names below are suggestions.
 
 ## Resume on another machine
 
@@ -65,6 +65,7 @@ the pinned `emsdk` submodule.
 | Events | [Polling, timed or indefinite waits and thread-safe wakeups](../README.md#waiting-for-events) share one pump. [`NativeEvent`](../src/NativeEvent.ixx) lets a library inspect otherwise unrecognized events inside a fallback callback. |
 | Input | [`InputState`](../src/InputState.ixx) provides single-control and list queries for held, pressed and released keys and buttons, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. |
 | Gamepads | Device IDs, connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
+| Audio | Optional [sound effects](../README.md#sound-effects) with WAV and mono sample loading, independent playback controls and offline stereo mixing. |
 | Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), text input toggling, clipboard text, built-in bitmap text, loadable fonts, measurement and editable multiline [labels](../src/Text.ixx). |
 | Drawing | [Window and texture targets](../README.md#render-targets), shapes, outlines, custom geometry, images, PNG export, sprites, full texture updates, sampling options, blend modes and [fragment shaders](shaders.md). |
 | Scene composition | Immediate drawing, [retained lists](retained-rendering.md), scoped transforms, cameras, viewports, clipping, [pointer mapping](../src/ViewMapping.ixx) and the optional [`fungl.scene` module](../src/scene/Scene.ixx). |
@@ -115,21 +116,36 @@ the pinned `emsdk` submodule.
 
 ### Audio
 
-fungl currently exposes no audio API. Decide whether to provide an optional
-`fungl.audio` module or document an integration with a separate library.
-Follow the [scene target](../src/scene/CMakeLists.txt) for optional linkage.
-
-- [ ] Load a short effect from bytes or a file, play two instances at once,
-  adjust their volume and stop one independently. Define
-  who owns decoded samples and how playback ends when the device closes.
-  Keep window creation usable when audio is unavailable.
-- [ ] In [Meteor Courier](../example/meteorcourier/Game.cpp), trigger pickup
-  and collision effects once per game event. Test mixing and completion
-  without audio hardware. Manually check that two rapid pickups overlap and
-  pausing or restarting does not leave sounds playing.
+- [x] Load short effects from WAV bytes, a file or mono samples in the
+  optional [`fungl.audio` module](../src/audio/Module.ixx). Play overlapping
+  copies with independent volume and stop controls. Keep windows independent
+  of the output device. Test [mixing and completion](../test/Mixer.test.cpp)
+  without audio hardware.
+- [x] Play [Meteor Courier's effects](../example/meteorcourier/Effects.cpp)
+  once per pickup or damaging collision. Stop them on pause and restart.
+- [ ] Check two rapid pickups, pause, focus loss and restart on speakers
+  or headphones. Check browser playback after the first user interaction.
 - [ ] Stream longer tracks with looping, pause, resume and
   separate music and effects volume. Cover end of stream, device changes,
   shutdown during playback and browser startup after user interaction.
+
+#### Microphone capture
+
+Start with a push-to-talk example. Hold a key to record a short message,
+show a live level meter, then release to stop and play the message back.
+
+- [ ] Add opt-in recording to `fungl.audio`. Open the default microphone or
+  choose an input device. Request permission only after a user action.
+  Denial or missing hardware must leave windows and playback usable.
+- [ ] Deliver bounded blocks of PCM samples while effects play. Define sample
+  rate, channels, buffer ownership, overflow reporting and callback lifetime.
+  Stop capture on release, focus loss or shutdown in the example.
+- [ ] Test with synthetic input, including simultaneous playback, cancellation,
+  device removal and reopening. Check permission prompts, latency and device
+  changes with a real microphone on desktop, Android and in a browser.
+- [ ] Document how a voice chat application can pass samples to a separate
+  communications library and play incoming audio. Keep voice encoding,
+  network transport and echo cancellation outside the initial capture API.
 
 ### Controls and animation
 
@@ -300,10 +316,9 @@ text exactly once. Canceling leaves the document unchanged.
 
 ### Platform verification
 
-- [ ] Check [macOS CI on the merge](https://github.com/funnansoftware/fungl/actions/runs/52454443761).
-  The [PR's final macOS job](https://github.com/funnansoftware/fungl/actions/runs/52452793531/job/162262734888)
-  was canceled before a runner picked it up. Confirm the Apple Silicon build
-  and unit tests, then run GPU tests on a machine with Metal.
+- [x] Confirm the [Apple Silicon build and unit tests](https://github.com/funnansoftware/fungl/actions/runs/52456442761/job/162274719078)
+  after the roadmap merge. The debug unit and Metal GPU suites also passed
+  locally with the sound effects changes.
 - [ ] Run the Windows GPU suite on Direct3D 12 and Vulkan where available.
   Manually check live resize, two windows, a physical gamepad, touch and IME.
   Linux CI already runs window and rendering tests under Xvfb with software Vulkan.

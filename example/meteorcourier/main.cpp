@@ -7,6 +7,7 @@ import fungl;
 
 #include "Artwork.h"
 #include "Controls.h"
+#include "Effects.h"
 #include "Game.h"
 #include "Ship.h"
 #include "View.h"
@@ -92,6 +93,32 @@ namespace
             game.start();
         }
     }
+
+    auto UpdateEffects(std::optional<Effects>& effects, Flight::Phase before, Flight::Phase after, FlightEvents events) -> void
+    {
+        // Wait for the player to launch before opening audio in a browser.
+        if (before == Flight::Phase::Ready && after == Flight::Phase::Flying)
+        {
+            if (auto opened = Effects::create())
+            {
+                effects = std::move(*opened);
+            }
+            else
+            {
+                std::cerr << "Continuing without sound. " << opened.error().message << '\n';
+            }
+        }
+        else if (effects && before != after)
+        {
+            // Pausing (including focus loss) or starting another flight cuts off old effects.
+            effects->device.stopAll();
+        }
+
+        if (effects)
+        {
+            effects->play(events);
+        }
+    }
 }
 
 #ifdef _MSC_VER
@@ -146,6 +173,7 @@ try
     View view{*window, *sky, *ship, *sheet};
     Game game;
     Controls controls;
+    std::optional<Effects> effects;
     RegisterHandlers(*window, game, controls);
 
     using Clock = std::chrono::steady_clock;
@@ -159,6 +187,8 @@ try
 
     while (window->isOpen())
     {
+        const auto previousPhase = game.state().phase;
+
         if (auto processed = window->processEvents(); !processed)
         {
             std::cerr << processed.error().message << '\n';
@@ -196,18 +226,20 @@ try
         }
 
         ApplyControls(game, controls, input);
+        const auto phase = game.state().phase;
 
         const auto now = Clock::now();
         constexpr float maxTimeStep = 0.05F;
         const float seconds = std::min(maxTimeStep, std::chrono::duration<float>{now - previous}.count());
         previous = now;
 
-        if (game.state().phase == Flight::Phase::Ready || game.state().phase == Flight::Phase::Flying)
+        if (phase == Flight::Phase::Ready || phase == Flight::Phase::Flying)
         {
             time += seconds;
         }
 
-        game.update(seconds, controls.direction(input));
+        const auto events = game.update(seconds, controls.direction(input));
+        UpdateEffects(effects, previousPhase, phase, events);
 
         if (auto animated = ship->update(game.state(), time); !animated)
         {

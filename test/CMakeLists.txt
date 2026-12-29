@@ -11,7 +11,7 @@ configure_file(support/TestFont.cpp.in TestFont.cpp @ONLY)
 
 # Link the libraries directly to each test executable. GoogleTest adds -pthread on
 # Android, and CMake 4.5 does not rebuild the module interfaces with that flag when
-# they arrive through an INTERFACE library. Linking only the scene target also
+# they arrive through an INTERFACE library. Linking through the optional targets
 # exercises transitive DLL staging on every Windows shared test build.
 add_executable(fungl-tests
     Event.test.cpp
@@ -62,6 +62,7 @@ if(EMSCRIPTEN)
 else()
     # The native event tests create multiple windows and inject SDL events.
     target_sources(fungl-tests PRIVATE
+        AudioDevice.test.cpp
         EventGamepad.test.cpp
         EventKeyboard.test.cpp
         EventMouse.test.cpp
@@ -106,6 +107,7 @@ else()
     endif()
 endif()
 
+target_link_libraries(${discovery_target} PRIVATE fungl::audio)
 target_sources(${discovery_target} PRIVATE
     Circle.test.cpp
     DrawList.test.cpp
@@ -115,12 +117,14 @@ target_sources(${discovery_target} PRIVATE
     Image.test.cpp
     InputState.test.cpp
     Line.test.cpp
+    Mixer.test.cpp
     Outline.test.cpp
     Overloaded.test.cpp
     Rectangle.test.cpp
     RenderList.test.cpp
     RenderTexture.test.cpp
     Scene.test.cpp
+    Sound.test.cpp
     Text.test.cpp
     Texture.test.cpp
     Transform2D.test.cpp
@@ -128,6 +132,13 @@ target_sources(${discovery_target} PRIVATE
     support/ExpectVertex.cpp
     support/House.cpp
 )
+
+if(TARGET meteorcourier)
+    target_sources(${discovery_target} PRIVATE
+        Game.test.cpp
+        ../example/meteorcourier/Game.cpp
+    )
+endif()
 
 if(TARGET texteditor)
     target_sources(${discovery_target} PRIVATE

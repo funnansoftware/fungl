@@ -54,6 +54,11 @@ next flight.
 The game pauses when the window loses focus. Stick movement is proportional
 to how far you push it beyond the dead zone.
 
+Listen for a rising chirp when you collect a crystal and a low thud when a
+meteor takes a heart. The game [generates both sounds](meteorcourier/Effects.cpp)
+when you launch. Effects can overlap and stop when you pause or restart.
+If audio is unavailable, the game continues silently.
+
 ### Fly your Pixel Painter ship
 
 1. In [Pixel Painter](#pixel-painter), draw your ship facing up with its
