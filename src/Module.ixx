@@ -1,5 +1,6 @@
 export module fungl;
 
+export import :animation_mode;
 export import :blend_mode;
 export import :bounds;
 export import :camera;
@@ -43,6 +44,8 @@ export import :resolved_state;
 export import :scene_views;
 export import :shader;
 export import :sprite;
+export import :sprite_animation;
+export import :sprite_frame;
 export import :text;
 export import :texture;
 export import :texture_filter;

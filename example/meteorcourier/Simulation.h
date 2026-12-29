@@ -12,7 +12,7 @@ public:
 
     [[nodiscard]] auto state() const noexcept -> const Flight&;
     [[nodiscard]] auto renderState() -> const Flight&;
-    [[nodiscard]] auto animationTime() const noexcept -> float;
+    [[nodiscard]] auto animationTime() const noexcept -> std::chrono::nanoseconds;
 
 private:
     enum class Command : std::uint8_t
@@ -26,7 +26,7 @@ private:
     fungl::FixedStepClock clock_{StepsPerSecond, MaxSteps};
     Game game_;
     std::vector<Command> pending_;
-    double time_{};
+    std::int64_t steps_{};
     double interpolation_{};
     fungl::Point previousShip_{};
     float previousBank_{};

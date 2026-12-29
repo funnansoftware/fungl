@@ -341,7 +341,8 @@ try
             return 1;
         }
 
-        view.draw(frame, time, frame.phase == Flight::Phase::Ready ? std::format("{}    {}", notice, musicNotice) : status);
+        view.draw(frame, std::chrono::duration<float>{time}.count(),
+                  frame.phase == Flight::Phase::Ready ? std::format("{}    {}", notice, musicNotice) : status);
 
         if (auto presented = window->display(); !presented)
         {

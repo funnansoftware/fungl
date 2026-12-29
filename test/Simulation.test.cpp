@@ -89,6 +89,7 @@ UNIT_TEST(Simulation, LimitsCatchUpToSixStepsUsingTheLatestSteering)
     }
 
     EXPECT_FLOAT_EQ(stalled.state().elapsed, 0.05F);
+    EXPECT_EQ(stalled.animationTime(), SixSteps);
     EXPECT_EQ(stalled.state().ship, smooth.state().ship);
     EXPECT_FLOAT_EQ(stalled.state().bank, smooth.state().bank);
     EXPECT_FLOAT_EQ(stalled.state().elapsed, smooth.state().elapsed);
@@ -129,6 +130,7 @@ UNIT_TEST(Simulation, InterpolatesOnlyTheDrawingAndFreezesItAcrossPause)
     EXPECT_EQ(simulation.state().ship, ship);
     EXPECT_FLOAT_EQ(simulation.state().bodies.front().position.y, currentY);
     const auto time = simulation.animationTime();
+    EXPECT_EQ(time, firstFrame + toHalfStep);
 
     std::ignore = simulation.advance(firstFrame / 2, {.pause = true});
     ASSERT_EQ(simulation.state().phase, Paused);
@@ -138,4 +140,7 @@ UNIT_TEST(Simulation, InterpolatesOnlyTheDrawingAndFreezesItAcrossPause)
     EXPECT_EQ(simulation.animationTime(), time);
     std::ignore = simulation.advance(1s, {.start = true});
     EXPECT_EQ(simulation.renderState().ship, halfway);
+    EXPECT_EQ(simulation.animationTime(), time);
+    std::ignore = simulation.advance(1ns, {});
+    EXPECT_EQ(simulation.animationTime(), time + 1ns);
 }

@@ -315,9 +315,12 @@ Press Ctrl+C in the terminal to stop the server.
   scales the direction by speed and the fixed step duration, then adds it to the ship's position.
   It uses [`fungl::Distance`](../README.md#vector-math) to check for overlapping
   bodies, detect arrival at the gate and leave room around new meteors.
-  The [ship](meteorcourier/Ship.cpp) groups
-  its hull and exhaust under one scene root so they bank together. Only the
-  flame changes frames. The [window](meteorcourier/main.cpp) uses
+  The [ship](meteorcourier/Ship.cpp) groups its hull and exhaust under one
+  scene root so they bank together. [`fungl::SpriteAnimation`](../README.md#sprite-animation)
+  switches the exhaust between two 8 × 8 regions every 80 ms of simulation
+  time. Pausing holds the current frame and preserves the time left on it.
+  The ship updates the flame node's sprite only when the region changes.
+  The [window](meteorcourier/main.cpp) uses
   `Game::Playfield` as its logical size so the 1280 × 720 game and HUD
   scale together on resize. The [renderer](meteorcourier/View.cpp) gives each
   of three retained star layers its own camera with `fungl::RenderScope`.
