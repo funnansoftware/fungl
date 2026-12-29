@@ -12,6 +12,8 @@ export import :ellipse;
 export import :enum_flags;
 export import :error;
 export import :events;
+export import :fixed_step_clock;
+export import :fixed_step_frame;
 export import :font;
 export import :gamepad_axis_state;
 export import :gamepad_dead_zones;

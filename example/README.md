@@ -288,8 +288,11 @@ Press Ctrl+C in the terminal to stop the server.
   around the tip.
 - **Falling Sand** uses a [pixel grid](fallingsand/Sand.cpp) as both the
   simulation state and the image for a single sprite. The [main loop](fallingsand/main.cpp)
-  advances gravity in fixed steps and updates the texture until the grains settle.
-  The FPS counter uses the built-in font. Assigning the new reading to
+  runs gravity at 144 Hz with up to eight [fixed steps](../README.md#fixed-step-simulation)
+  per frame. The [brush](fallingsand/Brush.cpp) saves taps between steps
+  and repeats a held pour or erase on every step. The loop uploads the
+  changed pixels once after all steps. The FPS counter measures completed
+  frames over real time and uses the built-in font. Assigning the new reading to
   `labels.counter.text` updates its measured width and the next draw.
 - **Pixel Painter** [edits the pixels](pixelpainter/Painter.cpp) of a `fungl::Image`.
   The [layout](pixelpainter/Layout.cpp) uses the same rectangles for drawing
@@ -304,8 +307,12 @@ Press Ctrl+C in the terminal to stop the server.
   [PNG export](pixelpainter/exportPng.cpp) reads the original image using
   `savePng` on desktop or `encodePng` in the browser.
 - **Meteor Courier** [maps keyboard and gamepad input](meteorcourier/Controls.cpp)
-  to [actions](meteorcourier/Actions.h) once per poll. The [game loop](meteorcourier/Game.cpp)
-  scales the direction by speed and elapsed time, then adds it to the ship's position.
+  to [actions](meteorcourier/Actions.h) once per poll. The [simulation](meteorcourier/Simulation.cpp)
+  runs at 120 Hz with up to six steps per frame. Launch and pause commands
+  wait for the next step. Resume works immediately while the clock is stopped.
+  Steering applies on every step. The drawing interpolates the ship, bank
+  angle and falling objects between steps. The [game](meteorcourier/Game.cpp)
+  scales the direction by speed and the fixed step duration, then adds it to the ship's position.
   It uses [`fungl::Distance`](../README.md#vector-math) to check for overlapping
   bodies, detect arrival at the gate and leave room around new meteors.
   The [ship](meteorcourier/Ship.cpp) groups
@@ -315,7 +322,9 @@ Press Ctrl+C in the terminal to stop the server.
   scale together on resize. The [renderer](meteorcourier/View.cpp) gives each
   of three retained star layers its own camera with `fungl::RenderScope`.
   Both copies of each layer scroll together. The scope ends before the
-  renderer draws the ship. [Effects](meteorcourier/Effects.cpp) calls
+  renderer draws the ship. The game combines pickups and damage from all
+  steps so a hit early in the frame still triggers sound and rumble.
+  [Effects](meteorcourier/Effects.cpp) calls
   `AudioDevice::updateMusic()` each frame to refill the stream while
   crystal and impact sounds play independently.
 - **Push to Talk** [handles key presses and releases](pushtotalk/PushToTalk.cpp)

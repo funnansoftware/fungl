@@ -15,10 +15,20 @@ public:
 
 private:
     using Button = fungl::EventMouse::Button;
+
+    struct Stroke
+    {
+        Button button{Button::Unknown};
+        fungl::Point start{};
+        fungl::Point position{};
+    };
+
+    auto press(Button button, fungl::Point position) -> void;
+    static auto paint(Sand& sand, const fungl::Rectangle& field, const Stroke& stroke) -> void;
+
     std::optional<fungl::EventTouch> finger_;
-    fungl::Point position_{};
-    fungl::Point eraseFrom_{};
-    Button button_{Button::Unknown};
+    std::vector<Stroke> pending_;
+    Stroke current_;
     bool held_{};
     bool pressed_{};
 };

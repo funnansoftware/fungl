@@ -1,6 +1,6 @@
 #pragma once
 
-// Changes during one simulation step. Several crystals can touch the ship at once.
+// Changes from one step or the combined updates since the last draw.
 struct FlightEvents
 {
     int pickups{};

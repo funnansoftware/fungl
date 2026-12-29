@@ -10,6 +10,7 @@ import fungl;
 #include "Effects.h"
 #include "Game.h"
 #include "Ship.h"
+#include "Simulation.h"
 #include "View.h"
 #include "sky.h"
 
@@ -107,7 +108,7 @@ namespace
         }
     }
 
-    auto RegisterHandlers(fungl::Window& window, Game& game, Controls& controls) -> void
+    auto RegisterHandlers(fungl::Window& window, Simulation& simulation, Controls& controls) -> void
     {
         using WindowEvent = fungl::EventWindow;
         window.handleEvent(
@@ -120,11 +121,7 @@ namespace
                 else if (event.type == WindowEvent::Type::LostFocus)
                 {
                     controls.reset();
-
-                    if (game.state().phase == Flight::Phase::Flying)
-                    {
-                        game.pause();
-                    }
+                    simulation.loseFocus();
                 }
             },
             [&](const fungl::EventGamepad& pad)
@@ -146,35 +143,6 @@ namespace
 
         ship = std::move(*replacement);
         return "CUSTOM SHIP   L TO RELOAD";
-    }
-
-    auto ApplyControls(Game& game, const Actions& actions) -> void
-    {
-        if (actions.pause)
-        {
-            game.pause();
-        }
-
-        if (actions.start)
-        {
-            game.start();
-        }
-    }
-
-    [[nodiscard]] auto Advance(Game& game, fungl::Point direction, Clock::time_point& previous, float& time) -> FlightEvents
-    {
-        const auto now = Clock::now();
-        constexpr float maxTimeStep = 0.05F;
-        const float seconds = std::min(maxTimeStep, std::chrono::duration<float>{now - previous}.count());
-        previous = now;
-        const auto phase = game.state().phase;
-
-        if (phase == Flight::Phase::Ready || phase == Flight::Phase::Flying)
-        {
-            time += seconds;
-        }
-
-        return game.update(seconds, direction);
     }
 
     auto RumbleOnHit(const fungl::Window& window, const Controls& controls, FlightEvents events) -> void
@@ -205,6 +173,8 @@ namespace
             if (auto opened = Effects::create())
             {
                 effects = std::move(*opened);
+                // Launch and pause can reach the same tick. A new device has no track to resume.
+                before = Flight::Phase::Ready;
             }
             else
             {
@@ -280,13 +250,12 @@ try
     }
 
     View view{*window, *sky, *ship, *sheet};
-    Game game;
+    Simulation simulation;
     Controls controls;
     std::optional<Effects> effects;
-    RegisterHandlers(*window, game, controls);
+    RegisterHandlers(*window, simulation, controls);
 
     auto previous = Clock::now();
-    float time{};
 #ifdef __EMSCRIPTEN__
     std::string_view notice = "L TO CHOOSE A PIXEL PAINTER PNG";
     std::string_view musicNotice = "B TO CHOOSE A WAV";
@@ -297,7 +266,7 @@ try
 
     while (window->isOpen())
     {
-        const auto previousPhase = game.state().phase;
+        const auto previousPhase = simulation.state().phase;
 
         if (auto processed = window->processEvents(); !processed)
         {
@@ -311,7 +280,7 @@ try
         }
 
         const auto actions = controls.read(window->input());
-        const bool ready = game.state().phase == Flight::Phase::Ready;
+        const bool ready = simulation.state().phase == Flight::Phase::Ready;
         const bool loadRequested = ready && actions.loadShip;
 
 #ifdef __EMSCRIPTEN__
@@ -358,22 +327,21 @@ try
             notice = ReloadShip(*ship, path, *sheet);
         }
 
-        if (!loading)
-        {
-            ApplyControls(game, actions);
-        }
-
-        const auto events = Advance(game, actions.move, previous, time);
+        const auto now = Clock::now();
+        const auto events = simulation.advance(now - previous, actions, loading);
+        previous = now;
         RumbleOnHit(*window, controls, events);
-        const auto status = UpdateEffects(effects, previousPhase, game.state().phase, events, track, actions);
+        const auto status = UpdateEffects(effects, previousPhase, simulation.state().phase, events, track, actions);
+        const auto& frame = simulation.renderState();
+        const auto time = simulation.animationTime();
 
-        if (auto animated = ship->update(game.state(), time); !animated)
+        if (auto animated = ship->update(frame, time); !animated)
         {
             std::cerr << animated.error().message << '\n';
             return 1;
         }
 
-        view.draw(game.state(), time, game.state().phase == Flight::Phase::Ready ? std::format("{}    {}", notice, musicNotice) : status);
+        view.draw(frame, time, frame.phase == Flight::Phase::Ready ? std::format("{}    {}", notice, musicNotice) : status);
 
         if (auto presented = window->display(); !presented)
         {
