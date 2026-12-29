@@ -1,14 +1,13 @@
 # fungl development roadmap
 
-**Starting point** — [Pixel Painter](../example/README.md#pixel-painter)
-uses [render texture capture](../README.md#capturing-a-render-texture)
-to export a transparent 192 × 192 preview with **V**. Press **T** to switch
-between one image and nine tiles. **S** still exports the 16 × 16 artwork.
+**Starting point** — [Meteor Courier](../example/README.md#fly-your-pixel-painter-ship)
+uses [background asset loading](#asset-loading) for custom ships. Export a
+16 × 16 PNG with **S** in Pixel Painter. Press **L** on the launch screen to
+load it. A failed read or invalid image leaves the current ship available.
 
-**Next game PR** — Demonstrate [background asset loading](#asset-loading)
-with a custom ship in Meteor Courier. Read the file on a worker, wake the
-event loop and create the texture on the main thread. Keep the current ship
-usable if loading fails.
+**Next game PR** — Fix the [Windows audio DLL exports](#platform-verification)
+so Meteor Courier links with `BUILD_SHARED_LIBS=ON`. Add a shared build
+check that exercises both audio playback and custom ship loading.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
@@ -66,6 +65,7 @@ the pinned `emsdk` submodule.
 | --- | --- |
 | Windows | [`RenderWindow`](../src/RenderWindow.ixx), also called `Window`, supports multiple windows, logical sizing, resizable and fullscreen flags, title changes, presentation modes, scale and safe-area queries, state notifications and live redraws. |
 | Events | [Polling, timed or indefinite waits and thread-safe wakeups](../README.md#waiting-for-events) share one pump. [`NativeEvent`](../src/NativeEvent.ixx) lets a library inspect otherwise unrecognized events inside a fallback callback. |
+| Assets | [`AssetLoader`](../README.md#background-asset-loading) reads one file at a time and delivers owned bytes or an error. The application decides when to decode and upload. |
 | Input | [`InputState`](../src/InputState.ixx) provides single-control and list queries for held, pressed and released keys and buttons, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. |
 | Gamepads | Device IDs, [names and capabilities](../src/GamepadInfo.ixx), [timed rumble](../README.md#gamepad-rumble), connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
 | Audio | Optional [sound effects](../README.md#sound-effects), [WAV streaming](../README.md#streaming-music), independent playback controls, offline stereo mixing and concurrent [microphone capture](../README.md#microphone-capture). |
@@ -205,13 +205,19 @@ the pinned `emsdk` submodule.
 
 ### Asset loading
 
-- [ ] **Background loading.** Demonstrate file reads on a worker, synchronized
-  delivery, wakeup and resource creation on the owning thread. Test retry,
-  cancellation and shutdown while a request is pending.
+- [x] **Background loading.** [`AssetLoader`](../src/AssetLoader.ixx) publishes
+  bytes or a read error before [waking the event loop](../test/Window.test.cpp).
+  [Loader tests](../test/AssetLoader.test.cpp) cover retry, cancellation,
+  moves and shutdown with pending work. [Meteor Courier](../example/meteorcourier/main.cpp)
+  reads on a worker on native platforms. In a browser, the file picker
+  stages the file asynchronously before the loader reads it from memory.
+  The main thread [replaces the hull](../example/meteorcourier/Ship.cpp)
+  only after decoding, validation and upload succeed. [Rendering tests](../test/Ship.test.cpp)
+  check that the previous hull and exhaust survive a failed replacement.
 - [ ] **Caching and reload.** Consider `fungl.assets` for shared images,
-  textures and fonts. Specify cache keys, ownership and invalidation. Reload
-  a custom ship while the game is open. Keep the last good resource usable
-  after a failed reload. Coordinate storage with [file access](#files-and-storage).
+  textures and fonts. Specify cache keys, ownership and invalidation.
+  Preserve Meteor Courier's explicit reload and last good ship when a
+  cached asset changes. Coordinate storage with [file access](#files-and-storage).
 
 ### Rendering and scene tools
 
@@ -228,7 +234,7 @@ the pinned `emsdk` submodule.
   and nine tiles without changing the artwork. [Rendering tests](../test/TextureRendering.test.cpp)
   check negative source coordinates and nearest and linear filtering across
   16-, 32- and 65-pixel tile boundaries after a right-edge update.
-- [x] **Capture to an image.** [RenderTexture::capture()](../src/RenderTexture.ixx)
+- [x] **[Capture to an image](https://github.com/funnansoftware/fungl/pull/37).** [RenderTexture::capture()](../src/RenderTexture.ixx)
   waits for a copy of the last displayed frame and returns a top-down,
   straight-alpha image at the original size. [Tests](../test/RenderTexture.test.cpp)
   cover pending draws, row alignment, transparency, additive colors and PNG
@@ -391,10 +397,21 @@ text exactly once. Canceling leaves the document unchanged.
   Pixel Painter linked against `fungl.dll` and built for WebAssembly. The Node.js
   unit suite and WebGPU tests passed. An isolated webview checked the PNG
   data and filenames generated by **S** and **V** in both preview modes.
+- [x] Verify [background asset loading](../README.md#background-asset-loading).
+  Windows Release unit and Direct3D 12 tests passed. Direct3D 12 and Vulkan
+  both passed the wake and ship tests. A temporary desktop run exercised a
+  missing startup file, a valid ship, failed replacements and a retry.
+  A blocked read confirmed that cancellation allows an immediate retry
+  and shutdown waits for the current I/O operation. The Node.js and WebGPU
+  suites passed. In a WebGPU webview, simulated file selections changed the
+  hull, preserved it after a wrong-sized PNG and changed it again on retry.
+  Check the real browser picker, Metal and Android on their target devices.
 - [ ] Check the [audio DLL exports](../src/audio/CMakeLists.txt) on Windows.
   With `BUILD_SHARED_LIBS=ON`, linking Meteor Courier in MSVC Release failed
   on the same 15 audio symbols with vector math and on [`main` at `2fa51ff`](https://github.com/funnansoftware/fungl/commit/2fa51ff846b0da2f3d3d953db5f178ce018cca23).
-  Point, steering and game tests passed separately against `fungl.dll`.
+  The 15 unresolved audio symbols also blocked the background loading build
+  of Meteor Courier. Point, steering, game and asset loader tests passed
+  separately against `fungl.dll`.
 - [ ] Investigate the [camera submission allocation check](../test/SceneAllocation.test.cpp)
   on MSVC Debug. It counted six allocations instead of zero on Direct3D 12,
   including on [`main` at `ac10b58`](https://github.com/funnansoftware/fungl/commit/ac10b58c9e2b82bd1ea3417abfcce8efed03941d).

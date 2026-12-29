@@ -1,6 +1,7 @@
 export module fungl;
 
 export import :animation_mode;
+export import :asset_loader;
 export import :blend_mode;
 export import :bounds;
 export import :camera;

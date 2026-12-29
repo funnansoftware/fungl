@@ -120,6 +120,7 @@ else()
 endif()
 
 target_sources(${discovery_target} PRIVATE
+    AssetLoader.test.cpp
     Bounds.test.cpp
     Circle.test.cpp
     DrawList.test.cpp

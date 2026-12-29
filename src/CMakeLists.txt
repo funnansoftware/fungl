@@ -3,7 +3,7 @@ project(fungl)
 add_library(${PROJECT_NAME})
 set_target_properties(${PROJECT_NAME} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 target_sources(${PROJECT_NAME}
-    PRIVATE EventPump.cpp Font.cpp Image.cpp InputState.cpp Outline.cpp Point.cpp RenderGeometry.cpp RenderList.cpp Shader.cpp SpriteAnimation.cpp
+    PRIVATE AssetLoader.cpp EventPump.cpp Font.cpp Image.cpp InputState.cpp Outline.cpp Point.cpp RenderGeometry.cpp RenderList.cpp Shader.cpp SpriteAnimation.cpp
         Text.cpp TextRasterization.cpp Texture.cpp RenderTarget.cpp RenderTexture.cpp RenderWindow.cpp Transform2D.cpp ResolvedState.cpp ViewMapping.cpp
     PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES
         BitmapFont.cpp
@@ -72,6 +72,7 @@ endif()
 target_sources(${PROJECT_NAME} PUBLIC
     FILE_SET cxx_modules TYPE CXX_MODULES FILES
         AnimationMode.ixx
+        AssetLoader.ixx
         BlendMode.ixx
         Bounds.ixx
         Camera.ixx

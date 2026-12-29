@@ -859,6 +859,25 @@ GPU_TEST_F(Window, WorkerWakesWaitWithoutDispatchingAnInputEvent)
     EXPECT_EQ(delivered, 0);
 }
 
+GPU_TEST_F(Window, AssetLoaderWakesWaitAfterPublishingSuccessAndFailure)
+{
+    ASSERT_TRUE(window().processEvents());
+    const QuietEventQueue quiet;
+    auto loader = fungl::AssetLoader::create();
+    ASSERT_TRUE(loader) << loader.error().message;
+    ASSERT_TRUE(loader->load(test::FontPath()));
+    ASSERT_EQ(window().waitEvents(2s), true);
+    const auto loaded = loader->poll();
+    ASSERT_TRUE(loaded) << loaded.error().message;
+    EXPECT_TRUE(*loaded && std::ranges::equal(**loaded, test::FontData()));
+
+    ASSERT_TRUE(loader->load({}));
+    ASSERT_EQ(window().waitEvents(2s), true);
+    const auto failed = loader->poll();
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().code, fungl::ErrorCode::AssetLoadFailed);
+}
+
 GPU_TEST_F(Window, WaitReportsDeferredRedrawFailureWithoutMoreInput)
 {
     auto other = fungl::Window::create();
