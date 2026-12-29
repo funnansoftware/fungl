@@ -24,14 +24,16 @@ averaged over half a second.
 ## [Pixel Painter](pixelpainter/main.cpp)
 
 Edit the starter rocket or choose **Clear** for a blank 16×16 canvas. The
-checkerboard marks transparent pixels. The live preview shows the artwork
-without the grid.
+checkerboard marks transparent pixels. The live preview shows one image
+without the grid. Switch to a 3 × 3 preview to see how the edges meet when
+the image repeats. Painting along an edge updates all nine tiles.
 
 | Action | Controls |
 | --- | --- |
 | Paint | Select a swatch, then click, tap or drag on the grid. Press **P** to return to the pencil. |
 | Erase | Choose **Eraser** or press **E**. Right-drag to erase temporarily. |
 | Undo | Choose **Undo** or press **Z**. A stroke or Clear counts as one step. The editor keeps up to 32 steps. |
+| Toggle tiled preview | Press **T**, choose **Tile**, or click or tap the preview. The canvas and exported PNG stay 16×16. |
 | Save | Choose **Export PNG** or press **S** to export the 16×16 image with transparency. |
 
 On desktop, exports go to the working directory as `pixel-painter.png`,
@@ -305,8 +307,10 @@ Press Ctrl+C in the terminal to stop the server.
   [uploads that region](../README.md#updating-a-texture) once, even when a
   stroke spans several events. Painting a cell its current color skips the upload.
   Between frames it waits for events, with a timeout while the export message is visible.
-  The [view](pixelpainter/View.cpp) draws the same sprite at two scales using
-  `fungl::RenderState`. The canvas shares its transform with a retained checkerboard.
+  The [view](pixelpainter/View.cpp) shares one [repeating texture](../README.md#filtering-and-wrapping)
+  between the canvas and preview. The canvas shares its transform with a retained
+  checkerboard. The preview draws one sprite with a 16 × 16 or 48 × 48 source
+  rectangle. Switching views requires no texture upload.
   [PNG export](pixelpainter/exportPng.cpp) reads the original image using
   `savePng` on desktop or `encodePng` in the browser.
 - **Meteor Courier** [maps keyboard and gamepad input](meteorcourier/Controls.cpp)

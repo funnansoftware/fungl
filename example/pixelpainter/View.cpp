@@ -55,17 +55,20 @@ namespace
         }
     }
 
-    auto DrawPreview(fungl::Window& window, const Layout& layout, const fungl::Sprite& artwork) -> void
+    auto DrawPreview(fungl::Window& window, const Layout& layout, const fungl::Texture& texture, fungl::TextureRect source) -> void
     {
         constexpr fungl::Color backdrop{.r = 0.24F, .g = 0.25F, .b = 0.38F};
         auto preview = layout.preview;
         preview.radius = static_cast<float>(layout.unit);
         Fill(window, preview, backdrop);
-        const int cellSize = (preview.size.height - (4 * layout.unit)) / CanvasSide;
-        const int length = cellSize * CanvasSide;
+
+        // Fit whole pixels where possible. Even in a tiny window, give each tile the same size.
+        const int available = preview.size.height - (4 * layout.unit);
+        const int step = available < source.width ? source.width / CanvasSide : source.width;
+        const int length = available - (available % step);
         preview.position.x += CenterOffset(preview.size.width - length);
         preview.position.y += CenterOffset(preview.size.height - length);
-        window.draw(artwork, ArtworkView(preview.position, cellSize));
+        window.draw(fungl::Sprite{.texture = texture, .position = preview.position, .size = {.width = length, .height = length}, .source = source});
     }
 
     auto DrawPalette(fungl::Window& window, const Layout& layout, const Painter& painter, int scale) -> void
@@ -168,35 +171,26 @@ auto View::draw(fungl::Window& window, const Layout& layout, const Painter& pain
     save_.text = compact ? "PNG" : action;
     button(layout.save, action == "SAVE ERROR" ? Coral : Mint, save_, Background);
 
-    const fungl::Sprite artwork{.texture = *painter.texture};
     const auto canvas = ArtworkView(layout.canvas.position, layout.canvas.size.width / CanvasSide);
     window.draw(checkerboard_, canvas);
-    window.draw(artwork, canvas);
+    window.draw(fungl::Sprite{.texture = *painter.texture}, canvas);
     DrawGrid(window, layout, painter.hover);
 
-    const fungl::Point heading{.x = layout.preview.position.x, .y = layout.canvas.position.y};
-    preview_.text = compact ? "VIEW" : "LIVE PREVIEW";
-    preview_.position = heading;
+    const std::string_view heading = painter.tiledPreview ? "3X3 PREVIEW" : "16X16 VIEW";
+    preview_.text = compact ? "VIEW" : heading;
+    preview_.position = {.x = layout.preview.position.x, .y = layout.previewToggle.position.y};
     preview_.scale = scale;
     preview_.color = White;
-    window.draw(preview_);
 
-    if (!compact)
+    if (const auto size = preview_.size())
     {
-        dimensions_.text = "16 X 16";
-        dimensions_.position = heading;
-        dimensions_.scale = scale;
-        dimensions_.color = Muted;
-
-        if (const auto size = dimensions_.size())
-        {
-            dimensions_.position.x += static_cast<float>(layout.preview.size.width - size->width);
-        }
-
-        window.draw(dimensions_);
+        preview_.position.y += CenterOffset(layout.previewToggle.size.height - size->height);
     }
 
-    DrawPreview(window, layout, artwork);
+    window.draw(preview_);
+    previewToggle_.text = compact ? "T" : "TILE [T]";
+    button(layout.previewToggle, painter.tiledPreview ? Mint : Panel, previewToggle_, painter.tiledPreview ? Background : White);
+    DrawPreview(window, layout, *painter.texture, painter.previewSource());
 
     constexpr int paletteTop = 41;
     constexpr int paletteLeft = 68;

@@ -80,6 +80,9 @@ namespace
             case Keyboard::Key::E:
                 painter.erasing = true;
                 break;
+            case Keyboard::Key::T:
+                painter.togglePreview();
+                break;
             case Keyboard::Key::Z:
                 painter.undo();
                 break;
@@ -96,7 +99,7 @@ namespace
     {
         if (!painter.texture)
         {
-            auto texture = fungl::Texture::create(painter.image);
+            auto texture = fungl::Texture::create(painter.image, {.wrap = fungl::TextureWrap::Repeat});
 
             if (!texture)
             {
@@ -178,7 +181,7 @@ auto main() -> int
 
     while (window->isOpen())
     {
-        // Upload at most once per frame. The canvas and preview share one sprite.
+        // Upload at most once per frame. The canvas and preview share one texture.
         if (auto uploaded = Upload(painter); !uploaded)
         {
             std::cerr << uploaded.error().message << '\n';

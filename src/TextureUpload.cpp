@@ -12,6 +12,7 @@ import :sdl_deleter;
 import :sdl_error;
 import :size;
 import :texture_rect;
+import :texture_wrap;
 
 namespace fungl::detail
 {
@@ -35,18 +36,17 @@ namespace fungl::detail
         return {};
     }
 
-    // SDL's WebGPU backend derives the row stride from the destination width.
-    // Pad the texture to the transfer pitch and keep the padding outside the UVs.
+    // A native transfer row is aligned to 256 bytes, regardless of the sampled width.
     template <typename T>
         requires(std::same_as<T, Pixel> || std::same_as<T, std::uint8_t>)
     inline constexpr Uint32 TextureWidthAlignment = Uint32{256} / sizeof(T);
 
     template <typename T>
         requires(std::same_as<T, Pixel> || std::same_as<T, std::uint8_t>)
-    [[nodiscard]] extern constexpr auto TextureWidth(int width) noexcept -> Uint32
+    [[nodiscard]] extern constexpr auto AlignedWidth(Uint32 width) noexcept -> Uint32
     {
         constexpr Uint32 alignment = TextureWidthAlignment<T>;
-        return (static_cast<Uint32>(width) + alignment - 1) / alignment * alignment;
+        return (width + alignment - 1) / alignment * alignment;
     }
 
     // The image stride, transfer pitch and destination width can all differ.
@@ -59,12 +59,18 @@ namespace fungl::detail
         Size size;
         TextureRect region;
         std::span<const T> pixels;
+        TextureWrap wrap{TextureWrap::Clamp};
 
         [[nodiscard]] auto width() const noexcept -> Uint32
         {
-            // Only an edit touching the right edge can replace the texture's filter padding.
-            return region.x == size.width - region.width ? TextureWidth<T>(size.width) - static_cast<Uint32>(region.x)
-                                                         : static_cast<Uint32>(region.width);
+            // A repeating sampler would include padding in every tile. Only clamped
+            // textures have padding, refreshed by uploads that reach the right edge.
+            if (wrap == TextureWrap::Clamp && region.x == size.width - region.width)
+            {
+                return AlignedWidth<T>(static_cast<Uint32>(size.width)) - static_cast<Uint32>(region.x);
+            }
+
+            return static_cast<Uint32>(region.width);
         }
 
         [[nodiscard]] auto pitch() const noexcept -> Uint32
@@ -73,7 +79,7 @@ namespace fungl::detail
             // SDL's WebGPU backend reads tightly packed rows and realigns them internally.
             return width();
 #else
-            return TextureWidth<T>(static_cast<int>(width()));
+            return AlignedWidth<T>(width());
 #endif
         }
 
@@ -186,7 +192,7 @@ namespace fungl::detail
     template <typename T>
         requires(std::same_as<T, Pixel> || std::same_as<T, std::uint8_t>)
     [[nodiscard]] extern auto UploadTexture(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, Size size, std::span<const T> pixels,
-                                            ErrorCode code) -> std::expected<GPUTexture, Error>
+                                            ErrorCode code, TextureWrap wrap = TextureWrap::Clamp) -> std::expected<GPUTexture, Error>
     {
         if (auto valid = ValidateTextureSize(size, code); !valid)
         {
@@ -198,11 +204,12 @@ namespace fungl::detail
             return std::unexpected{Error{.code = code, .message = "Pixel data does not match the texture dimensions and format"}};
         }
 
+        const TextureUpload<T> upload{.size = size, .region = {.width = size.width, .height = size.height}, .pixels = pixels, .wrap = wrap};
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
         info.format = std::same_as<T, Pixel> ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : SDL_GPU_TEXTUREFORMAT_R8_UNORM;
         info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
-        info.width = TextureWidth<T>(size.width);
+        info.width = upload.width();
         info.height = static_cast<Uint32>(size.height);
         info.layer_count_or_depth = 1;
         info.num_levels = 1;
@@ -213,7 +220,6 @@ namespace fungl::detail
             return SDLError(code, "SDL_CreateGPUTexture");
         }
 
-        const TextureUpload<T> upload{.size = size, .region = {.width = size.width, .height = size.height}, .pixels = pixels};
         const auto transfer = CreateTextureTransfer(device, upload.bytes(), code);
 
         if (!transfer)

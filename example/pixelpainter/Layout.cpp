@@ -20,8 +20,10 @@ Layout::Layout(fungl::Size size)
     constexpr int canvasSize = CanvasSide * CellSize;
     constexpr int previewTop = 14;
     constexpr fungl::Size previewSize{.width = Width - SidebarLeft, .height = 24};
+    constexpr fungl::Size toggleSize{.width = 17, .height = 3};
     canvas = box(0, CanvasTop, {.width = canvasSize, .height = canvasSize});
     preview = box(SidebarLeft, previewTop, previewSize);
+    previewToggle = box(Width - toggleSize.width, CanvasTop, toggleSize);
 
     constexpr int buttonHeight = 6;
     constexpr int toolTop = Height - buttonHeight;

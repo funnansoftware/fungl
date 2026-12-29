@@ -18,7 +18,7 @@ private:
     fungl::Text clear_;
     fungl::Text save_;
     fungl::Text preview_;
-    fungl::Text dimensions_;
+    fungl::Text previewToggle_;
     fungl::Text palette_;
     fungl::Text pencil_;
     fungl::Text eraser_;

@@ -18,6 +18,7 @@ struct Painter
     std::deque<fungl::Image> history;
     std::size_t selected{RedSwatch};
     bool erasing{};
+    bool tiledPreview{};
     std::optional<int> hover;
     std::optional<int> previous;
     fungl::Pixel ink{};
@@ -25,6 +26,8 @@ struct Painter
     std::string_view status;
     std::chrono::steady_clock::time_point statusUntil;
 
+    [[nodiscard]] auto previewSource() const -> fungl::TextureRect;
+    auto togglePreview() -> void;
     auto undo() -> void;
     auto save() -> void;
     auto endStroke() -> void;
