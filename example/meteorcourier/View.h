@@ -42,7 +42,7 @@ private:
     auto sprite(fungl::TextureRect frame, float diameter, fungl::Point center, float angle = 0) const -> void;
     auto stars() const -> void;
     auto prompt(std::string_view action, float y) -> void;
-    auto title(std::string_view notice) -> void;
+    auto title() -> void;
     auto flight(const Flight& state) -> void;
     auto result(const Flight& state) -> void;
 };

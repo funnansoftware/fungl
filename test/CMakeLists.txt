@@ -129,6 +129,7 @@ target_sources(${discovery_target} PRIVATE
     InputState.test.cpp
     Line.test.cpp
     Mixer.test.cpp
+    Music.test.cpp
     Outline.test.cpp
     Overloaded.test.cpp
     Rectangle.test.cpp

@@ -4,6 +4,21 @@ namespace
 {
     using fungl::audio::Sound;
 
+    auto CycleVolume(int& percent, auto setVolume) -> void
+    {
+        constexpr int step = 25;
+        const int next = percent == 0 ? Effects::FullVolume : percent - step;
+
+        if (auto changed = setVolume(static_cast<float>(next) / Effects::FullVolume))
+        {
+            percent = next;
+        }
+        else
+        {
+            std::cerr << changed.error().message << '\n';
+        }
+    }
+
     // Sweep the pitch while the sound fades. A short attack avoids a click.
     [[nodiscard]] auto Sweep(float startHz, float endHz) -> std::expected<Sound, fungl::Error>
     {
@@ -54,7 +69,95 @@ auto Effects::create() -> std::expected<Effects, fungl::Error>
         return std::unexpected{std::move(impact.error())};
     }
 
-    return Effects{.device = std::move(*device), .pickup = std::move(*pickup), .impact = std::move(*impact)};
+    return Effects{.device = std::move(*device), .pickup = std::move(*pickup), .impact = std::move(*impact), .music = {}};
+}
+
+auto Effects::transition(Flight::Phase before, Flight::Phase after, const std::filesystem::path& track) -> void
+{
+    using enum Flight::Phase;
+
+    if (after == Paused)
+    {
+        device.stopEffects();
+
+        if (music)
+        {
+            music->pause();
+        }
+    }
+    else if (after == Flying && before == Paused)
+    {
+        if (music)
+        {
+            music->resume();
+        }
+    }
+    else if (after == Flying)
+    {
+        // Start each flight at the beginning of the track. Keep both volume settings.
+        device.stopAll();
+
+        if (!std::empty(track))
+        {
+            constexpr float trackGain = 0.25F;
+            auto started = device.playMusic(track, {.loop = true, .volume = trackGain});
+            musicFailed = !started;
+
+            if (started)
+            {
+                music = *started;
+            }
+            else
+            {
+                std::cerr << started.error().message << '\n';
+            }
+        }
+    }
+    else if (music)
+    {
+        device.stopAll();
+        music.reset();
+    }
+}
+
+auto Effects::update(const fungl::InputState& input) -> void
+{
+    using Key = fungl::EventKeyboard::Key;
+
+    if (input.pressed(Key::F))
+    {
+        CycleVolume(effectsPercent, [this](float volume) { return device.setEffectsVolume(volume); });
+    }
+
+    if (!music)
+    {
+        return;
+    }
+
+    if (input.pressed(Key::M))
+    {
+        CycleVolume(musicPercent, [this](float volume) { return device.setMusicVolume(volume); });
+    }
+
+    if (auto updated = device.updateMusic(); !updated)
+    {
+        std::cerr << updated.error().message << '\n';
+        music->stop();
+        music.reset();
+        musicFailed = true;
+    }
+}
+
+auto Effects::status() const -> std::string
+{
+    const auto effects = std::format("F FX {}%", effectsPercent);
+
+    if (music)
+    {
+        return std::format("M MUSIC {}%    {}", musicPercent, effects);
+    }
+
+    return musicFailed ? "WAV ERROR    " + effects : effects;
 }
 
 auto Effects::play(FlightEvents events) -> void

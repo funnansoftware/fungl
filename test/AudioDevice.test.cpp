@@ -51,6 +51,11 @@ UNIT_TEST(AudioDevice, MoveStopAndShutdownLeaveHandlesSafe)
         const auto closed = original->play(*sound);
         ASSERT_FALSE(closed);
         EXPECT_EQ(closed.error().code, fungl::ErrorCode::InvalidOperation);
+        EXPECT_FALSE(original->playMusic("closed.wav"));
+        EXPECT_FALSE(original->updateMusic());
+        EXPECT_FALSE(original->setMusicVolume(1));
+        EXPECT_FALSE(original->setEffectsVolume(1));
+        original->stopEffects();
         device.stopAll();
         EXPECT_FALSE(first->playing());
         auto next = device.play(*sound);

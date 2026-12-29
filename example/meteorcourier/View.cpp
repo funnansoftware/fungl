@@ -62,6 +62,7 @@ View::View(fungl::Window& window, const fungl::Texture& sky, const Ship& ship, c
 auto View::draw(const Flight& state, float time, std::string_view notice) -> void
 {
     time_ = time;
+    notice_.text = notice;
 
     // The window fits and clips the entire playfield, leaving the margins clear.
     window_.clear(Ink);
@@ -70,7 +71,7 @@ auto View::draw(const Flight& state, float time, std::string_view notice) -> voi
 
     if (state.phase == Flight::Phase::Ready)
     {
-        title(notice);
+        title();
     }
     else
     {
@@ -138,7 +139,7 @@ auto View::prompt(std::string_view action, float y) -> void
     label(prompt_, {.x = CenterX, .y = y}, 3, Ink);
 }
 
-auto View::title(std::string_view notice) -> void
+auto View::title() -> void
 {
     constexpr std::array meteors{
         Body{.position = {.x = 1100, .y = 159}, .radius = 58, .spin = 15},
@@ -179,7 +180,6 @@ auto View::title(std::string_view notice) -> void
     window_.draw(ship_.scene());
     prompt("LAUNCH", launchY);
     label(controls_, controls, 2, White);
-    notice_.text = notice;
     label(notice_, status, 2, ship_.custom() ? Mint : Muted);
 }
 
@@ -239,7 +239,10 @@ auto View::flight(const Flight& state) -> void
     }
 
     objective_.text = state.cargo == Game::Capacity ? "FLY TO THE GATE" : "COLLECT CRYSTALS";
-    label(objective_, {.x = CenterX, .y = y}, 3, Mint);
+    constexpr float objectiveY = 23;
+    constexpr float audioY = 53;
+    label(objective_, {.x = CenterX, .y = objectiveY}, 3, Mint);
+    label(notice_, {.x = CenterX, .y = audioY}, 2, Muted);
     sprite(Crystal, crystalSize, {.x = crystalX, .y = y});
     cargo_.text = "CARGO " + std::to_string(state.cargo) + " OF " + std::to_string(Game::Capacity);
     label(cargo_, {.x = cargoX, .y = y}, 3, White);

@@ -5,7 +5,8 @@ public API. Explore the [working examples](example/README.md) to animate
 a bouncing ball, launch fireworks, [pour sand](example/README.md#falling-sand),
 [edit a large document](example/README.md#text-editor) or paint a spaceship and fly it in
 [Meteor Courier](example/README.md#meteor-courier) with optional
-[sound effects](#sound-effects). Try [Push to Talk](example/README.md#push-to-talk)
+[sound effects](#sound-effects) and [streaming music](#streaming-music).
+Try [Push to Talk](example/README.md#push-to-talk)
 to record a short message while playing a test tone. The
 [triangle test](test/Triangle.test.cpp) draws shapes, sprites and multiline
 text in one frame.
@@ -679,10 +680,11 @@ Copies control the same instance. Dropping the handle lets it finish.
 The mixer keeps the samples alive even if the original `Sound` goes away.
 Call `setVolume()` with a linear gain from 0 to 1, or `stop()` to end the
 instance. Changes apply to future blocks. Audio already sent to the hardware
-can still be audible. `playing()` becomes false when the mixer consumes the
-last frame, you stop the instance, or the device closes. Adjusting an ended
-instance returns `InvalidOperation`. Use `device->stopAll()` to silence all
-effects on that device. Moving a device transfers its active playbacks.
+can still be audible. Use `pause()` and `resume()` to keep your position.
+While paused, `paused()` is true and `playing()` is false. Both are false
+after the last frame, a stop or device shutdown. An ended instance ignores
+`resume()` and returns `InvalidOperation` from `setVolume()`. Moving a device
+transfers its active and paused playbacks.
 
 For offline mixing, construct a [`fungl::audio::Mixer`](src/audio/Mixer.ixx)
 and call `play()` as above. Each `mix()` replaces a span of left/right
@@ -690,6 +692,69 @@ and call `play()` as above. Each `mix()` replaces a span of left/right
 `[-1, 1]` and filling unused frames with silence. Use the mixer from one
 thread at a time. The [mixer tests](test/Mixer.test.cpp) run without a
 window or audio device.
+
+## Streaming music
+
+Use `playMusic()` on an [`AudioDevice`](src/audio/AudioDevice.ixx) or an
+offline [`Mixer`](src/audio/Mixer.ixx) to stream a local WAV. Each has one
+music track and any number of effects. A successful start replaces the
+previous track. If opening or buffering the new file fails, the previous
+track keeps playing. [`MusicOptions`](src/audio/MusicOptions.ixx) defaults
+to one pass at full volume.
+
+```cpp
+import std;
+import fungl;
+import fungl.audio;
+
+auto startMusic(fungl::audio::AudioDevice& device, const std::filesystem::path& path)
+    -> std::expected<fungl::audio::Playback, fungl::Error>
+{
+    if (auto result = device.setMusicVolume(0.5F); !result)
+    {
+        return std::unexpected{std::move(result.error())};
+    }
+
+    if (auto result = device.setEffectsVolume(0.8F); !result)
+    {
+        return std::unexpected{std::move(result.error())};
+    }
+
+    return device.playMusic(path, {.loop = true});
+}
+```
+
+Keep the returned playback handle to pause, resume or stop the track.
+Call `updateMusic()` on the same device **once per frame** to read ahead.
+Use a timed event wait while streaming if your application normally sleeps
+until input arrives. For offline mixing, refill before each block.
+
+```cpp
+if (auto updated = device.updateMusic(); !updated)
+{
+    std::cerr << updated.error().message << '\n';
+}
+```
+
+Keep device operations, including updates, moves and destruction, on the
+main thread. File I/O and conversion run there. The device callback consumes
+up to 16,384 queued stereo frames at 48 kHz (about 341 ms). If the queue
+runs dry, effects continue and music resumes at the next frame after a
+refill. A decoding error ends the track and returns `SoundLoadFailed` from
+the update. An update with no track is safe.
+
+Both volume controls accept linear gains from 0 to 1. Each gain multiplies
+the individual playback volume before the mixer sums and clamps the samples.
+The settings apply to current and future sounds. Muting leaves the cursor
+running. Use `stopEffects()` to end effects while music continues, or
+`stopAll()` to end both.
+
+The [decoder](src/audio/MusicStream.cpp) accepts WAV files with 1–8 channels
+at 8–384 kHz. In a browser, open audio on a user action and supply a path
+in the page's virtual filesystem. The [Meteor Courier example](example/README.md#stream-a-local-wav)
+uses `--music track.wav` on desktop or **B** to choose a local WAV in the
+browser. The browser stores the selected file in memory separately from
+the bounded playback queue.
 
 ## Microphone capture
 
@@ -1304,7 +1369,8 @@ remain enabled, and operations such as memory allocation can still throw.
 ## Building
 
 Use CMake 4.5, Ninja and a C++23 compiler with `import std` support. The presets
-use vcpkg to install SDL3, SDL3_image, SDL3_ttf and FreeType for the target, and the
+use vcpkg to install SDL3, SDL3_image, SDL3_ttf, FreeType and `drlibs`
+(`dr_wav.h` for streaming) for the target, and the
 Slang compiler (`shader-slang`) for the build host.
 
 Debug builds turn on SDL's GPU checks, along with the graphics API's validation

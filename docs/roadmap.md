@@ -1,18 +1,20 @@
 # fungl development roadmap
 
-**Starting point** — [Push to Talk](../example/pushtotalk/main.cpp) adds
-[microphone capture](#microphone-capture) alongside the sound effects from
-[PR #25](https://github.com/funnansoftware/fungl/pull/25), merged into
-[`main` at `f90ce78`](https://github.com/funnansoftware/fungl/commit/f90ce78f42e967c8278b9428d4dbda7d1e7955e4).
+**Starting point** — [Meteor Courier](../example/README.md#stream-a-local-wav)
+now streams a looping WAV alongside the effects from
+[PR #25](https://github.com/funnansoftware/fungl/pull/25). [Push to Talk](../example/pushtotalk/main.cpp)
+and [microphone capture](#microphone-capture) landed in
+[PR #26](https://github.com/funnansoftware/fungl/pull/26) on
+[`main` at `6c04661`](https://github.com/funnansoftware/fungl/commit/6c046618a35f3d27ef02e5743f2809dafa401022).
 
-**Next audio PR** — [Stream longer tracks](#audio).
+**Next game PR** — Add [action bindings](#controls-and-animation) to Meteor Courier.
 For a smaller change in the core library, start with [geometry helpers](#1-core-completeness).
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Math, bounds and timing | Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Audio device checks, streaming, controls, animation, assets and texture updates | Push to Talk, Meteor Courier and Pixel Painter |
+| [2. Game readiness](#2-game-readiness) | Audio device checks, controls, animation, assets and texture updates | Push to Talk, Meteor Courier and Pixel Painter |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -66,7 +68,7 @@ the pinned `emsdk` submodule.
 | Events | [Polling, timed or indefinite waits and thread-safe wakeups](../README.md#waiting-for-events) share one pump. [`NativeEvent`](../src/NativeEvent.ixx) lets a library inspect otherwise unrecognized events inside a fallback callback. |
 | Input | [`InputState`](../src/InputState.ixx) provides single-control and list queries for held, pressed and released keys and buttons, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. |
 | Gamepads | Device IDs, connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
-| Audio | Optional [sound effects](../README.md#sound-effects) with WAV and mono sample loading, independent playback controls, offline stereo mixing and concurrent [microphone capture](../README.md#microphone-capture). |
+| Audio | Optional [sound effects](../README.md#sound-effects), [WAV streaming](../README.md#streaming-music), independent playback controls, offline stereo mixing and concurrent [microphone capture](../README.md#microphone-capture). |
 | Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), text input toggling, clipboard text, built-in bitmap text, loadable fonts, measurement and editable multiline [labels](../src/Text.ixx). |
 | Drawing | [Window and texture targets](../README.md#render-targets), shapes, outlines, custom geometry, images, PNG export, sprites, full texture updates, sampling options, blend modes and [fragment shaders](shaders.md). |
 | Scene composition | Immediate drawing, [retained lists](retained-rendering.md), scoped transforms, cameras, viewports, clipping, [pointer mapping](../src/ViewMapping.ixx) and the optional [`fungl.scene` module](../src/scene/Scene.ixx). |
@@ -126,9 +128,15 @@ the pinned `emsdk` submodule.
   once per pickup or damaging collision. Stop them on pause and restart.
 - [ ] Check two rapid pickups, pause, focus loss and restart on speakers
   or headphones. Check browser playback after the first user interaction.
-- [ ] Stream longer tracks with looping, pause, resume and
-  separate music and effects volume. Cover end of stream, device changes,
-  shutdown during playback and browser startup after user interaction.
+- [x] Stream longer [WAV tracks](../README.md#streaming-music) with bounded
+  buffering, looping, pause, resume and separate music and effects volume.
+  [Test](../test/Music.test.cpp) loop boundaries, resampling, recovery after
+  a missed refill, end of stream, replacement and shutdown.
+- [x] Start music on launch in [Meteor Courier](../example/meteorcourier/Effects.cpp).
+  Pause on focus loss, resume from the same position and restart on a new flight.
+- [ ] Switch the default output while streaming and check continuity on
+  speakers and headphones. In a browser, select a WAV with **B**, launch,
+  then check looping, pause, resume and independent **M** and **F** levels.
 
 #### Microphone capture
 

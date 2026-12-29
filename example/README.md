@@ -50,6 +50,8 @@ next flight.
 | Steer | WASD or arrow keys | Left stick or D-pad |
 | Launch, resume or fly again | Space or Enter | Bottom face button (`South`) |
 | Pause or resume | P or Escape | Start |
+| Cycle music volume with a track loaded | M | — |
+| Cycle sound effects volume | F | — |
 
 The game pauses when the window loses focus. Stick movement is proportional
 to how far you push it beyond the dead zone.
@@ -58,6 +60,29 @@ Listen for a rising chirp when you collect a crystal and a low thud when a
 meteor takes a heart. The game [generates both sounds](meteorcourier/Effects.cpp)
 when you launch. Effects can overlap and stop when you pause or restart.
 If audio is unavailable, the game continues silently.
+
+### Stream a local WAV
+
+Pass `--music` with a WAV file to add a looping soundtrack. You can
+also pass a custom ship PNG in the same command.
+
+```powershell
+.\build\windows-debug\example\meteorcourier.exe --music ".\flight.wav"
+```
+
+```sh
+./build/linux-gcc-debug/example/meteorcourier "./ship.png" --music "./flight.wav"
+```
+
+In a browser, press **B** on the launch screen to choose a WAV. The page
+copies the file into its local virtual filesystem. Wait for **WAV SELECTED**
+before launching. No file is uploaded.
+
+Launch to start the track. **M** and **F** lower the corresponding volume
+in 25% steps from full to silent and back to full. The flight display shows
+both levels. Pausing keeps the music position and stops the effects.
+Resuming continues from that position. Each new flight restarts the track
+and keeps your volume settings. A **WAV ERROR** leaves effects available.
 
 ### Fly your Pixel Painter ship
 
@@ -230,7 +255,9 @@ Press Ctrl+C in the terminal to stop the server.
   scale together on resize. The [renderer](meteorcourier/View.cpp) gives each
   of three retained star layers its own camera with `fungl::RenderScope`.
   Both copies of each layer scroll together. The scope ends before the
-  renderer draws the ship.
+  renderer draws the ship. [Effects](meteorcourier/Effects.cpp) calls
+  `AudioDevice::updateMusic()` each frame to refill the stream while
+  crystal and impact sounds play independently.
 - **Push to Talk** [handles key presses and releases](pushtotalk/PushToTalk.cpp)
   in event order. It reads mono samples into a bounded buffer, calculates
   the peak level and plays the finished message through `fungl::audio::AudioDevice`.
