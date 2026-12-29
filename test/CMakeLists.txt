@@ -140,6 +140,7 @@ target_sources(${discovery_target} PRIVATE
     RenderTexture.test.cpp
     Scene.test.cpp
     Sound.test.cpp
+    SpriteAnimation.test.cpp
     Text.test.cpp
     Texture.test.cpp
     Transform2D.test.cpp
@@ -165,6 +166,14 @@ if(TARGET meteorcourier)
         ../example/meteorcourier/Game.cpp
         ../example/meteorcourier/Simulation.cpp
     )
+
+    if(NOT EMSCRIPTEN AND NOT BUILD_SHARED_LIBS)
+        target_sources(fungl-tests PRIVATE
+            Ship.test.cpp
+            ../example/meteorcourier/Artwork.cpp
+            ../example/meteorcourier/Ship.cpp
+        )
+    endif()
 endif()
 
 if(TARGET pixelpainter)

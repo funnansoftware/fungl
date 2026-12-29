@@ -1240,6 +1240,50 @@ before rotation, leaving the pivot in place.
 Textures are limited to 16,384 pixels per dimension
 on native builds and 8,192 on WebGPU. Devices may have lower limits.
 
+### Sprite animation
+
+[`fungl::SpriteAnimation`](src/SpriteAnimation.ixx) selects a source rectangle
+from a sprite sheet. Give each [`SpriteFrame`](src/SpriteFrame.ixx) its own
+duration. For example, [Meteor Courier](example/meteorcourier/Ship.cpp) alternates
+between two 8 × 8 exhaust frames on the same texture.
+
+```cpp
+using namespace std::chrono_literals;
+constexpr std::array frames{
+    fungl::SpriteFrame{.source = {0, 48, 8, 8}, .duration = 80ms},
+    fungl::SpriteFrame{.source = {8, 48, 8, 8}, .duration = 80ms},
+};
+auto exhaust = fungl::SpriteAnimation::create(frames);
+
+if (!exhaust)
+{
+    return std::unexpected{std::move(exhaust.error())};
+}
+
+// In the frame loop, pass the time since the previous update.
+exhaust->advance(elapsed);
+sprite.source = exhaust->source();
+window->draw(sprite);
+```
+
+Create the animation once and keep it across frames. It copies the sequence
+and starts on frame zero. `advance()` accepts `std::chrono::nanoseconds`,
+ignores nonpositive intervals and skips whole cycles on long updates.
+The default `AnimationMode::Loop` selects the second frame at 80 ms and
+returns to the first at 160 ms. `frameIndex()` reports the zero-based index.
+For a retained sprite, update its entry when the source rectangle changes.
+
+- Pass `fungl::AnimationMode::Once` to `create()` to play once. `finished()`
+  becomes true after the last frame's full duration and that frame stays visible.
+- `pause()` freezes playback mid-frame. Keep sampling time while `paused()`
+  so `resume()` excludes the pause. `restart()` plays from frame zero at
+  the current speed, even after a pause or completion.
+- `setSpeed(2.0F)` doubles playback speed for future updates. Check its
+  result before continuing. `getSpeed()` starts at `1.0F`. A nonpositive
+  or nonfinite speed leaves it unchanged and returns `ErrorCode::InvalidAnimation`.
+  Creation returns the same error for an empty sequence, an unknown mode,
+  nonpositive durations or a total duration that overflows nanoseconds.
+
 ## Fonts and text
 
 Create a `Text` and edit its `text` string directly. Each draw records the

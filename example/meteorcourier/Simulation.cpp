@@ -87,7 +87,7 @@ auto Simulation::advance(std::chrono::nanoseconds elapsed, const Actions& action
 
     for (int step = 0; step < frame.steps; ++step)
     {
-        time_ += seconds;
+        ++steps_;
         previousShip_ = state().ship;
         previousBank_ = state().bank;
         const auto changes = game_.update(static_cast<float>(seconds), actions.move);
@@ -106,9 +106,9 @@ auto Simulation::advance(std::chrono::nanoseconds elapsed, const Actions& action
     return events;
 }
 
-auto Simulation::animationTime() const noexcept -> float
+auto Simulation::animationTime() const noexcept -> std::chrono::nanoseconds
 {
-    return static_cast<float>(time_ + (interpolation_ * clock_.step().count()));
+    return std::chrono::round<std::chrono::nanoseconds>(clock_.step() * (static_cast<double>(steps_) + interpolation_));
 }
 
 auto Simulation::renderState() -> const Flight&

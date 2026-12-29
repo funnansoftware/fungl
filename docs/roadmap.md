@@ -1,18 +1,19 @@
 # fungl development roadmap
 
-**Starting point** — Falling Sand and Meteor Courier share a
-[fixed-step clock](../README.md#fixed-step-simulation). Both keep short
-presses between steps and limit catch-up after a stall.
+**Starting point** — Meteor Courier uses [sprite animation](../README.md#sprite-animation)
+for its two-frame exhaust. The [fixed-step clock](../README.md#fixed-step-simulation)
+keeps the flame in sync with flight, including pauses and limited catch-up.
 
-**Next game PR** — Extract [sprite animation](#controls-and-animation)
-from Meteor Courier's two-frame exhaust. Use simulated time to check frame
-durations, looping and pause behavior.
+**Next game PR** — Add [partial texture updates](#rendering-and-scene-tools).
+[Pixel Painter](../example/pixelpainter/main.cpp) uploads the entire canvas
+after an edit. Try uploading just the changed region on a larger canvas and
+verify that the surrounding pixels stay intact.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Audio and controller checks, focus handling, gestures, animation, assets and texture updates | Push to Talk, Meteor Courier and Pixel Painter |
+| [2. Game readiness](#2-game-readiness) | Audio and controller checks, focus handling, gestures, assets and texture updates | Push to Talk, Meteor Courier and Pixel Painter |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -69,7 +70,7 @@ the pinned `emsdk` submodule.
 | Audio | Optional [sound effects](../README.md#sound-effects), [WAV streaming](../README.md#streaming-music), independent playback controls, offline stereo mixing and concurrent [microphone capture](../README.md#microphone-capture). |
 | Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), text input toggling, clipboard text, built-in bitmap text, loadable fonts, measurement and editable multiline [labels](../src/Text.ixx). |
 | Geometry | [Vector math](../README.md#vector-math) on [Point](../src/Point.ixx), [bounds and hit tests](../README.md#bounds-and-hit-tests) and [2D transforms](../src/Transform2D.ixx) with checked inversion. |
-| Timing | [FixedStepClock](../src/FixedStepClock.ixx) turns elapsed time into a bounded step count and an interpolation fraction, independently of presentation. |
+| Timing | [FixedStepClock](../src/FixedStepClock.ixx) turns elapsed time into a bounded step count and an interpolation fraction. [SpriteAnimation](../README.md#sprite-animation) plays timed sprite frames independently of presentation. |
 | Drawing | [Window and texture targets](../README.md#render-targets), shapes, outlines, custom geometry, images, PNG export, sprites, full texture updates, sampling options, blend modes and [fragment shaders](shaders.md). |
 | Scene composition | Immediate drawing, [retained lists](retained-rendering.md), scoped transforms, cameras, viewports, clipping, [pointer mapping](../src/ViewMapping.ixx) and the optional [`fungl.scene` module](../src/scene/Scene.ixx). |
 
@@ -110,7 +111,7 @@ the pinned `emsdk` submodule.
   uses `Rectangle::bounds()` with inclusive left and top edges and exclusive
   right and bottom edges. Tests cover [empty and touching boxes](../test/Bounds.test.cpp),
   [adjacent tiles](../test/Layout.test.cpp) and [camera-mapped pointers](../test/ViewMapping.test.cpp).
-- [x] **Simulation timing.** [FixedStepClock](../src/FixedStepClock.ixx)
+- [x] **[Simulation timing](https://github.com/funnansoftware/fungl/pull/33).** [FixedStepClock](../src/FixedStepClock.ixx)
   reports frame delta, bounded catch-up and interpolation. Pause and resume
   preserve partial steps. Frame pacing stays separate. [Falling Sand](../example/fallingsand/main.cpp)
   runs at 144 Hz and [Meteor Courier](../example/meteorcourier/Simulation.cpp)
@@ -193,10 +194,13 @@ the pinned `emsdk` submodule.
 - [ ] **Touch gestures.** If a sample needs pan, pinch or rotation, build it
   on contact IDs and snapshots first. Verify finger replacement, cancellation
   and duplicate synthetic mouse input before promoting a reusable API.
-- [ ] **Sprite animation.** Generalize [the ship's two-frame exhaust](../example/meteorcourier/Ship.cpp)
-  into sequences of [sprite source rectangles](../src/Sprite.ixx) with frame
-  durations, speed, looping and completion. Test large time steps and pausing.
-  Consider `fungl.animation` once another example uses the same behavior.
+- [x] **Sprite animation.** [SpriteAnimation](../src/SpriteAnimation.ixx)
+  plays [source rectangles with individual durations](../src/SpriteFrame.ixx)
+  in the core `fungl` module. [Simulated time tests](../test/SpriteAnimation.test.cpp)
+  cover speed changes, large steps, looping, pause, completion and restart.
+  [Meteor Courier](../example/meteorcourier/Ship.cpp) switches exhaust frames
+  every 80 ms of simulation time. A [GPU test](../test/Ship.test.cpp) checks
+  the flame colors at the switch, at a repeated timestamp and at the loop boundary.
 
 ### Asset loading
 
@@ -352,9 +356,10 @@ text exactly once. Canceling leaves the document unchanged.
 - [x] Run the Windows GPU suite on Direct3D 12 and Vulkan. The Release unit
   and Vulkan suites passed with controller feedback. The [virtual gamepad
   tests](../test/EventGamepad.test.cpp) also passed on Direct3D 12 in Debug and Release.
-  The Release unit and Direct3D 12 suites passed with vector math, bounds
-  and the fixed-step clock. Pixel Painter and Falling Sand also linked
-  against `fungl.dll`.
+  The Release unit and Direct3D 12 suites passed with vector math, bounds,
+  the fixed-step clock and sprite animation. The [exhaust test](../test/Ship.test.cpp)
+  also passed on Vulkan. Pixel Painter and Falling Sand linked against
+  `fungl.dll`, and the sprite animation unit tests passed against the DLL.
 - [ ] Check the [audio DLL exports](../src/audio/CMakeLists.txt) on Windows.
   With `BUILD_SHARED_LIBS=ON`, linking Meteor Courier in MSVC Release failed
   on the same 15 audio symbols with vector math and on [`main` at `2fa51ff`](https://github.com/funnansoftware/fungl/commit/2fa51ff846b0da2f3d3d953db5f178ce018cca23).
@@ -368,8 +373,9 @@ text exactly once. Canceling leaves the document unchanged.
 - [ ] Run the [WebGPU tests](../README.md#tests) and the examples in a browser.
   Check idle waits, clipboard, file selection, touch and controller behavior.
   Falling Sand and Meteor Courier built for WebAssembly with the fixed-step
-  clock and the Release unit suite passed in Node.js. Check pause and resume
-  after switching tabs, including a launch while a local file is loading.
+  clock. Meteor Courier also built with sprite animation and the Release unit
+  suite passed in Node.js. Check that the exhaust freezes and resumes in
+  phase after switching tabs, including a launch while a local file is loading.
 - [ ] Package an Android sample and run it on a device. Check startup,
   rotation, safe areas, touch, the software keyboard and background/resume.
   [Android CI](../.github/workflows/android.yml) cross-compiles and checks

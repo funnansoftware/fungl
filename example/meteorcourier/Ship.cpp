@@ -4,15 +4,19 @@
 
 namespace
 {
+    using namespace std::chrono_literals;
+
     // Both sprites start as unit squares centered on their own origin.
     constexpr fungl::Size Unit{.width = 1, .height = 1};
     constexpr fungl::Point Center{.x = 0.5F, .y = 0.5F};
-    constexpr fungl::TextureRect Flame{.x = 0, .y = 48, .width = 8, .height = 8};
-    constexpr fungl::TextureRect LongFlame{.x = 8, .y = 48, .width = 8, .height = 8};
+    constexpr std::array Exhaust{
+        fungl::SpriteFrame{.source = {.x = 0, .y = 48, .width = 8, .height = 8}, .duration = 80ms},
+        fungl::SpriteFrame{.source = {.x = 8, .y = 48, .width = 8, .height = 8}, .duration = 80ms},
+    };
 }
 
-Ship::Ship(const fungl::Texture& sheet, bool useCustom)
-    : exhaust_{.texture = sheet, .size = Unit, .source = Flame, .origin = Center}, custom_{useCustom}
+Ship::Ship(const fungl::Texture& sheet, fungl::SpriteAnimation animation, bool useCustom)
+    : exhaust_{.texture = sheet, .size = Unit, .source = animation.source(), .origin = Center}, animation_{std::move(animation)}, custom_{useCustom}
 {
 }
 
@@ -46,8 +50,15 @@ auto Ship::create(const std::filesystem::path& path, const fungl::Texture& sheet
         return std::unexpected{std::move(uploaded.error())};
     }
 
+    auto animation = fungl::SpriteAnimation::create(Exhaust);
+
+    if (!animation)
+    {
+        return std::unexpected{std::move(animation.error())};
+    }
+
     // The root moves both sprites. Draw the hull over the base of the flame.
-    Ship ship{sheet, useCustom};
+    Ship ship{sheet, std::move(*animation), useCustom};
     const auto root = ship.scene_.root();
     auto flame = ship.scene_.add(root, ship.exhaust_);
 
@@ -67,10 +78,12 @@ auto Ship::create(const std::filesystem::path& path, const fungl::Texture& sheet
     return ship;
 }
 
-auto Ship::update(const Flight& state, float time) -> std::expected<void, fungl::Error>
+auto Ship::update(const Flight& state, std::chrono::nanoseconds time) -> std::expected<void, fungl::Error>
 {
-    constexpr float frameTime = 0.08F;
-    const auto frame = std::fmod(time, 2 * frameTime) < frameTime ? Flame : LongFlame;
+    // Simulation time freezes on pause and keeps a replacement ship in phase.
+    animation_.advance(time - previousTime_);
+    previousTime_ = time;
+    const auto frame = animation_.source();
 
     if (frame != exhaust_.source)
     {
@@ -90,7 +103,8 @@ auto Ship::update(const Flight& state, float time) -> std::expected<void, fungl:
     constexpr float titleSize = 110;
     constexpr float flightSize = 72;
     const bool ready = state.phase == Flight::Phase::Ready;
-    const auto center = ready ? fungl::Point{.x = Game::Width / 2, .y = titleY + (bob * std::sin(time * 3))} : state.ship;
+    const auto seconds = std::chrono::duration<float>{time}.count();
+    const auto center = ready ? fungl::Point{.x = Game::Width / 2, .y = titleY + (bob * std::sin(seconds * 3))} : state.ship;
     const float diameter = ready ? titleSize : flightSize;
 
     // Keep the flame a whole number of playfield pixels wide at either ship size.
