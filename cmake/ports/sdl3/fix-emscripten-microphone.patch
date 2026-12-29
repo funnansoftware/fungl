@@ -1,0 +1,95 @@
+--- a/src/audio/emscripten/SDL_emscriptenaudio.c
++++ b/src/audio/emscripten/SDL_emscriptenaudio.c
+@@ -99,13 +99,10 @@
+     MAIN_THREAD_EM_ASM({
+         var SDL3 = Module['SDL3'];
+         if ($0) {
+-            if (SDL3.audio_recording.silenceTimer !== undefined) {
+-                clearInterval(SDL3.audio_recording.silenceTimer);
+-            }
+             if (SDL3.audio_recording.stream !== undefined) {
+                 var tracks = SDL3.audio_recording.stream.getAudioTracks();
+                 for (var i = 0; i < tracks.length; i++) {
+-                    SDL3.audio_recording.stream.removeTrack(tracks[i]);
++                    tracks[i].stop();
+                 }
+             }
+             if (SDL3.audio_recording.scriptProcessorNode !== undefined) {
+@@ -214,42 +211,48 @@
+
+         MAIN_THREAD_EM_ASM({
+             var SDL3 = Module['SDL3'];
++            var recording = SDL3.audio_recording;
++            var stop = function(stream) {
++                stream.getAudioTracks().forEach(function(track) { track.stop(); });
++            };
++            var failed = function() {
++                if (SDL3.audio_recording !== recording) { return; }
++                recording['funglFailed'] = true;
++                if (recording.stream) { stop(recording.stream); }
++            };
+             var have_microphone = function(stream) {
+-                //console.log('SDL audio recording: we have a microphone! Replacing silence callback.');
+-                if (SDL3.audio_recording.silenceTimer !== undefined) {
+-                    clearInterval(SDL3.audio_recording.silenceTimer);
+-                    SDL3.audio_recording.silenceTimer = undefined;
+-                    SDL3.audio_recording.silenceBuffer = undefined
++                /* Permission may arrive after close, even after another open. */
++                if (SDL3.audio_recording !== recording) {
++                    stop(stream);
++                    return;
+                 }
+-                SDL3.audio_recording.mediaStreamNode = SDL3.audioContext.createMediaStreamSource(stream);
+-                SDL3.audio_recording.scriptProcessorNode = SDL3.audioContext.createScriptProcessor($1, $0, 1);
+-                SDL3.audio_recording.scriptProcessorNode.onaudioprocess = function(audioProcessingEvent) {
+-                    if ((SDL3 === undefined) || (SDL3.audio_recording === undefined)) { return; }
++                recording.stream = stream;
++                var track = stream.getAudioTracks()[0];
++                if (!track || track.readyState === 'ended') {
++                    failed();
++                    return;
++                }
++                track.onended = failed;
++                recording.mediaStreamNode = SDL3.audioContext.createMediaStreamSource(stream);
++                recording.scriptProcessorNode = SDL3.audioContext.createScriptProcessor($1, $0, 1);
++                recording.scriptProcessorNode.onaudioprocess = function(audioProcessingEvent) {
++                    if (SDL3.audio_recording !== recording || recording['funglFailed']) { return; }
+                     audioProcessingEvent.outputBuffer.getChannelData(0).fill(0.0);
+-                    SDL3.audio_recording.currentRecordingBuffer = audioProcessingEvent.inputBuffer;
++                    recording.currentRecordingBuffer = audioProcessingEvent.inputBuffer;
+                     dynCall('ip', $2, [$3]);
+                 };
+-                SDL3.audio_recording.mediaStreamNode.connect(SDL3.audio_recording.scriptProcessorNode);
+-                SDL3.audio_recording.scriptProcessorNode.connect(SDL3.audioContext.destination);
+-                SDL3.audio_recording.stream = stream;
++                recording.mediaStreamNode.connect(recording.scriptProcessorNode);
++                recording.scriptProcessorNode.connect(SDL3.audioContext.destination);
++                if (SDL3.audioContext.state === 'suspended') {
++                    SDL3.audioContext.resume().catch(failed);
++                }
+             };
+
+-            var no_microphone = function(error) {
+-                //console.log('SDL audio recording: we DO NOT have a microphone! (' + error.name + ')...leaving silence callback running.');
+-            };
+-
+-            // we write silence to the audio callback until the microphone is available (user approves use, etc).
+-            SDL3.audio_recording.silenceBuffer = SDL3.audioContext.createBuffer($0, $1, SDL3.audioContext.sampleRate);
+-            SDL3.audio_recording.silenceBuffer.getChannelData(0).fill(0.0);
+-            var silence_callback = function() {
+-                SDL3.audio_recording.currentRecordingBuffer = SDL3.audio_recording.silenceBuffer;
+-                dynCall('ip', $2, [$3]);
+-            };
+-
+-            SDL3.audio_recording.silenceTimer = setInterval(silence_callback, ($1 / SDL3.audioContext.sampleRate) * 1000);
+-
+-            if ((navigator.mediaDevices !== undefined) && (navigator.mediaDevices.getUserMedia !== undefined)) {
+-                navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(have_microphone).catch(no_microphone);
++            /* A pending request has no samples. Surface rejection instead of fabricating silence. */
++            try {
++                navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(have_microphone).catch(failed);
++            } catch (error) {
++                failed();
+             }
+         }, device->spec.channels, device->sample_frames, SDL_RecordingAudioThreadIterate, device);
+     } else {

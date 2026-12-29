@@ -1,17 +1,18 @@
 # fungl development roadmap
 
-**Starting point** — [PR #25](https://github.com/funnansoftware/fungl/pull/25)
-adds [overlapping sound effects](#audio) to Meteor Courier on top of
-[`main` at `e607cde`](https://github.com/funnansoftware/fungl/commit/e607cdebbde9c763ca2d1d33ed0c5e2f32b7ba9b).
+**Starting point** — [Push to Talk](../example/pushtotalk/main.cpp) adds
+[microphone capture](#microphone-capture) alongside the sound effects from
+[PR #25](https://github.com/funnansoftware/fungl/pull/25), merged into
+[`main` at `f90ce78`](https://github.com/funnansoftware/fungl/commit/f90ce78f42e967c8278b9428d4dbda7d1e7955e4).
 
-**Next audio PR** — [Capture microphone input](#microphone-capture).
+**Next audio PR** — [Stream longer tracks](#audio).
 For a smaller change in the core library, start with [geometry helpers](#1-core-completeness).
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Math, bounds and timing | Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Microphone capture, streaming, controls, animation, assets and texture updates | Meteor Courier and Pixel Painter |
+| [2. Game readiness](#2-game-readiness) | Audio device checks, streaming, controls, animation, assets and texture updates | Push to Talk, Meteor Courier and Pixel Painter |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -65,7 +66,7 @@ the pinned `emsdk` submodule.
 | Events | [Polling, timed or indefinite waits and thread-safe wakeups](../README.md#waiting-for-events) share one pump. [`NativeEvent`](../src/NativeEvent.ixx) lets a library inspect otherwise unrecognized events inside a fallback callback. |
 | Input | [`InputState`](../src/InputState.ixx) provides single-control and list queries for held, pressed and released keys and buttons, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. |
 | Gamepads | Device IDs, connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
-| Audio | Optional [sound effects](../README.md#sound-effects) with WAV and mono sample loading, independent playback controls and offline stereo mixing. |
+| Audio | Optional [sound effects](../README.md#sound-effects) with WAV and mono sample loading, independent playback controls, offline stereo mixing and concurrent [microphone capture](../README.md#microphone-capture). |
 | Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), text input toggling, clipboard text, built-in bitmap text, loadable fonts, measurement and editable multiline [labels](../src/Text.ixx). |
 | Drawing | [Window and texture targets](../README.md#render-targets), shapes, outlines, custom geometry, images, PNG export, sprites, full texture updates, sampling options, blend modes and [fragment shaders](shaders.md). |
 | Scene composition | Immediate drawing, [retained lists](retained-rendering.md), scoped transforms, cameras, viewports, clipping, [pointer mapping](../src/ViewMapping.ixx) and the optional [`fungl.scene` module](../src/scene/Scene.ixx). |
@@ -131,21 +132,21 @@ the pinned `emsdk` submodule.
 
 #### Microphone capture
 
-Start with a push-to-talk example. Hold a key to record a short message,
-show a live level meter, then release to stop and play the message back.
-
-- [ ] Add opt-in recording to `fungl.audio`. Open the default microphone or
-  choose an input device. Request permission only after a user action.
-  Denial or missing hardware must leave windows and playback usable.
-- [ ] Deliver bounded blocks of PCM samples while effects play. Define sample
-  rate, channels, buffer ownership, overflow reporting and callback lifetime.
-  Stop capture on release, focus loss or shutdown in the example.
-- [ ] Test with synthetic input, including simultaneous playback, cancellation,
-  device removal and reopening. Check permission prompts, latency and device
-  changes with a real microphone on desktop, Android and in a browser.
-- [ ] Document how a voice chat application can pass samples to a separate
-  communications library and play incoming audio. Keep voice encoding,
-  network transport and echo cancellation outside the initial capture API.
+- [x] Open the default microphone or a selected [recording device](../src/audio/RecordingDevice.ixx)
+  on user request. Read bounded blocks of 48 kHz mono samples and report
+  overflow while effects play.
+- [x] Show a live meter in [Push to Talk](../example/pushtotalk/PushToTalk.cpp).
+  Hold **Space** to record, press **T** to test simultaneous playback and
+  release **Space** to replay. Cancel on **Escape**, focus loss or shutdown.
+- [x] Test [capture and playback](../test/Microphone.test.cpp),
+  [sample order, overflow, disconnect and reopening](../test/MicrophoneStream.test.cpp)
+  and [cancellation](../test/PushToTalk.test.cpp) with synthetic input.
+- [x] Document [sample ownership and voice chat integration](../README.md#microphone-capture).
+  Keep encoding, transport and echo cancellation in the communications library.
+- [ ] Check permission prompts, refusal, latency and device changes with a
+  real microphone on desktop, Android and in a browser. Verify that playback
+  continues after denial or unplugging. In a browser, release **Space**
+  before granting access and confirm the microphone indicator turns off.
 
 ### Controls and animation
 

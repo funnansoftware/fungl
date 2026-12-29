@@ -31,7 +31,8 @@ export namespace fungl
         InvalidShaderParameters,
         IncompatibleShader,
         SoundLoadFailed,
-        AudioPlaybackFailed
+        AudioPlaybackFailed,
+        AudioCaptureFailed
     };
 
     struct Error
