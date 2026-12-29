@@ -41,10 +41,11 @@ namespace fungl::detail
 
 namespace fungl
 {
-    struct RenderWindow::Surface : detail::RenderSurface, std::enable_shared_from_this<Surface>
+    struct RenderWindow::Surface : detail::RenderSurface
     {
         detail::ClaimedWindow window;
         const SDL_WindowID id{SDL_GetWindowID(window.get())};
+        std::weak_ptr<Surface> watchTarget;
         std::shared_ptr<EventHandler> handler;
         std::vector<Event> events;
         std::expected<void, Error> redrawResult;
@@ -162,7 +163,8 @@ namespace fungl
                 return true;
             }
 
-            const auto surface = target->weak_from_this().lock();
+            // Keep the surface alive if the redraw handler replaces its window.
+            const auto surface = target->watchTarget.lock();
 
             if (!surface)
             {

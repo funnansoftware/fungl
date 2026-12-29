@@ -42,16 +42,27 @@ auto main() -> int
             }
         });
 
-    auto target = fungl::RenderTexture::create({512, 512});
-    target->clear({.r = 0.5F, .g = 0.5F, .b = 0.5F});
+    constexpr fungl::Size targetSize{.width = 512, .height = 512};
+    constexpr fungl::Size previewSize{.width = 128, .height = 128};
+    constexpr fungl::Color background{.r = 0.5F, .g = 0.5F, .b = 0.5F};
+    auto target = fungl::RenderTexture::create(targetSize);
 
-    const auto [tx, ty] = *target->size() / 2;
-    const auto tcenter = fungl::Transform2D::translation({.x = static_cast<float>(tx), .y = static_cast<float>(ty)});
+    if (!target)
+    {
+        return fail(target.error());
+    }
 
-    std::ignore = scene.setTransform(root, tcenter);
+    target->clear(background);
+    const auto [tx, ty] = targetSize / 2;
+    const auto targetCenter = fungl::Transform2D::translation({.x = static_cast<float>(tx), .y = static_cast<float>(ty)});
+    std::ignore = scene.setTransform(root, targetCenter);
 
     target->draw(scene);
-    std::ignore = target->display();
+
+    if (auto displayed = target->display(); !displayed)
+    {
+        return fail(displayed.error());
+    }
 
     while (window->isOpen())
     {
@@ -59,19 +70,26 @@ auto main() -> int
 
         window->clear();
 
-        const auto [x, y] = *window->size() / 2;
+        const auto size = window->size();
+
+        if (!size)
+        {
+            return fail(size.error());
+        }
+
+        const auto [x, y] = *size / 2;
         const auto center = fungl::Transform2D::translation({.x = static_cast<float>(x), .y = static_cast<float>(y)});
         std::ignore = scene.setTransform(root, center);
 
         window->draw(scene);
 
         window->statePush({.transform = fungl::Transform2D::translation({
-                               .x = static_cast<float>(window->size()->width - 128),
+                               .x = static_cast<float>(size->width - previewSize.width),
                                .y = 0.0F,
                            })});
         window->draw(fungl::Sprite{
             .texture = target->texture(),
-            .size = {128, 128},
+            .size = previewSize,
         });
 
         window->statePop();

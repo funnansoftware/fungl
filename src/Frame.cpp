@@ -125,50 +125,52 @@ namespace fungl::detail
             return !layer.views->finalOnly || (&layer == &submitted().back() && std::empty(SubmittedTriangles(immediate)));
         }
 
+        // The same retained list can be valid on one target and sample its own output on another.
+        // Limit target-specific checks to the prefix before the first recorded failure.
+        [[nodiscard]] static auto checkBindings(ShaderTarget target, const TextureResource* output, const auto& runs,
+                                                std::span<const TextureRun> textures, std::size_t limit) -> std::expected<void, Error>
+        {
+            auto feedback = limit;
+
+            if (output != nullptr)
+            {
+                const auto found = std::ranges::find(textures, output, &TextureRun::texture);
+
+                if (found != std::end(textures))
+                {
+                    feedback = std::min(limit, found->firstTriangle);
+                }
+            }
+
+            for (const auto& run : runs)
+            {
+                if (run.firstTriangle >= limit || run.firstTriangle > feedback)
+                {
+                    break;
+                }
+
+                const auto* binding = ShaderAccess::get(run.shader);
+
+                if (binding != nullptr && binding->program->target != target)
+                {
+                    return std::unexpected{
+                        Error{.code = ErrorCode::IncompatibleShader, .message = "Shader format does not match this render target"}};
+                }
+            }
+
+            if (feedback < limit)
+            {
+                return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "A render texture cannot sample itself"}};
+            }
+
+            return {};
+        }
+
         [[nodiscard]] auto status(ShaderTarget target, const TextureResource* output) -> std::expected<void, Error>
         {
-            // The same retained list can be valid on one target and sample its own output on another.
-            // Limit target-specific checks to the prefix before the first recorded failure.
-            const auto checkBindings = [&](const auto& runs, std::span<const TextureRun> textures, std::size_t limit) -> std::expected<void, Error>
-            {
-                auto feedback = limit;
-
-                if (output != nullptr)
-                {
-                    const auto found = std::ranges::find(textures, output, &TextureRun::texture);
-
-                    if (found != std::end(textures))
-                    {
-                        feedback = std::min(limit, found->firstTriangle);
-                    }
-                }
-
-                for (const auto& run : runs)
-                {
-                    if (run.firstTriangle >= limit || run.firstTriangle > feedback)
-                    {
-                        break;
-                    }
-
-                    const auto* binding = ShaderAccess::get(run.shader);
-
-                    if (binding != nullptr && binding->program->target != target)
-                    {
-                        return std::unexpected{
-                            Error{.code = ErrorCode::IncompatibleShader, .message = "Shader format does not match this render target"}};
-                    }
-                }
-
-                if (feedback < limit)
-                {
-                    return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "A render texture cannot sample itself"}};
-                }
-
-                return {};
-            };
             const auto checkImmediate = [&](const DrawList& list) -> std::expected<void, Error>
             {
-                if (auto result = checkBindings(ClipRuns(list), TextureRuns(list), ErrorTriangle(list)); !result)
+                if (auto result = checkBindings(target, output, ClipRuns(list), TextureRuns(list), ErrorTriangle(list)); !result)
                 {
                     return result;
                 }
@@ -198,7 +200,7 @@ namespace fungl::detail
                     limit = std::min(limit, layer.views->errorTriangle);
                 }
 
-                if (auto result = checkBindings(ranges, layout.textures, limit); !result)
+                if (auto result = checkBindings(target, output, ranges, layout.textures, limit); !result)
                 {
                     return result;
                 }

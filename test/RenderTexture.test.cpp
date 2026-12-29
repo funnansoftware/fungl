@@ -14,9 +14,12 @@ namespace
 UNIT_TEST(RenderTexture, RejectsInvalidDimensionsBeforeInitializingVideo)
 {
     constexpr auto oversized = std::numeric_limits<int>::max();
+    constexpr std::array invalidSizes{
+        fungl::Size{.width = 0, .height = 8},  fungl::Size{.width = 8, .height = 0},         fungl::Size{.width = -1, .height = 8},
+        fungl::Size{.width = 8, .height = -1}, fungl::Size{.width = oversized, .height = 1}, fungl::Size{.width = 1, .height = oversized},
+    };
 
-    for (const auto size :
-         {fungl::Size{0, 8}, fungl::Size{8, 0}, fungl::Size{-1, 8}, fungl::Size{8, -1}, fungl::Size{oversized, 1}, fungl::Size{1, oversized}})
+    for (const auto size : invalidSizes)
     {
         const auto rejected = fungl::RenderTexture::create(size);
         ASSERT_FALSE(rejected);
@@ -28,11 +31,12 @@ UNIT_TEST(RenderTexture, RejectsInvalidDimensionsBeforeInitializingVideo)
 UNIT_TEST(RenderTexture, RejectsUnknownFilterAndWrapBeforeInitializingVideo)
 {
     constexpr std::uint8_t unknown = 7;
+    constexpr fungl::Size size{.width = 8, .height = 8};
 
     for (const auto options : {fungl::TextureOptions{.filter = std::bit_cast<fungl::TextureFilter>(unknown)},
                                fungl::TextureOptions{.wrap = std::bit_cast<fungl::TextureWrap>(unknown)}})
     {
-        const auto rejected = fungl::RenderTexture::create({8, 8}, options);
+        const auto rejected = fungl::RenderTexture::create(size, options);
         ASSERT_FALSE(rejected);
         EXPECT_EQ(rejected.error().code, fungl::ErrorCode::TextureCreationFailed);
     }
@@ -87,7 +91,8 @@ GPU_TEST(RenderTexture, ATextureCopyCannotOverwriteTheTarget)
 
 GPU_TEST(RenderTexture, RejectsSamplingItsOwnOutputAndRecovers)
 {
-    auto target = fungl::RenderTexture::create({.width = 16, .height = 8});
+    constexpr fungl::Size size{.width = 16, .height = 8};
+    auto target = fungl::RenderTexture::create(size);
     ASSERT_TRUE(target) << target.error().message;
     const fungl::Sprite sprite{.texture = target->texture()};
     fungl::RenderList list;

@@ -168,6 +168,8 @@ namespace fungl
             return std::unexpected{std::move(dimensions.error())};
         }
 
+        surface->watchTarget = surface;
+
         if (!SDL_AddEventWatch(Surface::watch, surface.get()))
         {
             return detail::SDLError(ErrorCode::WindowCreationFailed, "SDL_AddEventWatch");

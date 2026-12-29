@@ -304,13 +304,13 @@ GPU_TEST(Scene, RenderTextureMatchesDirectDrawingWithTextAndMixedSprites)
     for (auto&& [index, texture, color] : std::views::zip(std::views::iota(0), textures, colors))
     {
         const auto x = Column(index);
-        ASSERT_TRUE(scene.add(scene.root(), fungl::Sprite{.texture = texture, .position = {x, FirstRow}, .size = StarSize}));
+        ASSERT_TRUE(scene.add(scene.root(), fungl::Sprite{.texture = texture, .position = {.x = x, .y = FirstRow}, .size = StarSize}));
         reference->draw(Star(x, FirstRow, color));
     }
 
     fungl::Text label;
     label.text = "RenderTexture";
-    label.position = {Column(0), SecondRow};
+    label.position = {.x = Column(0), .y = SecondRow};
     layer->draw(scene);
     layer->draw(label);
     ASSERT_TRUE(layer->display());

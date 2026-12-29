@@ -19,7 +19,7 @@ namespace fungl::detail
         [[nodiscard]] auto texture() const noexcept -> const TextureResource*
         {
             const auto* resource = std::get_if<std::shared_ptr<const TextureResource>>(&source);
-            return resource ? resource->get() : nullptr;
+            return resource != nullptr ? resource->get() : nullptr;
         }
 
         [[nodiscard]] auto sameSource(const TextureRun& other) const noexcept -> bool
