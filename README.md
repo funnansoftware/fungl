@@ -432,6 +432,15 @@ settings and readings intact. Setting or clearing dead zones immediately
 recalculates affected axes from their last readings and records any
 changes this frame.
 
+For an example of [keyboard and gamepad action bindings](example/README.md#action-bindings),
+see [Meteor Courier's controls](example/meteorcourier/Controls.cpp).
+The game reads one [action snapshot](example/meteorcourier/Actions.h)
+after polling. Held keys, D-pad buttons and filtered stick axes steer the
+ship. Presses from the keyboard or any connected pad can launch or pause
+a flight. A quick tap still counts if the control is released before the
+poll finishes. The example keeps its [bindings](example/meteorcourier/Bindings.h)
+and choice of steering gamepad outside the window's event pump.
+
 `input.touches()` returns a read-only span of active fingers. Each
 [TouchState](src/TouchState.ixx) holds the latest `position` and
 `pressure`, the accumulated movement `delta` and the `synthetic` flag.

@@ -147,7 +147,9 @@ target_sources(${discovery_target} PRIVATE
 
 if(TARGET meteorcourier)
     target_sources(${discovery_target} PRIVATE
+        Controls.test.cpp
         Game.test.cpp
+        ../example/meteorcourier/Controls.cpp
         ../example/meteorcourier/Game.cpp
     )
 endif()

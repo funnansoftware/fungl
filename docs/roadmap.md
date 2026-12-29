@@ -1,20 +1,18 @@
 # fungl development roadmap
 
-**Starting point** — [Meteor Courier](../example/README.md#stream-a-local-wav)
-now streams a looping WAV alongside the effects from
-[PR #25](https://github.com/funnansoftware/fungl/pull/25). [Push to Talk](../example/pushtotalk/main.cpp)
-and [microphone capture](#microphone-capture) landed in
-[PR #26](https://github.com/funnansoftware/fungl/pull/26) on
-[`main` at `6c04661`](https://github.com/funnansoftware/fungl/commit/6c046618a35f3d27ef02e5743f2809dafa401022).
+**Starting point** — Meteor Courier now uses [keyboard and gamepad action bindings](../example/README.md#action-bindings).
+[Streaming music](../README.md#streaming-music) landed in
+[PR #27](https://github.com/funnansoftware/fungl/pull/27) on
+[`main` at `fe8698d`](https://github.com/funnansoftware/fungl/commit/fe8698defc560e5b25879d48ee66c006e095e6b0).
 
-**Next game PR** — Add [action bindings](#controls-and-animation) to Meteor Courier.
+**Next game PR** — Add [controller information and capability queries](#controls-and-animation).
 For a smaller change in the core library, start with [geometry helpers](#1-core-completeness).
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Math, bounds and timing | Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Audio device checks, controls, animation, assets and texture updates | Push to Talk, Meteor Courier and Pixel Painter |
+| [2. Game readiness](#2-game-readiness) | Audio device checks, controller feedback, gestures, animation, assets and texture updates | Push to Talk, Meteor Courier and Pixel Painter |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -119,7 +117,7 @@ the pinned `emsdk` submodule.
 
 ### Audio
 
-- [x] Load short effects from WAV bytes, a file or mono samples in the
+- [x] Load [short effects](https://github.com/funnansoftware/fungl/pull/25) from WAV bytes, a file or mono samples in the
   optional [`fungl.audio` module](../src/audio/Module.ixx). Play overlapping
   copies with independent volume and stop controls. Keep windows independent
   of the output device. Test [mixing and completion](../test/Mixer.test.cpp)
@@ -140,7 +138,7 @@ the pinned `emsdk` submodule.
 
 #### Microphone capture
 
-- [x] Open the default microphone or a selected [recording device](../src/audio/RecordingDevice.ixx)
+- [x] [Open the default microphone](https://github.com/funnansoftware/fungl/pull/26) or a selected [recording device](../src/audio/RecordingDevice.ixx)
   on user request. Read bounded blocks of 48 kHz mono samples and report
   overflow while effects play.
 - [x] Show a live meter in [Push to Talk](../example/pushtotalk/PushToTalk.cpp).
@@ -158,12 +156,17 @@ the pinned `emsdk` submodule.
 
 ### Controls and animation
 
-- [ ] **Action bindings.** Start with Move, Start and Pause in
-  [Meteor Courier's controls](../example/meteorcourier/Controls.cpp).
-  Bind keys, buttons and filtered axes to the same action. Decide how to
-  rebind controls, assign devices to players and save mappings. Test two
-  bindings held together, opposite directions, a one-frame tap, stick drift,
-  focus changes and disconnects. Keep game-specific policy outside the pump.
+- [x] **Action bindings.** Map keyboard and gamepad input to movement, start,
+  pause and volume commands in [Meteor Courier](../example/meteorcourier/Controls.cpp).
+  One player shares the keyboard and pads. The last pad used for steering
+  supplies the filtered stick axes and directional buttons. Replace the
+  [layout](../example/meteorcourier/Bindings.h) in memory between polls.
+  Keep persistence and player assignment in the application.
+  [Tests](../test/Controls.test.cpp) cover simultaneous inputs, opposite
+  directions, quick taps, drift, handoffs, remapping, focus and disconnects.
+- [ ] Check flight controls and volume with physical gamepads on desktop
+  and in a browser. Verify that a second pad can pause without taking over
+  steering, then unplug the steering pad while moving.
 - [ ] **Controller information and feedback.** Add device names, supported
   controls and capability queries before rumble. Use [gamepad IDs](../src/EventGamepad.ixx)
   and the backend handles in [Context.cpp](../src/Context.cpp). Test stale

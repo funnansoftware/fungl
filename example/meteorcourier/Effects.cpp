@@ -1,5 +1,7 @@
 #include "Effects.h"
 
+#include "Actions.h"
+
 namespace
 {
     using fungl::audio::Sound;
@@ -120,11 +122,9 @@ auto Effects::transition(Flight::Phase before, Flight::Phase after, const std::f
     }
 }
 
-auto Effects::update(const fungl::InputState& input) -> void
+auto Effects::update(const Actions& actions) -> void
 {
-    using Key = fungl::EventKeyboard::Key;
-
-    if (input.pressed(Key::F))
+    if (actions.effectsVolume)
     {
         CycleVolume(effectsPercent, [this](float volume) { return device.setEffectsVolume(volume); });
     }
@@ -134,7 +134,7 @@ auto Effects::update(const fungl::InputState& input) -> void
         return;
     }
 
-    if (input.pressed(Key::M))
+    if (actions.musicVolume)
     {
         CycleVolume(musicPercent, [this](float volume) { return device.setMusicVolume(volume); });
     }
@@ -150,11 +150,11 @@ auto Effects::update(const fungl::InputState& input) -> void
 
 auto Effects::status() const -> std::string
 {
-    const auto effects = std::format("F FX {}%", effectsPercent);
+    const auto effects = std::format("F OR RB  FX {}%", effectsPercent);
 
     if (music)
     {
-        return std::format("M MUSIC {}%    {}", musicPercent, effects);
+        return std::format("M OR LB  MUSIC {}%    {}", musicPercent, effects);
     }
 
     return musicFailed ? "WAV ERROR    " + effects : effects;

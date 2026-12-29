@@ -111,16 +111,14 @@ namespace
         return "CUSTOM SHIP   L TO RELOAD";
     }
 
-    auto ApplyControls(Game& game, Controls& controls, const fungl::InputState& input) -> void
+    auto ApplyControls(Game& game, const Actions& actions) -> void
     {
-        using Key = fungl::EventKeyboard::Key;
-
-        if (controls.takePause() || input.pressed(Key::P) || input.pressed(Key::Escape))
+        if (actions.pause)
         {
             game.pause();
         }
 
-        if (controls.takeStart() || input.pressed(Key::Space) || input.pressed(Key::Enter))
+        if (actions.start)
         {
             game.start();
         }
@@ -143,7 +141,7 @@ namespace
     }
 
     [[nodiscard]] auto UpdateEffects(std::optional<Effects>& effects, Flight::Phase before, Flight::Phase after, FlightEvents events,
-                                     const std::filesystem::path& track, const fungl::InputState& input) -> std::string
+                                     const std::filesystem::path& track, const Actions& actions) -> std::string
     {
         // Wait for the player to launch before opening audio in a browser.
         if (!effects && before != after && after == Flight::Phase::Flying)
@@ -168,7 +166,7 @@ namespace
             effects->transition(before, after, track);
         }
 
-        effects->update(input);
+        effects->update(actions);
         effects->play(events);
         return effects->status();
     }
@@ -191,8 +189,9 @@ try
         return 1;
     }
 
-    constexpr float leftStickDeadZone = 0.2F;
-    auto window = fungl::Window::create({.logicalSize = Game::Playfield, .gamepadDeadZones = {.leftStick = leftStickDeadZone}});
+    constexpr float stickDeadZone = 0.2F;
+    auto window =
+        fungl::Window::create({.logicalSize = Game::Playfield, .gamepadDeadZones = {.leftStick = stickDeadZone, .rightStick = stickDeadZone}});
 
     if (!window)
     {
@@ -255,16 +254,16 @@ try
             break;
         }
 
-        const auto& input = window->input();
+        const auto actions = controls.read(window->input());
         const bool ready = game.state().phase == Flight::Phase::Ready;
-        const bool loadRequested = ready && input.pressed(fungl::EventKeyboard::Key::L);
+        const bool loadRequested = ready && actions.loadShip;
 
 #ifdef __EMSCRIPTEN__
         if (loadRequested)
         {
             chooseFile(false);
         }
-        else if (ready && input.pressed(fungl::EventKeyboard::Key::B))
+        else if (ready && actions.chooseMusic)
         {
             chooseFile(true);
         }
@@ -305,11 +304,11 @@ try
 
         if (!loading)
         {
-            ApplyControls(game, controls, input);
+            ApplyControls(game, actions);
         }
 
-        const auto events = Advance(game, controls.direction(input), previous, time);
-        const auto status = UpdateEffects(effects, previousPhase, game.state().phase, events, track, input);
+        const auto events = Advance(game, actions.move, previous, time);
+        const auto status = UpdateEffects(effects, previousPhase, game.state().phase, events, track, actions);
 
         if (auto animated = ship->update(game.state(), time); !animated)
         {
