@@ -92,6 +92,34 @@ namespace
         ExpectPixel(image, BeforeStep, RampY, Black);
         ExpectPixel(image, AfterStep, RampY, White);
     }
+
+    // The source image and the 65-texel patch have different row pitches.
+    constexpr fungl::Size Canvas{.width = 193, .height = test::CaptureSize.height / 2};
+    constexpr fungl::TextureRect Patch{.x = 63, .y = 24, .width = 65, .height = 3};
+    constexpr fungl::TextureRect Corner{.x = Canvas.width - 1, .y = Canvas.height - 1, .width = 1, .height = 1};
+
+    auto ExpectPatches(const fungl::Image& frame, int top) -> void
+    {
+        constexpr int left = Patch.x;
+        constexpr int right = left + Patch.width - 1;
+        const int first = top + Patch.y;
+        const int last = first + Patch.height - 1;
+        ExpectPixel(frame, left, first, White);
+        ExpectPixel(frame, right, first, Green);
+        ExpectPixel(frame, left, first + 1, Green);
+        ExpectPixel(frame, right, first + 1, Black);
+        ExpectPixel(frame, left, last, Green);
+        ExpectPixel(frame, right, last, Green);
+
+        ExpectPixel(frame, left - 1, first, Red);
+        ExpectPixel(frame, right + 1, last, Red);
+        ExpectPixel(frame, left, first - 1, Red);
+        ExpectPixel(frame, right, last + 1, Red);
+        ExpectPixel(frame, Corner.x - 1, top + Corner.y, Red);
+        ExpectPixel(frame, Corner.x, top + Corner.y, White);
+        ExpectPixel(frame, 0, top, Blue);
+        ExpectPixel(frame, 1, top, Red);
+    }
 }
 
 GPU_TEST(TextureRendering, UpdateChangesImmediateAndRetainedSprites)
@@ -162,6 +190,48 @@ GPU_TEST(TextureRendering, UpdateShowsInFramesRecordedEarlier)
     SaveOnFailure(*replayed, "replayed");
 }
 
+GPU_TEST(TextureRendering, PartialUpdatesPreserveSurroundingPixelsAcrossSharedSprites)
+{
+    auto window = fungl::Window::create();
+    ASSERT_TRUE(window) << window.error().message;
+    auto image = fungl::Image::create(Canvas, Red);
+    ASSERT_TRUE(image) << image.error().message;
+    auto texture = fungl::Texture::create(*image);
+    ASSERT_TRUE(texture) << texture.error().message;
+    auto copy = *texture;
+    fungl::RenderList list;
+    std::ignore = list.add(fungl::Sprite{.texture = *texture, .position = {.y = static_cast<float>(Canvas.height)}});
+    window->clear(ClearColor);
+    window->draw(fungl::Sprite{.texture = copy});
+    window->draw(list);
+
+    // Grow the transfer buffer from a single pixel to the larger patch below.
+    image->pixels().front() = Blue;
+    ASSERT_TRUE(copy.update(*image, {.width = 1, .height = 1}));
+
+    // Every pixel outside the patch differs from the texture. Mark two rows to expose stride and offset errors.
+    std::ranges::fill(image->pixels(), Green);
+    ASSERT_TRUE(image->setPixel(Patch.x, Patch.y, White));
+    ASSERT_TRUE(image->setPixel(Patch.x + Patch.width - 1, Patch.y + 1, Black));
+    ASSERT_TRUE(texture->update(*image, Patch));
+
+    // Reuse the staging buffer before presenting. The second upload must preserve the first.
+    std::ranges::fill(image->pixels(), White);
+    ASSERT_TRUE(copy.update(*image, Corner));
+
+    // Reject the whole edit, including the valid pixel immediately left of the corner.
+    constexpr fungl::TextureRect overrun{.x = Corner.x - 1, .y = Corner.y, .width = 3, .height = 1};
+    const auto rejected = copy.update(*image, overrun);
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code, fungl::ErrorCode::InvalidImage);
+
+    const auto frame = Present(*window);
+    ASSERT_TRUE(frame) << frame.error().message;
+    ExpectPatches(*frame, 0);
+    ExpectPatches(*frame, Canvas.height);
+    SaveOnFailure(*frame, "partial");
+}
+
 GPU_TEST(TextureRendering, LinearFilteringInterpolatesWhereNearestSteps)
 {
     auto window = fungl::Window::create();
@@ -190,7 +260,7 @@ GPU_TEST(TextureRendering, LinearFilteringKeepsTheRightEdgeOpaque)
     auto window = fungl::Window::create();
     ASSERT_TRUE(window) << window.error().message;
     constexpr fungl::Pixel orange{.r = 200, .g = 100, .b = 50};
-    const auto texture = Solid(orange, {.filter = fungl::TextureFilter::Linear});
+    auto texture = Solid(orange, {.filter = fungl::TextureFilter::Linear});
     ASSERT_TRUE(texture) << texture.error().message;
     constexpr int scale = 16;
     constexpr fungl::Size size{.width = SolidSize.width * scale, .height = SolidSize.height * scale};
@@ -208,6 +278,17 @@ GPU_TEST(TextureRendering, LinearFilteringKeepsTheRightEdgeOpaque)
 
     ExpectPixel(*frame, size.width, size.height / 2, Blue);
     SaveOnFailure(*frame, "edge");
+
+    // The padding beyond the last column must follow its new color on the next redraw.
+    constexpr fungl::TextureRect column{.x = SolidSize.width - 1, .width = 1, .height = SolidSize.height};
+    const auto image = fungl::Image::create(SolidSize, Green);
+    ASSERT_TRUE(image) << image.error().message;
+    ASSERT_TRUE(texture->update(*image, column));
+    const auto updated = test::CaptureFrame(*window);
+    ASSERT_TRUE(updated) << updated.error().message;
+    ExpectPixel(*updated, 0, size.height / 2, orange);
+    ExpectPixel(*updated, size.width - 1, size.height / 2, Green);
+    SaveOnFailure(*updated, "partial-edge");
 }
 
 GPU_TEST(TextureRendering, RepeatTilesTheSourceInBothDirections)

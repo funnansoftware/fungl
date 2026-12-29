@@ -300,7 +300,10 @@ Press Ctrl+C in the terminal to stop the server.
   selects the tile to its right or below. The right and bottom edges of the
   canvas fall outside the grid. Swatches and tools use their full rectangular
   bounds, including rounded corners.
-  After an edit, [the main loop](pixelpainter/main.cpp) updates the texture.
+  The painter tracks the smallest rectangle covering the cells changed by
+  pencil, eraser, clear and undo. Before drawing, [the main loop](pixelpainter/main.cpp)
+  [uploads that region](../README.md#updating-a-texture) once, even when a
+  stroke spans several events. Painting a cell its current color skips the upload.
   Between frames it waits for events, with a timeout while the export message is visible.
   The [view](pixelpainter/View.cpp) draws the same sprite at two scales using
   `fungl::RenderState`. The canvas shares its transform with a retained checkerboard.

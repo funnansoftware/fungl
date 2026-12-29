@@ -13,6 +13,34 @@ Painter::Painter(fungl::Image initial) : image{std::move(initial)}
 {
 }
 
+auto Painter::markDirty(int x, int y) -> void
+{
+    if (!dirty)
+    {
+        dirty = fungl::TextureRect{.x = x, .y = y, .width = 1, .height = 1};
+        return;
+    }
+
+    const int right = std::max(dirty->x + dirty->width, x + 1);
+    const int bottom = std::max(dirty->y + dirty->height, y + 1);
+    dirty->x = std::min(dirty->x, x);
+    dirty->y = std::min(dirty->y, y);
+    dirty->width = right - dirty->x;
+    dirty->height = bottom - dirty->y;
+}
+
+// Clear and Undo replace the whole image, but may only change a few cells.
+auto Painter::markDifferences(const fungl::Image& other) -> void
+{
+    for (const auto& [index, pixel, previousPixel] : std::views::zip(std::views::iota(0), image.pixels(), other.pixels()))
+    {
+        if (pixel != previousPixel)
+        {
+            markDirty(index % CanvasSide, index / CanvasSide);
+        }
+    }
+}
+
 // An image is only 1 KiB. Keep one snapshot per stroke, including for Clear.
 auto Painter::remember() -> void
 {
@@ -31,9 +59,9 @@ auto Painter::undo() -> void
 
     if (!std::empty(history))
     {
+        markDifferences(history.back());
         image = std::move(history.back());
         history.pop_back();
-        changed = true;
     }
 }
 
@@ -92,7 +120,7 @@ auto Painter::move(const Layout& layout, fungl::Point point) -> void
             }
 
             pixel = ink;
-            changed = true;
+            markDirty(column, row);
         }
     }
 
@@ -143,7 +171,7 @@ auto Painter::press(const Layout& layout, fungl::Point point, bool rightClick) -
     {
         remember();
         std::ranges::fill(image.pixels(), Transparent);
-        changed = true;
+        markDifferences(history.back());
     }
     else if (layout.save.bounds().contains(point))
     {

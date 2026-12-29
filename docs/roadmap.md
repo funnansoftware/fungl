@@ -1,19 +1,18 @@
 # fungl development roadmap
 
-**Starting point** — Meteor Courier uses [sprite animation](../README.md#sprite-animation)
-for its two-frame exhaust. The [fixed-step clock](../README.md#fixed-step-simulation)
-keeps the flame in sync with flight, including pauses and limited catch-up.
+**Starting point** — [Pixel Painter](../example/pixelpainter/main.cpp) uses
+[partial texture updates](../README.md#updating-a-texture) to upload one
+rectangle covering the changed cells. The canvas and preview share the result.
 
-**Next game PR** — Add [partial texture updates](#rendering-and-scene-tools).
-[Pixel Painter](../example/pixelpainter/main.cpp) uploads the entire canvas
-after an edit. Try uploading just the changed region on a larger canvas and
-verify that the surrounding pixels stay intact.
+**Next game PR** — Support [repeating tiles](#rendering-and-scene-tools)
+at arbitrary widths. Start with 16- and 32-pixel tiles. Check for seams
+with both filters and after a partial update along a tile edge.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Audio and controller checks, focus handling, gestures, assets and texture updates | Push to Talk, Meteor Courier and Pixel Painter |
+| [2. Game readiness](#2-game-readiness) | Audio and controller checks, focus handling, gestures, assets and rendering tools | Push to Talk, Meteor Courier and Pixel Painter |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -71,7 +70,7 @@ the pinned `emsdk` submodule.
 | Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), text input toggling, clipboard text, built-in bitmap text, loadable fonts, measurement and editable multiline [labels](../src/Text.ixx). |
 | Geometry | [Vector math](../README.md#vector-math) on [Point](../src/Point.ixx), [bounds and hit tests](../README.md#bounds-and-hit-tests) and [2D transforms](../src/Transform2D.ixx) with checked inversion. |
 | Timing | [FixedStepClock](../src/FixedStepClock.ixx) turns elapsed time into a bounded step count and an interpolation fraction. [SpriteAnimation](../README.md#sprite-animation) plays timed sprite frames independently of presentation. |
-| Drawing | [Window and texture targets](../README.md#render-targets), shapes, outlines, custom geometry, images, PNG export, sprites, full texture updates, sampling options, blend modes and [fragment shaders](shaders.md). |
+| Drawing | [Window and texture targets](../README.md#render-targets), shapes, outlines, custom geometry, images, PNG export, sprites, [full and partial texture updates](../README.md#updating-a-texture), sampling options, blend modes and [fragment shaders](shaders.md). |
 | Scene composition | Immediate drawing, [retained lists](retained-rendering.md), scoped transforms, cameras, viewports, clipping, [pointer mapping](../src/ViewMapping.ixx) and the optional [`fungl.scene` module](../src/scene/Scene.ixx). |
 
 ### Contracts to preserve
@@ -194,7 +193,7 @@ the pinned `emsdk` submodule.
 - [ ] **Touch gestures.** If a sample needs pan, pinch or rotation, build it
   on contact IDs and snapshots first. Verify finger replacement, cancellation
   and duplicate synthetic mouse input before promoting a reusable API.
-- [x] **Sprite animation.** [SpriteAnimation](../src/SpriteAnimation.ixx)
+- [x] **[Sprite animation](https://github.com/funnansoftware/fungl/pull/34).** [SpriteAnimation](../src/SpriteAnimation.ixx)
   plays [source rectangles with individual durations](../src/SpriteFrame.ixx)
   in the core `fungl` module. [Simulated time tests](../test/SpriteAnimation.test.cpp)
   cover speed changes, large steps, looping, pause, completion and restart.
@@ -214,11 +213,13 @@ the pinned `emsdk` submodule.
 
 ### Rendering and scene tools
 
-- [ ] **Partial texture updates.** [Texture updates](../src/Texture.ixx)
-  currently replace a whole same-sized image. Add bounded region uploads in
-  [TextureUpload.cpp](../src/TextureUpload.cpp). Try a large canvas in Pixel
-  Painter. Verify shared copies, unchanged surrounding pixels, odd row widths
-  and invalid regions.
+- [x] **Partial texture updates.** [Texture::update](../src/Texture.ixx)
+  accepts a rectangle in a same-sized image. [Uploads](../src/TextureUpload.cpp)
+  preserve surrounding texels and refresh filter padding at the right edge.
+  [Pixel Painter](../example/pixelpainter/Painter.cpp) combines edits across
+  events. Tests cover [strokes, clear and undo](../test/Painter.test.cpp),
+  [invalid regions](../test/Texture.test.cpp), [shared sprites, odd row widths
+  and filtering](../test/TextureRendering.test.cpp) and [WebGPU](../test/Triangle.test.cpp).
 - [ ] **Repeating tiles.** Remove the [width restriction](../README.md#filtering-and-wrapping)
   on repeating uploads. They currently need a width divisible by 64. Test
   16- and 32-pixel tiles for seams. Render textures already support arbitrary widths.
@@ -360,6 +361,12 @@ text exactly once. Canceling leaves the document unchanged.
   the fixed-step clock and sprite animation. The [exhaust test](../test/Ship.test.cpp)
   also passed on Vulkan. Pixel Painter and Falling Sand linked against
   `fungl.dll`, and the sprite animation unit tests passed against the DLL.
+- [x] Verify partial texture updates on Windows. The Release unit and
+  Direct3D 12 suites passed, as did the texture tests on Vulkan. A temporary
+  512 × 512 Pixel Painter build reproduced a 256 × 128 crop pixel for pixel
+  on both backends after a corner edit, a stroke and both undo operations.
+  The shipped canvas stays 16 × 16 for Meteor Courier. Pixel Painter also
+  linked against `fungl.dll`.
 - [ ] Check the [audio DLL exports](../src/audio/CMakeLists.txt) on Windows.
   With `BUILD_SHARED_LIBS=ON`, linking Meteor Courier in MSVC Release failed
   on the same 15 audio symbols with vector math and on [`main` at `2fa51ff`](https://github.com/funnansoftware/fungl/commit/2fa51ff846b0da2f3d3d953db5f178ce018cca23).
@@ -370,7 +377,11 @@ text exactly once. Canceling leaves the document unchanged.
   The same check passed in Release on both backends.
 - [ ] Manually check Windows live resize, two windows, a physical gamepad, touch and IME.
   Linux CI already runs window and rendering tests under Xvfb with software Vulkan.
-- [ ] Run the [WebGPU tests](../README.md#tests) and the examples in a browser.
+- [x] Build Pixel Painter for WebAssembly and run the Release unit suite in
+  Node.js. The [WebGPU test](../README.md#tests) passed in the VS Code webview
+  after a one-column update. A temporary 8,192-row case also verified the
+  two rows where the upload splits.
+- [ ] Run the examples in a browser.
   Check idle waits, clipboard, file selection, touch and controller behavior.
   Falling Sand and Meteor Courier built for WebAssembly with the fixed-step
   clock. Meteor Courier also built with sprite animation and the Release unit

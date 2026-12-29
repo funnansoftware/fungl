@@ -13,8 +13,8 @@ struct Painter
 
     fungl::Image image;
     std::optional<fungl::Texture> texture;
-    // Set when the image differs from the texture.
-    bool changed{};
+    // Bounds of all pixels changed since the last upload.
+    std::optional<fungl::TextureRect> dirty;
     std::deque<fungl::Image> history;
     std::size_t selected{RedSwatch};
     bool erasing{};
@@ -32,5 +32,7 @@ struct Painter
     auto press(const Layout& layout, fungl::Point point, bool rightClick = false) -> void;
 
 private:
+    auto markDirty(int x, int y) -> void;
+    auto markDifferences(const fungl::Image& other) -> void;
     auto remember() -> void;
 };

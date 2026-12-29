@@ -34,8 +34,9 @@ namespace fungl::detail
         TextureOptions options;
         // Render targets have exact dimensions and store premultiplied color.
         bool renderTarget{};
-        // Created by the first update and reused. Declared after the device that owns it.
+        // Grow only when a larger update needs more staging space.
         GPUTransfer transfer;
+        Uint32 transferBytes{};
     };
 
     // The renderer and retained ordering must agree on when a built-in sprite switches pipelines.
