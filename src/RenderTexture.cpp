@@ -10,7 +10,6 @@ import :image;
 import :pixel;
 import :render_surface;
 import :renderer;
-import :sdl_error;
 import :texture_download;
 import :texture_resource;
 import :texture_upload;
@@ -74,38 +73,31 @@ namespace fungl
         }
 
         std::shared_ptr<SDL_GPUDevice> device{*context, (*context)->device.get()};
-        SDL_GPUTextureCreateInfo info{};
-        info.type = SDL_GPU_TEXTURETYPE_2D;
-        info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-        info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
-        info.width = static_cast<Uint32>(size.width);
-        info.height = static_cast<Uint32>(size.height);
-        info.layer_count_or_depth = 1;
-        info.num_levels = 1;
-        detail::GPUTexture texture{SDL_CreateGPUTexture(device.get(), &info), {device.get()}};
+        constexpr auto format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        auto texture = detail::CreateColorTarget(device.get(), format, size, code);
 
         if (!texture)
         {
-            return detail::SDLError(code, "SDL_CreateGPUTexture");
+            return std::unexpected{std::move(texture.error())};
         }
 
-        auto pipelines = detail::CreateFillPipelines(device.get(), info.format);
+        auto pipelines = detail::CreateFillPipelines(device.get(), format);
 
         if (!pipelines)
         {
             return std::unexpected{std::move(pipelines.error())};
         }
 
-        auto surface = std::make_shared<detail::RenderSurface>(std::move(*context), info.format, std::move(*pipelines));
+        auto surface = std::make_shared<detail::RenderSurface>(std::move(*context), format, std::move(*pipelines));
         surface->root.extent = size;
 
         // A sprite can sample this texture even before the first display().
-        if (auto initialized = surface->renderer.renderToTexture(device.get(), texture.get(), size); !initialized)
+        if (auto initialized = surface->renderer.renderToTexture(device.get(), texture->get(), size); !initialized)
         {
             return std::unexpected{std::move(initialized.error())};
         }
 
-        auto output = std::make_shared<detail::TextureResource>(std::move(device), std::move(texture), size, options);
+        auto output = std::make_shared<detail::TextureResource>(std::move(device), std::move(*texture), size, options);
         output->renderTarget = true;
         return RenderTexture{std::move(surface), Texture{std::move(output)}};
     }
@@ -130,16 +122,7 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Cannot capture a moved-from render texture"}};
         }
 
-        constexpr auto code = ErrorCode::TextureCaptureFailed;
-        auto* device = output->device.get();
-        detail::CommandBuffer commands{SDL_AcquireGPUCommandBuffer(device), SDL_CancelGPUCommandBuffer};
-
-        if (!commands)
-        {
-            return detail::SDLError(code, "SDL_AcquireGPUCommandBuffer");
-        }
-
-        auto image = detail::DownloadTexture(device, std::move(commands), output->texture.get(), output->size, code);
+        auto image = detail::DownloadTexture(output->device.get(), output->texture.get(), output->size, ErrorCode::TextureCaptureFailed);
 
         if (!image)
         {

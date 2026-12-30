@@ -17,6 +17,7 @@ import :resolved_state;
 import :sdl_error;
 import :shader_program;
 import :render_window;
+import :window_frames;
 
 namespace fungl::detail
 {
@@ -62,6 +63,7 @@ namespace fungl
         static constexpr int SynchronousRedraw = 1;
 
         detail::ClaimedWindow window;
+        std::optional<detail::WindowFrames> screenshots;
         const SDL_WindowID id{SDL_GetWindowID(window.get())};
         std::weak_ptr<Surface> watchTarget;
         std::shared_ptr<EventHandler> handler;
@@ -170,7 +172,7 @@ namespace fungl
                 return std::unexpected{std::move(windowSize.error())};
             }
 
-            return renderer.present(context->device.get(), window.get(), *windowSize, logicalSize);
+            return renderer.present(context->device.get(), window.get(), *windowSize, logicalSize, screenshots);
         }
 
         // By the time we poll, SDL's keyboard and mouse may already include later presses.

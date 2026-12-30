@@ -25,5 +25,7 @@ export namespace fungl
         GamepadDeadZones gamepadDeadZones{};
         // Restore reported keys, mouse buttons and gamepad controls before a native Focused callback, without presses.
         bool restoreHeldInput{};
+        // Keep the last presented frame on the GPU for RenderWindow::capture().
+        bool enableScreenshots{};
     };
 }

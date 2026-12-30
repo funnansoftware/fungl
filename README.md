@@ -166,6 +166,41 @@ For drawing the result every frame, use `texture()` directly. Capturing a
 moved-from target returns `InvalidOperation`. GPU readback failures return
 `TextureCaptureFailed`.
 
+### Window screenshots
+
+Create the window with `fungl::RenderWindow::create({.enableScreenshots = true})`. After
+`display()`, call [`RenderWindow::capture()`](src/RenderWindow.ixx) on the main
+thread to get an independent image. [Pixel Painter](example/README.md#pixel-painter)
+uses **W** to save the whole window, including the grid and controls.
+
+```cpp
+[[nodiscard]] auto SaveScreenshot(const fungl::RenderWindow& window, const std::filesystem::path& path)
+    -> std::expected<void, fungl::Error>
+{
+    return window.capture().and_then([&](const fungl::Image& image) { return image.savePng(path); });
+}
+```
+
+The image contains the last frame submitted for presentation, in top-down
+RGBA8 with opaque alpha. Its dimensions are the drawable's **pixel size**
+at presentation time. A fitted logical layout includes its surrounding bars.
+The image excludes window borders, the system cursor and other windows,
+even if they cover part of the drawing.
+
+Capture leaves pending draws alone. Editing a texture, resizing the window
+or changing display scale leaves the screenshot unchanged until another
+frame is presented. During a [live resize](#rendering), fungl presents
+after the redraw handler returns. A capture inside that handler still sees
+the previous frame. When the window system supplies no drawable, for
+example while minimized, the previous screenshot stays available.
+
+Screenshots are off by default. Enabling them requires an RGBA8 or BGRA8
+swapchain and uses up to two reusable GPU textures and one full-size blit per
+presented frame. Only `capture()` waits for a readback. It returns
+`InvalidOperation` if screenshots are disabled, the window is closed or
+moved from, or the window has yet to present a frame. GPU readback failures
+return `WindowCaptureFailed`.
+
 ## Window options
 
 Pass `WindowOptions` to choose the window's title and initial state. Unset
@@ -182,6 +217,7 @@ auto window = fungl::RenderWindow::create({
 - `title` is UTF-8 and defaults to `"fungl"`.
 - `size` is the initial size in window units and defaults to 1280 × 720.
 - `logicalSize` fits a [fixed layout](#moving-the-view).
+- `enableScreenshots` keeps the last presented frame for [window screenshots](#window-screenshots).
 - `flags` defaults to `WindowFlags::Resizable`.
   `WindowFlags::None` gives a fixed-size window and `WindowFlags::Fullscreen`
   opens a borderless desktop fullscreen window. Setting `flags` replaces the
@@ -2229,6 +2265,9 @@ difference PNGs to the test working directory. Separate [render texture tests](t
 check alpha blending, deferred updates and the lifetime of copied textures.
 [Capture tests](test/RenderTexture.test.cpp) check row alignment, the last
 displayed frame, transparent and additive pixels, and a PNG round trip.
+[Window screenshot tests](test/Window.test.cpp) check texture edits, pending
+draws, letterboxing and resizing. The static suite also compares every
+pixel in a screenshot of a clipped shader scene with a flat reference.
 
 `UNIT_` tests run without a display and cover shape geometry, image decoding,
 pixel edits, PNG round trips, font loading, text measurement and composition.

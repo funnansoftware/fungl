@@ -70,3 +70,5 @@ Testing/
 # Pixel Painter exports
 pixel-painter.png
 pixel-painter-[0-9]*.png
+pixel-painter-window.png
+pixel-painter-window-[0-9]*.png

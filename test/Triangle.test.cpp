@@ -32,6 +32,11 @@ namespace
             ASSERT_GT(size->height, 0);
             const auto presented = draw(*size, scene);
             ASSERT_TRUE(presented) << presented.error().message;
+
+            if (scene == Scene::Grid)
+            {
+                checkGridScreenshot();
+            }
         }
 
         auto closeWindow() -> void
@@ -42,11 +47,20 @@ namespace
         }
 
     private:
-        std::expected<fungl::RenderWindow, fungl::Error> window_{fungl::RenderWindow::create()};
+        std::expected<fungl::RenderWindow, fungl::Error> window_{fungl::RenderWindow::create({.enableScreenshots = true})};
         std::optional<fungl::Text> label_;
         std::optional<fungl::Texture> texture_;
         fungl::RenderList level_;
         fungl::scene::Scene popup_;
+
+        auto checkGridScreenshot() const -> void
+        {
+            // The canvas has already been handed to the compositor on WebGPU.
+            const auto frame = window_->capture();
+            ASSERT_TRUE(frame) << frame.error().message;
+            constexpr fungl::Pixel red{.r = 255};
+            EXPECT_EQ(frame->getPixel(0, 0), red);
+        }
 
         [[nodiscard]] auto draw(fungl::Size size, Scene scene = Scene::Gradient) -> std::expected<void, fungl::Error>
         {

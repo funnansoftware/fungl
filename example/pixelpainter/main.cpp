@@ -65,7 +65,7 @@ namespace
         }
     }
 
-    auto HandleKeyboard(Painter& painter, const Keyboard& event) -> void
+    auto HandleKeyboard(Painter& painter, const fungl::Window& window, const Keyboard& event) -> void
     {
         if (event.type != Keyboard::Type::Pressed || event.repeat)
         {
@@ -90,7 +90,10 @@ namespace
                 painter.save();
                 break;
             case Keyboard::Key::V:
-                painter.save(Png::Preview);
+                painter.savePreview();
+                break;
+            case Keyboard::Key::W:
+                painter.saveScreenshot(window);
                 break;
             default:
                 break;
@@ -99,6 +102,7 @@ namespace
 }
 
 auto main() -> int
+try
 {
     auto initial = MakeRocket();
 
@@ -109,7 +113,7 @@ auto main() -> int
     }
 
     Painter painter{std::move(*initial)};
-    auto window = fungl::Window::create();
+    auto window = fungl::Window::create({.enableScreenshots = true});
 
     if (!window)
     {
@@ -153,8 +157,8 @@ auto main() -> int
 
             return {};
         },
-        [&](const Mouse& event) { HandleMouse(painter, layout, finger, event); },
-        [&](const Touch& event) { HandleTouch(painter, layout, finger, event); }, [&](const Keyboard& event) { HandleKeyboard(painter, event); });
+        [&](const Mouse& event) { HandleMouse(painter, layout, finger, event); }, [&](const Touch& event)
+        { HandleTouch(painter, layout, finger, event); }, [&](const Keyboard& event) { HandleKeyboard(painter, *window, event); });
 
     while (window->isOpen())
     {
@@ -192,4 +196,9 @@ auto main() -> int
     }
 
     return 0;
+}
+catch (const std::exception& error)
+{
+    std::cerr << error.what() << '\n';
+    return 1;
 }

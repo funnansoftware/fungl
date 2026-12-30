@@ -2,6 +2,7 @@
 
 #include "Artwork.h"
 #include "Layout.h"
+#include "exportPng.h"
 
 namespace
 {
@@ -132,13 +133,27 @@ auto Painter::undo() -> void
     }
 }
 
-auto Painter::save(Png output) -> void
+auto Painter::save() -> void
 {
-    const auto result = output == Png::Preview
-                            ? capturePreview().and_then([](const fungl::Image& preview) { return ExportPng(preview, Png::Preview); })
-                            : ExportPng(image, Png::Artwork);
+    showSaveResult(ExportPng(image, Png::Artwork), "EXPORTED");
+}
+
+auto Painter::savePreview() -> void
+{
+    const auto result = capturePreview().and_then([](const fungl::Image& preview) { return ExportPng(preview, Png::Preview); });
+    showSaveResult(result, "VIEW SAVED");
+}
+
+auto Painter::saveScreenshot(const fungl::Window& window) -> void
+{
+    const auto result = window.capture().and_then([](const fungl::Image& frame) { return ExportPng(frame, Png::Screenshot); });
+    showSaveResult(result, "SHOT SAVED");
+}
+
+auto Painter::showSaveResult(const std::expected<void, fungl::Error>& result, std::string_view success) -> void
+{
     statusUntil = std::chrono::steady_clock::now() + std::chrono::seconds{2};
-    status = output == Png::Preview ? "VIEW SAVED" : "EXPORTED";
+    status = success;
 
     if (!result)
     {
@@ -230,7 +245,7 @@ auto Painter::press(const Layout& layout, fungl::Point point, bool rightClick) -
     }
     else if (layout.savePreview.bounds().contains(point))
     {
-        save(Png::Preview);
+        savePreview();
     }
     else if (layout.pencil.bounds().contains(point))
     {

@@ -11,6 +11,7 @@ import :events;
 import :gamepad_dead_zones;
 import :gamepad_info;
 import :gamepad_rumble;
+import :image;
 import :input_state;
 import :native_event;
 import :overloaded;
@@ -153,6 +154,8 @@ export namespace fungl
         }
 
         [[nodiscard]] auto display() -> std::expected<void, Error> override;
+        // With enableScreenshots, wait for an opaque copy of the last presented frame at its original pixel size.
+        [[nodiscard]] auto capture() const -> std::expected<Image, Error>;
 
     private:
         friend struct detail::Context;
