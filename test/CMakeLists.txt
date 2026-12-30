@@ -104,19 +104,35 @@ else()
         # in a DLL. Keep the one-shot allocator out of the ordinary test process.
         add_executable(fungl-allocation-tests
             InputStateAllocation.test.cpp
-            RenderTextureAllocation.test.cpp
             SceneAllocation.test.cpp
             ShaderAllocation.test.cpp
             WindowAllocation.test.cpp
-            support/AllocationFailure.cpp
         )
-        target_link_libraries(fungl-allocation-tests PRIVATE fungl::scene GTest::gtest_main fungl-test-effect)
-        target_include_directories(fungl-allocation-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-        gtest_discover_tests(fungl-allocation-tests
-            DISCOVERY_MODE PRE_TEST
-            DISCOVERY_TIMEOUT ${discovery_timeout}
-            PROPERTIES TIMEOUT 30
-        )
+        target_link_libraries(fungl-allocation-tests PRIVATE fungl::scene fungl-test-effect)
+        set(allocation_targets fungl-allocation-tests)
+
+        if(APPLE)
+            # Throwing inside Metal's shader compiler can hang the next display().
+            # Keep operator new private here. The window tests need it visible to libc++.
+            add_executable(fungl-metal-allocation-tests RenderTextureAllocation.test.cpp)
+            target_link_libraries(fungl-metal-allocation-tests PRIVATE fungl)
+            target_link_options(fungl-metal-allocation-tests PRIVATE "LINKER:-no_exported_symbols")
+            list(APPEND allocation_targets fungl-metal-allocation-tests)
+            add_dependencies(fungl-allocation-tests fungl-metal-allocation-tests)
+        else()
+            target_sources(fungl-allocation-tests PRIVATE RenderTextureAllocation.test.cpp)
+        endif()
+
+        foreach(target IN LISTS allocation_targets)
+            target_sources(${target} PRIVATE support/AllocationFailure.cpp)
+            target_link_libraries(${target} PRIVATE GTest::gtest_main)
+            target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+            gtest_discover_tests(${target}
+                DISCOVERY_MODE PRE_TEST
+                DISCOVERY_TIMEOUT ${discovery_timeout}
+                PROPERTIES TIMEOUT 30
+            )
+        endforeach()
     endif()
 endif()
 
