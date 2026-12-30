@@ -96,3 +96,48 @@ UNIT_TEST(View, ResizingEndsTheDragAndASingleVisibleRowStillScrolls)
     view.resize({.width = compact.width / 2, .height = compact.height}, document);
     EXPECT_FALSE(view.drag(document, FirstCell.y));
 }
+
+UNIT_TEST(View, CaretFollowsCompositionThroughHorizontalScrollingAndResize)
+{
+    constexpr fungl::Size narrow{.width = 184, .height = 240}; // Four columns.
+    constexpr float origin = 112;
+    constexpr float cell = 12;
+    constexpr float first = 68;
+    constexpr int pitch = 22;
+    Document document{"a!"};
+    document.right();
+    View view{"sample"};
+    view.resize(narrow, document);
+    const auto at = [](float x) { return fungl::Viewport{.position = {.x = x, .y = first}, .size = {.width = 1, .height = pitch}}; };
+
+    // A missing cursor follows the last code point. A clipped preview can start before the viewport.
+    view.compose(document, {.text = "abc\xE3\x81\x82"});
+    EXPECT_EQ(view.caretArea(document), at(origin + (3 * cell)));
+    view.resize(WindowSize, document);
+    EXPECT_EQ(view.caretArea(document), at(origin + (5 * cell)));
+    view.compose(document, {.text = "a\xC3\xA9", .start = 1, .length = std::string_view::npos});
+    EXPECT_EQ(view.caretArea(document), at(origin + (2 * cell)));
+    view.compose(document, {.text = "a\xC3\xA9", .start = std::string_view::npos});
+    EXPECT_EQ(view.caretArea(document), at(origin + (3 * cell)));
+    view.compose(document, {});
+    EXPECT_EQ(view.caretArea(document), at(origin + cell));
+    EXPECT_EQ(document.line({}, std::string_view::npos), "a!");
+}
+
+UNIT_TEST(View, UnfocusedEditorIgnoresLateCompositionAndOffscreenCancellationKeepsTheScrollPosition)
+{
+    const Document document{std::string(Lines, '\n')};
+    View view{"sample"};
+    view.resize(WindowSize, document);
+    view.compose(document, {.text = "pending"});
+    view.scroll(document, 1);
+    EXPECT_FALSE(view.caretArea(document));
+    view.compose(document, {});
+    EXPECT_FALSE(view.caretArea(document));
+    view.scroll(document, -1);
+    EXPECT_TRUE(view.caretArea(document));
+    view.focus(false);
+    view.compose(document, {.text = "late"});
+    EXPECT_FALSE(view.composing());
+    EXPECT_FALSE(view.caretArea(document));
+}

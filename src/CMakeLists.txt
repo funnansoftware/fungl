@@ -98,6 +98,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         EventMouse.ixx
         Events.ixx
         EventText.ixx
+        EventTextEditing.ixx
         EventTouch.ixx
         EventWindow.ixx
         FixedStepClock.ixx

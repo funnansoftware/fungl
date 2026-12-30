@@ -55,6 +55,115 @@ View::View(std::string name) : name_{std::move(name)}, sampleStart_{std::chrono:
     timing_.text = "Type, paste or scroll to measure";
 }
 
+auto View::loadFont(const std::filesystem::path& path) -> std::expected<void, fungl::Error>
+{
+    if (path.empty())
+    {
+        glyph_.reset();
+        return {};
+    }
+
+    auto font = fungl::Font::create(path, Cell);
+
+    if (!font)
+    {
+        return std::unexpected{std::move(font.error())};
+    }
+
+    glyph_.emplace(*font);
+    glyph_->color = Ink;
+    return {};
+}
+
+auto View::compose(const Document& document, const fungl::EventTextEditing& update) -> void
+{
+    if ((!focused_ && !std::empty(update.text)) || (!composing() && std::empty(update.text)))
+    {
+        return;
+    }
+
+    // Keep the preview on a single line without changing the committed document.
+    preedit_ = update.text;
+    std::ranges::replace_if(preedit_, [](unsigned char byte) { return byte < ' '; }, ' ');
+    preeditWidth_ = Document::width(preedit_);
+    cursor_ = std::min(update.start.value_or(preeditWidth_), preeditWidth_);
+    selected_ = update.start ? std::min(update.length, preeditWidth_ - cursor_) : 0;
+    // Cancelling while reading another page should not jump back to the caret.
+    if (composing() || (document.caret().row >= top_ && document.caret().row - top_ < page()))
+    {
+        reveal(document);
+    }
+    else
+    {
+        left_ = std::min(left_, document.caret().column);
+    }
+}
+
+auto View::composing() const -> bool
+{
+    return !std::empty(preedit_);
+}
+
+auto View::focus(bool focused) -> void
+{
+    focused_ = focused;
+    invalidateTextInputArea();
+}
+
+auto View::invalidateTextInputArea() -> void
+{
+    areaDirty_ = true;
+}
+
+auto View::caretArea(const Document& document) const -> std::optional<fungl::Viewport>
+{
+    const auto [row, column] = document.caret();
+    const auto caret = column + cursor_;
+
+    if (!focused_ || row < top_ || row - top_ >= page() || caret < left_ || caret - left_ >= columns_)
+    {
+        return std::nullopt;
+    }
+
+    const int x = Origin + (static_cast<int>(caret - left_) * Cell);
+    const int y = FirstRow + (static_cast<int>(row - top_) * Pitch);
+
+    if (x >= size_.width - Track || y + Pitch > size_.height - Footer)
+    {
+        return std::nullopt;
+    }
+
+    return fungl::Viewport{.position = Point(x, y), .size = {.width = 1, .height = Pitch}};
+}
+
+auto View::updateTextInputArea(fungl::Window& window, const std::optional<fungl::Viewport>& caret) -> std::expected<void, fungl::Error>
+{
+    if (!areaDirty_ && caret == lastCaret_)
+    {
+        return {};
+    }
+
+    // Give the input method room for the whole line, with the cursor at the drawn caret.
+    auto line = caret;
+    int offset{};
+
+    if (line)
+    {
+        offset = static_cast<int>(line->position.x) - Origin;
+        line->position.x = Origin;
+        line->size.width = static_cast<int>(columns_) * Cell;
+    }
+
+    if (auto result = window.setTextInputArea(line, offset); !result)
+    {
+        return result;
+    }
+
+    lastCaret_ = caret;
+    areaDirty_ = false;
+    return {};
+}
+
 auto View::page() const -> std::size_t
 {
     return std::size(lines_);
@@ -104,6 +213,7 @@ auto View::resize(fungl::Size size, const Document& document) -> void
     }
 
     release();
+    invalidateTextInputArea();
     const auto row = document.caret().row;
     const bool following = page() == 0 || (row >= top_ && row - top_ < page());
     size_ = size;
@@ -143,7 +253,7 @@ auto View::reveal(const Document& document) -> void
     };
 
     top_ = std::min(follow(top_, page(), document.caret().row), lastTop(document));
-    left_ = follow(left_, columns_, document.caret().column);
+    left_ = follow(left_, columns_, document.caret().column + cursor_);
     blink_ = std::chrono::steady_clock::now();
 }
 
@@ -282,8 +392,81 @@ auto View::drawBars(fungl::Window& window, const Document& document) -> void
     Label(window, timing_, std::max(edge, timingX), statusY, Mint);
 }
 
-auto View::draw(fungl::Window& window, const Document& document) -> void
+auto View::drawComposition(fungl::Window& window, const Document& document, int y, std::string& line) const -> void
 {
+    const auto [row, column] = document.caret();
+    const auto start = std::max(left_, column);
+    const auto end = std::min(left_ + columns_, column + preeditWidth_);
+
+    if (start >= end)
+    {
+        // The preview can be entirely outside a narrow viewport.
+        const auto first = column >= left_ ? left_ : left_ - preeditWidth_;
+        line = document.line({.row = row, .column = first}, columns_);
+        return;
+    }
+
+    const auto selectedStart = std::max(left_, column + cursor_);
+    const auto selectedEnd = std::min(end, column + cursor_ + selected_);
+    const auto x = [&](std::size_t pos) { return Origin + (static_cast<int>(pos - left_) * Cell); };
+
+    if (selectedStart < selectedEnd)
+    {
+        constexpr fungl::Color selection{.r = 0.24F, .g = 0.38F, .b = 0.51F};
+        Fill(window, x(selectedStart), y, x(selectedEnd) - x(selectedStart), Pitch, selection);
+    }
+
+    Fill(window, x(start), y + Pitch - 2, x(end) - x(start), 2, Gold);
+    std::string_view preview{preedit_};
+    preview.remove_prefix(std::size(Document::prefix(preview, start - column)));
+    line = document.line({.row = row, .column = left_}, start - left_);
+    line += Document::prefix(preview, end - start);
+    line += document.line(document.caret(), left_ + columns_ - end);
+}
+
+auto View::drawLine(fungl::Window& window, fungl::Text& line, int y) -> void
+{
+    if (glyph_)
+    {
+        // Keep ASCII in the bitmap run. Draw each non-ASCII glyph at its fixed grid position.
+        std::string_view remaining{line.text};
+        std::size_t cell{};
+
+        while (!std::empty(remaining))
+        {
+            const auto next = Document::prefix(remaining, 1);
+            remaining.remove_prefix(std::size(next));
+
+            if (std::size(next) == 1)
+            {
+                line.text[cell] = next.front();
+            }
+            else
+            {
+                glyph_->text = next;
+                glyph_->position = Point(Origin + (static_cast<int>(cell) * Cell), y);
+                window.draw(*glyph_);
+                line.text[cell] = ' ';
+            }
+
+            ++cell;
+        }
+
+        line.text.resize(cell);
+    }
+
+    Label(window, line, Origin, y, Ink);
+}
+
+auto View::draw(fungl::Window& window, const Document& document) -> std::expected<void, fungl::Error>
+{
+    const auto caret = caretArea(document);
+
+    if (auto placed = updateTextInputArea(window, caret); !placed)
+    {
+        return placed;
+    }
+
     window.clear(Paper);
     const int height = static_cast<int>(page()) * Pitch;
     Fill(window, Gutter, Header, 1, size_.height - Header - Footer, Rule);
@@ -312,19 +495,28 @@ auto View::draw(fungl::Window& window, const Document& document) -> void
         number.text = std::to_string(row + 1);
         Label(window, number, Right(Gutter - Margin, number), y + TextInset, active ? Mint : Muted);
 
-        line.text = document.line({.row = row, .column = left_}, columns_);
-        Label(window, line, Origin, y + TextInset, Ink);
+        if (active && composing())
+        {
+            drawComposition(window, document, y, line.text);
+        }
+        else
+        {
+            line.text = document.line({.row = row, .column = left_}, columns_);
+        }
+
+        drawLine(window, line, y + TextInset);
 
         constexpr auto blink = std::chrono::milliseconds{550};
 
-        if (active && ((std::chrono::steady_clock::now() - blink_) / blink) % 2 == 0)
+        if (active && caret && (composing() || ((std::chrono::steady_clock::now() - blink_) / blink) % 2 == 0))
         {
-            const int x = Origin + (static_cast<int>(document.caret().column - left_) * Cell);
+            const int x = static_cast<int>(caret->position.x);
             Fill(window, x - 2, y + 2, 2, Pitch - 4, Mint);
         }
     }
 
     drawBars(window, document);
+    return {};
 }
 
 auto View::redraw(fungl::Window& window, const Document& document) -> std::expected<void, fungl::Error>
@@ -334,7 +526,10 @@ auto View::redraw(fungl::Window& window, const Document& document) -> std::expec
         return resized;
     }
 
-    draw(window, document);
+    if (auto drawn = draw(window, document); !drawn)
+    {
+        return drawn;
+    }
 
     if (auto displayed = window.display(); !displayed)
     {

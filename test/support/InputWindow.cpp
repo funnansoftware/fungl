@@ -16,6 +16,18 @@ namespace test
         return windowId_;
     }
 
+    auto InputWindow::expectTextInputArea(SDL_Rect expected, int offset) const -> void
+    {
+        SDL_Rect actual{};
+        int cursor{};
+        ASSERT_TRUE(SDL_GetTextInputArea(SDL_GetWindowFromID(windowId()), &actual, &cursor)) << SDL_GetError();
+        EXPECT_EQ(actual.x, expected.x);
+        EXPECT_EQ(actual.y, expected.y);
+        EXPECT_EQ(actual.w, expected.w);
+        EXPECT_EQ(actual.h, expected.h);
+        EXPECT_EQ(cursor, offset);
+    }
+
     auto InputWindow::SetUp() -> void
     {
         ASSERT_TRUE(window_) << window_.error().message;

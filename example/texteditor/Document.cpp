@@ -2,40 +2,11 @@
 
 namespace
 {
-    // The bitmap font draws one cell per UTF-8 code point, including fallback glyphs.
     [[nodiscard]] auto Continuation(char byte) -> bool
     {
         constexpr unsigned mask = 0xC0;
         constexpr unsigned prefix = 0x80;
         return (static_cast<unsigned char>(byte) & mask) == prefix;
-    }
-
-    [[nodiscard]] auto Width(std::string_view text) -> std::size_t
-    {
-        return std::size(text) - static_cast<std::size_t>(std::ranges::count_if(text, Continuation));
-    }
-
-    [[nodiscard]] auto Prefix(std::string_view text, std::size_t columns) -> std::string_view
-    {
-        if (columns >= std::size(text))
-        {
-            return text;
-        }
-
-        std::size_t bytes{};
-
-        while (bytes < std::size(text) && columns > 0)
-        {
-            ++bytes;
-            --columns;
-
-            while (bytes < std::size(text) && Continuation(text[bytes]))
-            {
-                ++bytes;
-            }
-        }
-
-        return text.substr(0, bytes);
     }
 
     [[nodiscard]] auto SplitLines(std::string_view input) -> std::vector<std::string>
@@ -70,6 +41,34 @@ Document::Document(std::string_view input) : lines_{SplitLines(input)}
 {
 }
 
+auto Document::width(std::string_view text) -> std::size_t
+{
+    return std::size(text) - static_cast<std::size_t>(std::ranges::count_if(text, Continuation));
+}
+
+auto Document::prefix(std::string_view text, std::size_t columns) -> std::string_view
+{
+    if (columns >= std::size(text))
+    {
+        return text;
+    }
+
+    std::size_t bytes{};
+
+    while (bytes < std::size(text) && columns > 0)
+    {
+        ++bytes;
+        --columns;
+
+        while (bytes < std::size(text) && Continuation(text[bytes]))
+        {
+            ++bytes;
+        }
+    }
+
+    return text.substr(0, bytes);
+}
+
 auto Document::caret() const -> Position
 {
     return caret_;
@@ -88,16 +87,16 @@ auto Document::line(Position start, std::size_t columns) const -> std::string_vi
     }
 
     std::string_view text = lines_[start.row];
-    text.remove_prefix(std::size(Prefix(text, start.column)));
-    return Prefix(text, columns);
+    text.remove_prefix(std::size(prefix(text, start.column)));
+    return prefix(text, columns);
 }
 
 auto Document::moveTo(Position position) -> void
 {
     caret_.row = std::min(position.row, lineCount() - 1);
-    const auto prefix = Prefix(lines_[caret_.row], position.column);
-    byte_ = std::size(prefix);
-    caret_.column = Width(prefix);
+    const auto before = prefix(lines_[caret_.row], position.column);
+    byte_ = std::size(before);
+    caret_.column = width(before);
 }
 
 auto Document::left() -> void
@@ -125,7 +124,7 @@ auto Document::right() -> void
     if (!std::empty(suffix))
     {
         ++caret_.column;
-        byte_ += std::size(Prefix(suffix, 1));
+        byte_ += std::size(prefix(suffix, 1));
     }
     else if (caret_.row + 1 < lineCount())
     {
@@ -142,7 +141,7 @@ auto Document::insert(std::string_view input) -> void
     {
         current.insert(byte_, added.front());
         byte_ += std::size(added.front());
-        caret_.column += Width(added.front());
+        caret_.column += width(added.front());
         return;
     }
 
@@ -154,7 +153,7 @@ auto Document::insert(std::string_view input) -> void
     lines_.insert(after, std::make_move_iterator(std::next(std::begin(added))), std::make_move_iterator(std::end(added)));
     caret_.row += std::size(added) - 1;
     byte_ = end;
-    caret_.column = Width(std::string_view{lines_[caret_.row]}.substr(0, end));
+    caret_.column = width(std::string_view{lines_[caret_.row]}.substr(0, end));
 }
 
 auto Document::backspace() -> void
@@ -173,7 +172,7 @@ auto Document::erase() -> void
     if (byte_ < std::size(current))
     {
         const auto suffix = std::string_view{current}.substr(byte_);
-        current.erase(byte_, std::size(Prefix(suffix, 1)));
+        current.erase(byte_, std::size(prefix(suffix, 1)));
     }
     else if (caret_.row + 1 < lineCount())
     {

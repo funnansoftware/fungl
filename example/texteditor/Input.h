@@ -3,7 +3,10 @@
 import std;
 import fungl;
 
-// Keep committed text and editing commands in their original event order.
+class Document;
+class View;
+
+// Keep composition updates, committed text and editing commands in their original event order.
 class Input
 {
 public:
@@ -16,7 +19,7 @@ public:
     {
     };
 
-    using Action = std::variant<std::string, fungl::EventKeyboard, fungl::EventMouse, Release, Paste>;
+    using Action = std::variant<std::string, fungl::EventTextEditing, fungl::EventKeyboard, fungl::EventMouse, fungl::EventWindow, Release, Paste>;
     using Redraw = std::function<std::expected<void, fungl::Error>()>;
 
     Input() = default;
@@ -29,10 +32,10 @@ public:
     // Replace the window's event handlers. Keep this object and the window in place while polling.
     [[nodiscard]] auto start(fungl::Window& window, Redraw redraw) -> std::expected<void, fungl::Error>;
     [[nodiscard]] auto take(const fungl::Window& window) -> std::vector<Action>;
+    [[nodiscard]] static auto apply(Document& document, View& view, std::span<const Action> actions, std::string_view paste) -> std::string_view;
 
 private:
     auto drainPastes() -> void;
-    auto text(const fungl::EventText& event) -> void;
     auto key(const fungl::EventKeyboard& event) -> void;
     auto mouse(const fungl::EventMouse& event) -> void;
     auto focus(fungl::Window& window, const fungl::EventWindow& event) -> void;

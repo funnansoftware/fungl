@@ -9,6 +9,12 @@ class View
 {
 public:
     explicit View(std::string name);
+    [[nodiscard]] auto loadFont(const std::filesystem::path& path) -> std::expected<void, fungl::Error>;
+    auto compose(const Document& document, const fungl::EventTextEditing& update) -> void;
+    [[nodiscard]] auto composing() const -> bool;
+    [[nodiscard]] auto caretArea(const Document& document) const -> std::optional<fungl::Viewport>;
+    auto focus(bool focused) -> void;
+    auto invalidateTextInputArea() -> void;
     [[nodiscard]] auto resize(const fungl::Window& window, const Document& document) -> std::expected<void, fungl::Error>;
     auto resize(fungl::Size size, const Document& document) -> void;
     auto reveal(const Document& document) -> void;
@@ -18,7 +24,7 @@ public:
     [[nodiscard]] auto drag(const Document& document, float y) -> bool;
     auto release() -> void;
     [[nodiscard]] auto page() const -> std::size_t;
-    auto draw(fungl::Window& window, const Document& document) -> void;
+    [[nodiscard]] auto draw(fungl::Window& window, const Document& document) -> std::expected<void, fungl::Error>;
     [[nodiscard]] auto redraw(fungl::Window& window, const Document& document) -> std::expected<void, fungl::Error>;
 
     // Count a displayed frame. Keep the timings in milliseconds for the last frame with input.
@@ -39,6 +45,14 @@ private:
     std::size_t columns_{1};
     float remainder_{};
     std::optional<double> grabOffset_;
+    std::string preedit_;
+    std::size_t preeditWidth_{};
+    std::size_t cursor_{};
+    std::size_t selected_{};
+    bool focused_{true};
+    bool areaDirty_{true};
+    std::optional<fungl::Viewport> lastCaret_;
+    std::optional<fungl::Text> glyph_;
     std::vector<fungl::Text> lines_;
     std::vector<fungl::Text> numbers_;
     fungl::Text title_;
@@ -54,6 +68,9 @@ private:
 
     [[nodiscard]] auto lastTop(const Document& document) const -> std::size_t;
     [[nodiscard]] auto thumb(const Document& document) const -> Thumb;
+    [[nodiscard]] auto updateTextInputArea(fungl::Window& window, const std::optional<fungl::Viewport>& caret) -> std::expected<void, fungl::Error>;
+    auto drawComposition(fungl::Window& window, const Document& document, int y, std::string& line) const -> void;
+    auto drawLine(fungl::Window& window, fungl::Text& line, int y) -> void;
     auto drawBars(fungl::Window& window, const Document& document) -> void;
     auto countFrame() -> void;
 };

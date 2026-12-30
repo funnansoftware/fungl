@@ -423,6 +423,47 @@ namespace fungl
             return detail::SDLError(ErrorCode::WindowOperationFailed, enabled ? "SDL_StartTextInput" : "SDL_StopTextInput");
         }
 
+        if (!enabled)
+        {
+            return setTextInputArea(std::nullopt);
+        }
+
+        return {};
+    }
+
+    auto RenderWindow::setTextInputArea(std::optional<Viewport> area, int cursor) -> std::expected<void, Error>
+    {
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        SDL_Rect rect{};
+
+        if (area)
+        {
+            const auto x = std::round(static_cast<double>(area->position.x));
+            const auto y = std::round(static_cast<double>(area->position.y));
+            const auto [width, height] = area->size;
+            const auto valid = [](double start, int extent)
+            {
+                using Limits = std::numeric_limits<int>;
+                return extent > 0 && start >= Limits::lowest() && start <= Limits::max() - extent;
+            };
+
+            if (!valid(x, width) || !valid(y, height) || cursor < 0 || cursor > width)
+            {
+                return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Invalid text input area or cursor offset"}};
+            }
+
+            rect = {.x = static_cast<int>(x), .y = static_cast<int>(y), .w = width, .h = height};
+        }
+
+        if (!SDL_SetTextInputArea(windowSurface()->window.get(), area ? &rect : nullptr, area ? cursor : 0))
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetTextInputArea");
+        }
+
         return {};
     }
 

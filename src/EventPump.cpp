@@ -256,6 +256,27 @@ namespace fungl
         }
     }
 
+    auto detail::Context::routeTextEditing(const SDL_TextEditingEvent& event) const -> void
+    {
+        auto* target = findWindow(event.windowID);
+
+        if (target == nullptr || event.text == nullptr)
+        {
+            return;
+        }
+
+        // Copy the temporary string even when another window is polling.
+        EventTextEditing update{.text = event.text};
+
+        if (!std::empty(update.text) && event.start >= 0)
+        {
+            update.start = static_cast<std::size_t>(event.start);
+            update.length = event.length > 0 ? static_cast<std::size_t>(event.length) : 0;
+        }
+
+        target->events.emplace_back(std::move(update));
+    }
+
     auto detail::Context::routeUnhandled(const SDL_Event& event) const -> std::expected<void, Error>
     {
         if (!unhandledHandler || findWindow(unhandledOwner) == nullptr || Video::isWakeEvent(event))
@@ -332,6 +353,9 @@ namespace fungl
                 break;
             case SDL_EVENT_TEXT_INPUT:
                 routeText(event.text);
+                break;
+            case SDL_EVENT_TEXT_EDITING:
+                routeTextEditing(event.edit);
                 break;
             case SDL_EVENT_FINGER_DOWN:
             case SDL_EVENT_FINGER_MOTION:

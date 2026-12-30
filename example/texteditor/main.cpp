@@ -1,3 +1,5 @@
+#include <SDL3/SDL_hints.h>
+
 #include "Input.h"
 
 import std;
@@ -11,7 +13,6 @@ namespace
 {
     using Clock = std::chrono::steady_clock;
     using Milliseconds = std::chrono::duration<double, std::milli>;
-    constexpr float WheelLines = 3;
     constexpr std::size_t SampleLines = 100'000;
     constexpr std::size_t PasteLines = 1'000;
 
@@ -62,123 +63,6 @@ namespace
         return Document{std::string_view{text}.substr(text.starts_with(bom) ? std::size(bom) : 0)};
     }
 
-    [[nodiscard]] auto Key(Document& document, View& view, const fungl::EventKeyboard& key, std::string_view paste) -> std::string_view
-    {
-        using Keys = fungl::EventKeyboard::Key;
-        using enum fungl::EventKeyboard::Modifiers;
-        const auto [row, column] = document.caret();
-        const bool shortcut = key.modifiers.test({Control, Super}, fungl::FlagMatch::Any);
-        constexpr auto end = std::string_view::npos;
-
-        switch (key.key)
-        {
-            case Keys::Backspace:
-                document.backspace();
-                return "Backspace";
-            case Keys::Delete:
-                document.erase();
-                return "Delete";
-            case Keys::Enter:
-            case Keys::NumpadEnter:
-                document.insert("\n");
-                return "New line";
-            case Keys::Tab:
-                document.insert("\t");
-                return "Tab";
-            case Keys::F2:
-                if (key.repeat)
-                {
-                    return {};
-                }
-
-                document.insert(paste);
-                return "Paste 1k";
-            case Keys::Left:
-                document.left();
-                break;
-            case Keys::Right:
-                document.right();
-                break;
-            case Keys::Up:
-                document.moveTo({.row = row == 0 ? 0 : row - 1, .column = column});
-                break;
-            case Keys::Down:
-                document.moveTo({.row = row + 1, .column = column});
-                break;
-            case Keys::PageUp:
-            case Keys::PageDown:
-                view.movePage(document, key.key == Keys::PageDown);
-                break;
-            case Keys::Home:
-                document.moveTo({.row = shortcut ? 0 : row, .column = 0});
-                break;
-            case Keys::End:
-                document.moveTo({.row = shortcut ? end : row, .column = end});
-                break;
-            default:
-                return {};
-        }
-
-        return "Move";
-    }
-
-    // The input adapter passes on wheel motion, left presses and drags.
-    [[nodiscard]] auto Mouse(Document& document, View& view, const fungl::EventMouse& mouse) -> std::string_view
-    {
-        if (mouse.type == fungl::EventMouse::Type::WheelScrolled)
-        {
-            // Positive wheel motion is up, toward the first line.
-            view.scroll(document, -mouse.delta.y * WheelLines);
-            return "Scroll";
-        }
-
-        if (mouse.type == fungl::EventMouse::Type::ButtonPressed)
-        {
-            view.press(document, mouse.position);
-            return "Click";
-        }
-
-        return view.drag(document, mouse.position.y) ? "Scroll" : "";
-    }
-
-    [[nodiscard]] auto Apply(Document& document, View& view, const Input::Action& action, std::string_view paste) -> std::string_view
-    {
-        if (const auto* mouse = std::get_if<fungl::EventMouse>(&action))
-        {
-            return Mouse(document, view, *mouse);
-        }
-
-        if (std::holds_alternative<Input::Release>(action))
-        {
-            view.release();
-            return {};
-        }
-
-        std::string_view operation;
-
-        if (const auto* key = std::get_if<fungl::EventKeyboard>(&action))
-        {
-            operation = Key(document, view, *key, paste);
-        }
-        else if (const auto* typed = std::get_if<std::string>(&action))
-        {
-            document.insert(*typed);
-            operation = "Type";
-        }
-        else if (const auto* clipboard = std::get_if<Input::Paste>(&action))
-        {
-            document.insert(clipboard->text);
-            operation = "Paste";
-        }
-
-        if (!std::empty(operation))
-        {
-            view.reveal(document);
-        }
-
-        return operation;
-    }
-
     [[nodiscard]] auto FileName(const std::filesystem::path& path) -> std::string
     {
         if (std::empty(path))
@@ -190,22 +74,45 @@ namespace
         return {std::begin(name), std::end(name)};
     }
 
-    // Report the last action that edited the document or moved the view.
-    [[nodiscard]] auto ApplyAll(Document& document, View& view, std::span<const Input::Action> actions, std::string_view paste) -> std::string_view
+    struct Options
     {
-        std::string_view operation;
+        bool benchmark{};
+        std::filesystem::path font;
+        std::filesystem::path file;
+    };
 
-        for (const auto& action : actions)
+    [[nodiscard]] auto ParseOptions(auto args) -> std::optional<Options>
+    {
+        Options options;
+
+        if (!std::empty(args) && std::filesystem::path{args.front()} == "--benchmark")
         {
-            const auto name = Apply(document, view, action, paste);
-
-            if (!std::empty(name))
-            {
-                operation = name;
-            }
+            options.benchmark = true;
+            args = args.subspan(1);
         }
 
-        return operation;
+        if (!std::empty(args) && std::filesystem::path{args.front()} == "--font")
+        {
+            if (std::size(args) < 2)
+            {
+                return std::nullopt;
+            }
+
+            options.font = args[1];
+            args = args.subspan(2);
+        }
+
+        if (std::size(args) > 1)
+        {
+            return std::nullopt;
+        }
+
+        if (!std::empty(args))
+        {
+            options.file = args.front();
+        }
+
+        return options;
     }
 }
 
@@ -217,16 +124,15 @@ auto main(int argc, char* argv[]) -> int
 try
 {
     const std::span args{argv, static_cast<std::size_t>(argc)};
-    const bool benchmark = argc > 1 && std::filesystem::path{args[1]} == "--benchmark";
-    const int first = benchmark ? 2 : 1;
+    const auto options = ParseOptions(args.subspan(1));
 
-    if (argc > first + 1)
+    if (!options)
     {
-        std::cerr << "Usage: texteditor [--benchmark] [file.txt]\n";
+        std::cerr << "Usage: texteditor [--benchmark] [--font font.ttf] [file.txt]\n";
         return 1;
     }
 
-    const auto path = argc > first ? std::filesystem::path{args.back()} : std::filesystem::path{};
+    const auto& [benchmark, font, path] = *options;
     auto document = Load(path);
 
     if (!document)
@@ -235,6 +141,8 @@ try
         return 1;
     }
 
+    // Request inline composition before video initialization. The OS still owns the candidate list.
+    std::ignore = SDL_SetHint(SDL_HINT_IME_IMPLEMENTED_UI, "composition");
     auto window = fungl::Window::create();
 
     if (!window)
@@ -244,6 +152,13 @@ try
     }
 
     View view{FileName(path)};
+
+    if (auto loaded = view.loadFont(font); !loaded)
+    {
+        std::cerr << loaded.error().message << '\n';
+        return 1;
+    }
+
     Input input;
 
     // A live resize can pause the main loop. Leave edits and benchmark steps for the next poll.
@@ -295,8 +210,14 @@ try
         }
 
         const auto start = Clock::now();
-        const auto operation = ApplyAll(*document, view, actions, paste);
-        view.draw(*window, *document);
+        const auto operation = Input::apply(*document, view, actions, paste);
+
+        if (auto drawn = view.draw(*window, *document); !drawn)
+        {
+            std::cerr << drawn.error().message << '\n';
+            return 1;
+        }
+
         const double cpu = Milliseconds{Clock::now() - start}.count();
 
         if (auto displayed = window->display(); !displayed)

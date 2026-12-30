@@ -60,8 +60,11 @@ export namespace fungl
         [[nodiscard]] auto setCursorVisible(bool visible) const -> std::expected<void, Error>;
         // Hides the cursor and reports unbounded motion through EventMouse::delta.
         [[nodiscard]] auto setRelativeMouse(bool enabled) -> std::expected<void, Error>;
-        // Starts or stops EventText delivery. On touch devices this shows or hides the on-screen keyboard.
+        // Starts or stops text input and the on-screen keyboard. Stopping also clears the input area.
         [[nodiscard]] auto setTextInput(bool enabled) -> std::expected<void, Error>;
+        // Suggest a location for IME candidates in window units. The cursor is an x offset from the left edge.
+        // Positions round to the nearest unit. Pass std::nullopt to clear the suggestion.
+        [[nodiscard]] auto setTextInputArea(std::optional<Viewport> area, int cursor = 0) -> std::expected<void, Error>;
 
         [[nodiscard]] auto getClipboardText() const -> std::expected<std::string, Error>;
         [[nodiscard]] auto setClipboardText(std::string_view text) const -> std::expected<void, Error>;

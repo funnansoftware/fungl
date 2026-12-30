@@ -6,12 +6,13 @@ export import :event_gamepad;
 export import :event_keyboard;
 export import :event_mouse;
 export import :event_text;
+export import :event_text_editing;
 export import :event_touch;
 export import :event_window;
 
 export namespace fungl
 {
-    using Event = std::variant<EventWindow, EventMouse, EventKeyboard, EventGamepad, EventTouch, EventText>;
+    using Event = std::variant<EventWindow, EventMouse, EventKeyboard, EventGamepad, EventTouch, EventText, EventTextEditing>;
 }
 
 namespace fungl::detail
