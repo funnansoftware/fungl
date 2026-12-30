@@ -7,6 +7,7 @@ import :edge_mode;
 import :error;
 import :graphics;
 import :point;
+import :prepared_stroke;
 import :transform_2d;
 
 namespace fungl::detail
@@ -30,7 +31,13 @@ namespace fungl::detail
             float inheritedRadius{};
         };
 
-        std::variant<DrawList, Quad, Fan> data;
+        struct Stroke
+        {
+            PreparedStroke geometry;
+            Color color;
+        };
+
+        std::variant<DrawList, Quad, Fan, Stroke> data;
         std::unique_ptr<RenderGeometry> smooth = nullptr;
 
         [[nodiscard]] auto inheritsCurveEdges() const noexcept -> bool;

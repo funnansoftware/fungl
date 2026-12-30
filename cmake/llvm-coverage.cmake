@@ -8,7 +8,7 @@ find_program(LLVM_COV_EXECUTABLE NAMES "llvm-cov-${compiler_major}" llvm-cov
     NAMES_PER_DIR HINTS "${compiler_dir}" REQUIRED)
 
 # The tests instantiate inline and template code from the module interfaces.
-foreach(target IN ITEMS fungl fungl_assets fungl_audio fungl_scene fungl-tests)
+foreach(target IN ITEMS fungl fungl_assets fungl_audio fungl_scene fungl_vector fungl-tests)
     target_compile_options(${target} PRIVATE -fprofile-instr-generate -fcoverage-mapping)
 endforeach()
 

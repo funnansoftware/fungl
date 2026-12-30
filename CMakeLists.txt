@@ -30,6 +30,7 @@ add_subdirectory(src)
 add_subdirectory(src/assets EXCLUDE_FROM_ALL)
 add_subdirectory(src/audio EXCLUDE_FROM_ALL)
 add_subdirectory(src/scene EXCLUDE_FROM_ALL)
+add_subdirectory(src/vector EXCLUDE_FROM_ALL)
 
 include(fungl_stage_runtime)
 

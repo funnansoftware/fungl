@@ -87,6 +87,11 @@ namespace fungl::detail
             return std::empty(fan->contour) ? 0 : std::size(fan->contour) - 1;
         }
 
+        if (const auto* stroke = std::get_if<Stroke>(&data))
+        {
+            return 2 * std::size(stroke->geometry.quads());
+        }
+
         return 2;
     }
 
@@ -140,6 +145,15 @@ namespace fungl::detail
                 box = extend(box, corner);
             }
         }
+        else if (const auto* stroke = std::get_if<Stroke>(&data))
+        {
+            // The last two vertices span the local bounding box of each segment.
+            for (const auto& [start, end, c, d] : stroke->geometry.quads())
+            {
+                box = extend(box, {.x = c.x, .y = c.y});
+                box = extend(box, {.x = d.x, .y = d.y});
+            }
+        }
 
         return valid && !box.empty() ? box : Bounds{};
     }
@@ -149,6 +163,11 @@ namespace fungl::detail
         if (const auto* list = std::get_if<DrawList>(&data))
         {
             return MaterialRuns(*list);
+        }
+
+        if (const auto* stroke = std::get_if<Stroke>(&data); stroke != nullptr && stroke->geometry.data_)
+        {
+            return {&stroke->geometry.data_->run, 1};
         }
 
         return {};
@@ -216,6 +235,26 @@ namespace fungl::detail
                          .y = (transform.yx * point.x) + (transform.yy * point.y) + transform.ty};
         };
         const bool identity = transform == Transform2D{};
+
+        if (const auto* stroke = std::get_if<Stroke>(&data))
+        {
+            const auto quads = stroke->geometry.quads();
+
+            for (auto& triangle : destination)
+            {
+                const auto& [a, b, c, d] = quads[first / 2];
+                triangle = first % 2 == 0 ? Triangle{a, b, c} : Triangle{a, c, d};
+                triangle.front().color = stroke->color;
+                ++first;
+            }
+
+            if (!identity)
+            {
+                DrawList::project(destination, transform);
+            }
+
+            return;
+        }
 
         if (const auto* list = std::get_if<DrawList>(&data))
         {

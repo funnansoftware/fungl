@@ -10,7 +10,8 @@ struct AnalyticInputs
     nointerpolation float2 style : TEXCOORD2;
     nointerpolation float2 dimensions : TEXCOORD3;
     nointerpolation float4 secondary : TEXCOORD4;
-    nointerpolation float sweep : TEXCOORD5;
+    nointerpolation float2 ends : TEXCOORD5;
+    nointerpolation float2 last : TEXCOORD6;
 };
 
 float2 pixelVector(float2 v)
@@ -28,15 +29,30 @@ struct Quad
     float2 dimensions : TEXCOORD5;
     float4 secondary : TEXCOORD6;
     float2 arc : TEXCOORD7;
+    float2 witness : TEXCOORD8;
 };
 
 // Lines store a nonnegative pixel width. Curves reuse the same two triangles
 // and keep their parameters independent of any CPU-side position transforms.
 static const float ellipseKind = -1.0;
 static const float arcKind = -2.0;
+static const float strokeKind = -3.0;
+
+float2 quadCorner(uint index)
+{
+    return float2(index == 1 || index == 2 || index == 4 ? 1.0 : -1.0,
+                  index == 2 || index >= 4 ? 1.0 : -1.0);
+}
+
+#include "Stroke.slang"
 
 AnalyticInputs projectQuad(Quad quad, uint index, bool pad)
 {
+    if (quad.style.x == strokeKind)
+    {
+        return projectStroke(quad, index, pad);
+    }
+
     float2 center = pixelVector(0.5 * (quad.a + quad.c)) + translation * pixelScale;
     float2 along = pixelVector(0.5 * (quad.b - quad.a));
     float2 across = pixelVector(0.5 * (quad.c - quad.b));
@@ -82,9 +98,7 @@ AnalyticInputs projectQuad(Quad quad, uint index, bool pad)
         padding += reach * float2(length(inverse.xy), length(inverse.zw));
     }
 
-    float2 corner = float2(index == 1 || index == 2 || index == 4 ? 1.0 : -1.0,
-                           index == 2 || index >= 4 ? 1.0 : -1.0);
-    float2 p = corner * (1.0 + padding);
+    float2 p = quadCorner(index) * (1.0 + padding);
     float2 pixel = center + p.x * along + p.y * across;
     AnalyticInputs output;
     output.position = clipPosition(pixel / pixelScale);
@@ -94,7 +108,8 @@ AnalyticInputs projectQuad(Quad quad, uint index, bool pad)
     output.style = pixelWidth < 0.0 ? quad.style : float2(0.0, rounded ? fraction : 0.0);
     output.dimensions = quad.dimensions;
     output.secondary = determinant != 0.0 ? quad.secondary : float4(0.0);
-    output.sweep = quad.arc.y;
+    output.ends = quad.arc;
+    output.last = float2(0.0);
     return output;
 }
 
@@ -280,7 +295,9 @@ float arcArea(AnalyticInputs input, float2 p, bool pad)
     float radius = input.dimensions.x;
     float band = width >= radius ? edgeArea(radius + width - d, gradient, pad) : strokeArea(d - radius, width, gradient, pad);
 
-    if (input.sweep >= 360.0 || (band == 0.0 && input.style.y == 0.0))
+    float sweep = input.ends.y;
+
+    if (sweep >= 360.0 || (band == 0.0 && input.style.y == 0.0))
     {
         return band;
     }
@@ -288,11 +305,11 @@ float arcArea(AnalyticInputs input, float2 p, bool pad)
     float2 start = arcEnd(input, p, input.secondary.xy, 1.0, pad);
     float2 end = arcEnd(input, p, input.secondary.zw, -1.0, pad);
     // Near zero or a full turn both cuts can cross the same pixel.
-    float angle = input.sweep <= 180.0 ? min(start.x, end.x) : max(start.x, end.x);
+    float angle = sweep <= 180.0 ? min(start.x, end.x) : max(start.x, end.x);
 
-    if (input.sweep < 90.0 || input.sweep > 270.0)
+    if (sweep < 90.0 || sweep > 270.0)
     {
-        angle = saturate(start.x + end.x - (input.sweep < 90.0 ? 1.0 : 0.0));
+        angle = saturate(start.x + end.x - (sweep < 90.0 ? 1.0 : 0.0));
     }
 
     float body = band * angle;
@@ -302,6 +319,11 @@ float arcArea(AnalyticInputs input, float2 p, bool pad)
 [shader("fragment")]
 float4 smoothMain(AnalyticInputs input) : SV_Target0
 {
+    if (input.style.x == strokeKind)
+    {
+        return float4(input.color.rgb, input.color.a * strokeCoverage(input, true));
+    }
+
     float2 p = shapePoint(input);
 
     if (input.style.x == ellipseKind)
@@ -338,6 +360,11 @@ float4 smoothMain(AnalyticInputs input) : SV_Target0
 [shader("fragment")]
 float4 hardMain(AnalyticInputs input) : SV_Target0
 {
+    if (input.style.x == strokeKind)
+    {
+        return float4(input.color.rgb, input.color.a * strokeCoverage(input, false));
+    }
+
     float2 p = shapePoint(input);
 
     if (input.style.x == arcKind)

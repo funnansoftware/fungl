@@ -3,8 +3,9 @@
 **Current game priority** — Build the [instrument display benchmark](instrument-antialiasing.md)
 with `--target fungl-aa-benchmark`. Use its moving radar scope and pitch ladder
 to guide [instrument rendering and layout](#instrument-rendering-and-layout).
-[Smooth lines](../README.md#line-edges-widths-and-caps) and
-[curves](../README.md#smooth-circles-ellipses-and-arcs) are available now.
+[Smooth lines](../README.md#line-edges-widths-and-caps),
+[curves](../README.md#smooth-circles-ellipses-and-arcs) and
+[reusable stroked paths](../README.md#reusable-stroked-paths) are available now.
 Next, compare Metal and WebGPU with Direct3D 12 and Vulkan before choosing
 a default edge mode.
 
@@ -23,8 +24,8 @@ with a real IME, then work on [text layout and editing](#text-layout-and-editing
 
 These are proposed milestones. They can proceed independently. As work
 lands, check off the item, link the merged PR and update the starting point.
-The public modules are `fungl`, `fungl.assets`, `fungl.audio` and `fungl.scene`. Other
-module names below are suggestions.
+The public modules are `fungl`, `fungl.assets`, `fungl.audio`, `fungl.scene`
+and `fungl.vector`. Other module names below are suggestions.
 
 ## Resume on another machine
 
@@ -76,7 +77,7 @@ the pinned `emsdk` submodule.
 | Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), [IME composition](../src/EventTextEditing.ixx), caret placement, text input toggling, clipboard text, built-in bitmap text, loadable fonts, editable multiline [labels](../src/Text.ixx) and [layout queries](../README.md#text-layout-and-hit-testing). |
 | Geometry | [Vector math](../README.md#vector-math) on [Point](../src/Point.ixx), [bounds and hit tests](../README.md#bounds-and-hit-tests) and [2D transforms](../src/Transform2D.ixx) with checked inversion. |
 | Timing | [FixedStepClock](../src/FixedStepClock.ixx) turns elapsed time into a bounded step count and an interpolation fraction. [SpriteAnimation](../README.md#sprite-animation) plays timed sprite frames independently of presentation. |
-| Drawing | [Window and texture targets](../README.md#render-targets), [render texture capture](../README.md#capturing-a-render-texture), shapes, outlines, custom geometry, images, PNG export, sprites, [full and partial texture updates](../README.md#updating-a-texture), sampling options, blend modes and [fragment shaders](shaders.md). |
+| Drawing | [Window and texture targets](../README.md#render-targets), [render texture capture](../README.md#capturing-a-render-texture), shapes, outlines, [reusable stroked paths](../README.md#reusable-stroked-paths), custom geometry, images, PNG export, sprites, [full and partial texture updates](../README.md#updating-a-texture), sampling options, blend modes and [fragment shaders](shaders.md). |
 | Scene composition | Immediate drawing, [retained lists](retained-rendering.md), scoped transforms, cameras, viewports, clipping, [pointer mapping](../src/ViewMapping.ixx) and the optional [`fungl.scene` module](../src/scene/Scene.ixx). |
 
 ### Contracts to preserve
@@ -148,11 +149,15 @@ to decide which drawing and layout features belong in fungl.
      [Test](../test/CurveRendering.test.cpp) fractional positions, slow
      rotations, thin strokes and translucent overlaps on Direct3D 12 and Vulkan.
    - [ ] Compare Metal and WebGPU before choosing a default across backends.
-3. [ ] **Vector paths.** Try an optional `fungl.vector` module for polylines,
-   quadratic and cubic Bézier curves, fills, joins, caps, dashes and gradients.
-   Reuse symbol geometry across tracks. Test seams, curves under zoom and
-   the cost of updating paths. Compare analytic primitives with tessellated
-   paths in the same frame.
+3. [ ] **Vector paths.**
+   - [x] Add [reusable stroked paths](../README.md#reusable-stroked-paths)
+     in the optional `fungl.vector` module. Share symbol geometry across tracks.
+     [Test](../test/StrokeRendering.test.cpp) caps, joins, translucent seams,
+     smooth edges and pixel widths under zoom on Direct3D 12 and Vulkan.
+   - [ ] Add quadratic and cubic Bézier curves and test them under zoom.
+   - [ ] Add fills, dashes and gradients.
+   - [ ] Measure the cost of updating paths. Compare analytic primitives
+     with tessellated paths in the same frame.
 4. [ ] **Clipping and masks.** Clip a sweep, range rings and moving tracks to a
    circular scope inside a rectangular viewport. Match pointer hit tests to
    the visible mask, including nested clips and partially visible symbols.

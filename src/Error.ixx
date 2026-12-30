@@ -41,7 +41,8 @@ export namespace fungl
         TextureCaptureFailed,
         AssetLoadFailed,
         WindowCaptureFailed,
-        MultisamplingUnsupported
+        MultisamplingUnsupported,
+        InvalidStroke
     };
 
     struct Error

@@ -14,6 +14,11 @@ import :texture_rect;
 import :transform_2d;
 export import :material_run;
 
+export namespace fungl::detail
+{
+    class PreparedStroke;
+}
+
 namespace fungl::detail
 {
     struct RenderGeometry;
@@ -122,6 +127,7 @@ export namespace fungl
     private:
         friend struct Arc;
         friend struct Ellipse;
+        friend class detail::PreparedStroke;
         friend struct detail::RenderGeometry;
         friend struct Line;
         friend struct Triangle;
