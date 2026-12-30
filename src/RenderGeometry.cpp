@@ -24,33 +24,50 @@ namespace fungl::detail
         // Inspect the capture only on demand, before any scene or view transform.
         constexpr float limit = std::numeric_limits<float>::max();
         Bounds box{.left = limit, .top = limit, .right = -limit, .bottom = -limit};
-        const auto include = [&](const auto& point)
+        const auto finite = [](const auto& point) { return std::isfinite(point.x) && std::isfinite(point.y); };
+        // Pass values. With references, MSVC needs more than twice the time for a large capture.
+        const auto extend = [](Bounds bounds, Point point) -> Bounds
         {
-            if (!std::isfinite(point.x) || !std::isfinite(point.y))
-            {
-                return false;
-            }
-
-            box.left = std::min(box.left, point.x);
-            box.top = std::min(box.top, point.y);
-            box.right = std::max(box.right, point.x);
-            box.bottom = std::max(box.bottom, point.y);
-            return true;
+            return {.left = std::min(bounds.left, point.x),
+                    .top = std::min(bounds.top, point.y),
+                    .right = std::max(bounds.right, point.x),
+                    .bottom = std::max(bounds.bottom, point.y)};
         };
 
-        bool valid{};
+        bool valid{true};
 
         if (const auto* list = std::get_if<DrawList>(&data))
         {
-            valid = std::ranges::all_of(list->triangles() | std::views::join, include);
+            // A triangle with a nonfinite corner is never drawn. Leave it out and keep the rest.
+            for (const auto& triangle : list->triangles())
+            {
+                if (std::ranges::all_of(triangle, finite))
+                {
+                    for (const auto& vertex : triangle)
+                    {
+                        box = extend(box, {.x = vertex.x, .y = vertex.y});
+                    }
+                }
+            }
         }
         else if (const auto* quad = std::get_if<Quad>(&data))
         {
-            valid = std::ranges::all_of(quad->corners, include);
+            valid = std::ranges::all_of(quad->corners, finite);
+
+            for (const auto corner : quad->corners)
+            {
+                box = extend(box, corner);
+            }
         }
         else if (const auto* fan = std::get_if<Fan>(&data))
         {
-            valid = include(fan->center) && std::ranges::all_of(fan->contour, include);
+            valid = finite(fan->center) && std::ranges::all_of(fan->contour, finite);
+            box = extend(box, fan->center);
+
+            for (const auto corner : fan->contour)
+            {
+                box = extend(box, corner);
+            }
         }
 
         return valid && !box.empty() ? box : Bounds{};

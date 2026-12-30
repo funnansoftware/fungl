@@ -298,6 +298,72 @@ UNIT_TEST(Scene, NestedViewportRestartsASingularParentButKeepsItsClip)
     EXPECT_FALSE(scene.pick({.x = 72, .y = 36}, larger, view));
 }
 
+UNIT_TEST(Scene, PicksThroughACameraOnlyGroupAndReturnsToTheOuterView)
+{
+    Scene scene;
+    const ViewMapping view{Canvas};
+    const auto below = scene.add(scene.root(), Box);
+    const auto world = scene.addGroup(scene.root());
+    ASSERT_TRUE(below && world);
+    const auto empty = scene.add(*world, fungl::Rectangle{});
+    const auto leaf = scene.add(*world, Box);
+    ASSERT_TRUE(empty && leaf);
+    ASSERT_TRUE(scene.setCamera(*world, Camera{.position = Point{}, .zoom = 2}));
+
+    // World zero lies in the middle of the canvas. The empty sibling must not stretch the group's box.
+    constexpr Bounds placed{.left = 50, .top = 40, .right = 90, .bottom = 60};
+    constexpr Point inside{.x = 5, .y = 5};
+    constexpr Point shown{.x = 60, .y = 50};
+    EXPECT_EQ(scene.bounds(*leaf, Canvas, view), placed);
+    EXPECT_EQ(scene.bounds(*world, Canvas, view), placed);
+    ExpectPick(scene.pick(shown, Canvas, view), *leaf, inside);
+    ExpectPick(scene.pick(inside, Canvas, view), *below, inside);
+}
+
+UNIT_TEST(Scene, CustomHitTestSkipsANodeRemovedByAnEarlierCall)
+{
+    Scene scene;
+    const auto back = scene.add(scene.root(), Box);
+    const auto front = scene.add(scene.root(), Box);
+    ASSERT_TRUE(back && front);
+    std::vector<NodeId> asked;
+    const auto removeBack = [&](NodeId id, Point)
+    {
+        asked.push_back(id);
+        EXPECT_TRUE(scene.remove(*back));
+        return false;
+    };
+    EXPECT_FALSE(scene.pick({}, Canvas, ViewMapping{Canvas}, removeBack));
+    EXPECT_EQ(asked, std::vector{*front});
+}
+
+UNIT_TEST(Scene, NonfiniteGeometryHasNoBox)
+{
+    Scene scene;
+    constexpr auto invalid = std::numeric_limits<float>::quiet_NaN();
+    const auto leaf = scene.add(scene.root(), fungl::Triangle{{.x = 0, .y = 0}, {.x = invalid, .y = 0}, {.x = 10, .y = 10}, {}});
+    ASSERT_TRUE(leaf);
+    EXPECT_EQ(scene.localBounds(*leaf), Bounds{});
+}
+
+UNIT_TEST(Scene, NonfiniteTriangleLeavesTheRestPickable)
+{
+    // The renderer drops only the bad triangle, so the drawn part keeps its box.
+    Scene scene;
+    constexpr auto invalid = std::numeric_limits<float>::quiet_NaN();
+    constexpr fungl::Triangle good{{.x = 0, .y = 0}, {.x = 10, .y = 0}, {.x = 0, .y = 10}, {}};
+    constexpr fungl::Triangle bad{{.x = 0, .y = 0}, {.x = invalid, .y = 0}, {.x = 90, .y = 90}, {}};
+    const Capture draw{[&](fungl::DrawList& list)
+                       {
+                           list.draw(good);
+                           list.draw(bad);
+                       }};
+    const auto leaf = scene.add(scene.root(), draw);
+    ASSERT_TRUE(leaf);
+    EXPECT_EQ(scene.localBounds(*leaf), (Bounds{.left = 0, .top = 0, .right = 10, .bottom = 10}));
+    ExpectPick(scene.pick({.x = 2, .y = 2}, Canvas, ViewMapping{Canvas}), *leaf);
+}
+
 UNIT_TEST(Scene, BoundsFollowCapturedGeometryWithoutDrawingAgain)
 {
     Scene scene;

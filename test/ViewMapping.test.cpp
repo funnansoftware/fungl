@@ -70,6 +70,8 @@ UNIT_TEST(ViewMapping, ProjectsAllFourCornersThroughTheSameClippedLogicalView)
     constexpr Transform2D skew{.xx = 1, .xy = -1, .yx = 1, .yy = 1, .tx = 5};
     constexpr fungl::Bounds box{.right = 20, .bottom = 10};
     const fungl::ViewMapping root{window, logical};
+    EXPECT_EQ(root.size(), logical);
+    EXPECT_EQ(root.nested({.camera = Camera{.zoom = 2}}).toLocal({100, 70}, window), (Point{.x = 50, .y = 25}));
     const auto mapping = root.nested({.viewport = pane});
     EXPECT_EQ(mapping.size(), pane.size);
     EXPECT_EQ(mapping.toLocal({30, 40}, window), Point{});
