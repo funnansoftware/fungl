@@ -98,12 +98,13 @@ else()
         # Frame readback uses a private test bridge, never exported from the DLL.
         target_sources(fungl PRIVATE support/WindowTestAccess.cpp)
         target_sources(fungl-tests PRIVATE BlendModeRendering.test.cpp RenderTextureRendering.test.cpp SceneRendering.test.cpp
-            ShaderRendering.test.cpp TextureRendering.test.cpp ViewMapping.test.cpp WindowPresentation.test.cpp)
+            ShaderRendering.test.cpp TextRendering.test.cpp TextureRendering.test.cpp ViewMapping.test.cpp WindowPresentation.test.cpp)
 
         # Replacing operator new in an executable does not intercept allocations
         # in a DLL. Keep the one-shot allocator out of the ordinary test process.
         add_executable(fungl-allocation-tests
             InputStateAllocation.test.cpp
+            RenderTextureAllocation.test.cpp
             SceneAllocation.test.cpp
             ShaderAllocation.test.cpp
             WindowAllocation.test.cpp

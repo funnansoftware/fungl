@@ -2108,7 +2108,8 @@ The native executable also accepts `--gtest_filter=UNIT_*` or `--gtest_filter=GP
 
 Native static builds include a separate `fungl-allocation-tests` executable.
 CTest runs it with the same unit and GPU filters. It checks scene rollback,
-window lifetime and draw-list growth with a one-shot allocation failure.
+window lifetime, draw-list growth and the frame after a failed `display()`
+with a one-shot allocation failure.
 The static GPU suite [compares rendered pixels](test/SceneRendering.test.cpp)
 against equivalent flat geometry on the same backend. It checks fitted roots,
 nested clips, texture runs and retained scenes at multiple pixel densities.

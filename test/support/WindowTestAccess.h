@@ -13,9 +13,13 @@ namespace test
         std::size_t passes{};
         std::size_t uploads{};
         std::size_t textureBinds{};
+        // Textures created for text.
+        std::size_t textTextures{};
     };
 
     extern "C++" [[nodiscard]] auto LastRenderStats(const fungl::Window& window) noexcept -> RenderStats;
+    // Bytes in the staging buffers for large and small uploads of text.
+    extern "C++" [[nodiscard]] auto StagingBytes(const fungl::Window& window) noexcept -> std::array<std::size_t, 2>;
 
     // Shaders are checked against the format captured when the window was created.
     extern "C++" [[nodiscard]] auto KeepsSwapchainFormat(const fungl::Window& window) noexcept -> bool;

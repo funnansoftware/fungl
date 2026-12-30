@@ -23,6 +23,7 @@ target_sources(${PROJECT_NAME}
         SDLDeleter.cpp
         SDLError.cpp
         ShaderProgram.cpp
+        StagingBuffers.cpp
         Surface.cpp
         TextLayout.cpp
         TextLines.cpp

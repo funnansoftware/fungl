@@ -776,7 +776,11 @@ namespace fungl::detail
                 }
             }
 
-            return textures_.prepare(device, commands, runs);
+            auto prepared = textures_.prepare(device, commands, runs);
+#ifdef FUNGL_RENDER_STATS
+            stats_.textTextures += textures_.created();
+#endif
+            return prepared;
         }
 
         auto drawBatch(PassState& state, const VertexBuffer& buffer, std::size_t triangleCount, std::span<const TextureRun> runs,
@@ -853,6 +857,7 @@ namespace fungl::detail
             std::size_t passes{};
             std::size_t uploads{};
             std::size_t textureBinds{};
+            std::size_t textTextures{};
         } stats_;
 #endif
         SDL_GPUTextureFormat format_;

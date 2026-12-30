@@ -36,7 +36,13 @@ namespace fungl::detail
                     .fragmentPushes = stats.fragmentPushes,
                     .passes = stats.passes,
                     .uploads = stats.uploads,
-                    .textureBinds = stats.textureBinds};
+                    .textureBinds = stats.textureBinds,
+                    .textTextures = stats.textTextures};
+        }
+
+        [[nodiscard]] static auto stagingBytes(const Window& window) noexcept -> std::array<std::size_t, 2>
+        {
+            return window.surface_->renderer.textures_.stagingBytes();
         }
 
         [[nodiscard]] static auto keepsSwapchainFormat(const Window& window) noexcept -> bool
@@ -161,6 +167,11 @@ namespace test
     extern "C++" auto LastRenderStats(const fungl::Window& window) noexcept -> RenderStats
     {
         return fungl::detail::WindowTestAccess::lastRenderStats(window);
+    }
+
+    extern "C++" auto StagingBytes(const fungl::Window& window) noexcept -> std::array<std::size_t, 2>
+    {
+        return fungl::detail::WindowTestAccess::stagingBytes(window);
     }
 
     extern "C++" auto KeepsSwapchainFormat(const fungl::Window& window) noexcept -> bool

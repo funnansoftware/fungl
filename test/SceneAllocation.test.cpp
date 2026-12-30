@@ -169,9 +169,7 @@ namespace
 
 UNIT_TEST(SceneAllocation, FailedInsertionLeavesNoOrphanEntryAndCanRetry)
 {
-    // MSVC's debug iterators allocate a proxy in the noexcept default constructor
-    // of a container. Failing that allocation terminates instead of throwing.
-    if (test::CountAllocations([] { std::ignore = std::vector<int>{}; }) != 0)
+    if (test::NewContainersAllocate())
     {
         GTEST_SKIP() << "Containers allocate in noexcept constructors";
     }

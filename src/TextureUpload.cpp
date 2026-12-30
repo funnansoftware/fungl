@@ -127,9 +127,8 @@ namespace fungl::detail
         }
     };
 
-    template <typename T>
     [[nodiscard]] extern auto CopyPixels(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, SDL_GPUTransferBuffer* transfer,
-                                         SDL_GPUTexture* texture, const TextureUpload<T>& upload, bool reuseTransfer, ErrorCode code)
+                                         SDL_GPUTexture* texture, const TextureUpload<Pixel>& upload, bool reuseTransfer, ErrorCode code)
         -> std::expected<void, Error>
     {
         auto* mapped = static_cast<Uint8*>(SDL_MapGPUTransferBuffer(device, transfer, reuseTransfer));
@@ -163,7 +162,7 @@ namespace fungl::detail
 #ifdef __EMSCRIPTEN__
         // SDL adds a byte to its temporary buffer for unaligned rows. At full height the padded rows
         // alone can reach WebGPU's 256 MiB limit. Copy the two halves from the same transfer buffer.
-        if (height == MaxTextureDimension && destination.w % TextureWidthAlignment<T> != 0)
+        if (height == MaxTextureDimension && destination.w % TextureWidthAlignment<Pixel> != 0)
         {
             auto rows = source;
             auto half = destination;
@@ -196,9 +195,7 @@ namespace fungl::detail
         return transfer;
     }
 
-    template <typename T>
-        requires(std::same_as<T, Pixel> || std::same_as<T, std::uint8_t>)
-    [[nodiscard]] extern auto UploadTexture(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, Size size, std::span<const T> pixels,
+    [[nodiscard]] extern auto UploadTexture(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, Size size, std::span<const Pixel> pixels,
                                             ErrorCode code, TextureWrap wrap = TextureWrap::Clamp) -> std::expected<GPUTexture, Error>
     {
         if (auto valid = ValidateTextureSize(size, code); !valid)
@@ -208,13 +205,13 @@ namespace fungl::detail
 
         if (std::size(pixels) != static_cast<std::size_t>(size.width) * static_cast<std::size_t>(size.height))
         {
-            return std::unexpected{Error{.code = code, .message = "Pixel data does not match the texture dimensions and format"}};
+            return std::unexpected{Error{.code = code, .message = "Pixel data does not match the texture dimensions"}};
         }
 
-        const TextureUpload<T> upload{.size = size, .region = {.width = size.width, .height = size.height}, .pixels = pixels, .wrap = wrap};
+        const TextureUpload<Pixel> upload{.size = size, .region = {.width = size.width, .height = size.height}, .pixels = pixels, .wrap = wrap};
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
-        info.format = std::same_as<T, Pixel> ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+        info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
         info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
         info.width = upload.width();
         info.height = static_cast<Uint32>(size.height);
