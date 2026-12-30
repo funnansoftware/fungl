@@ -15,6 +15,7 @@ namespace
     using namespace std::chrono_literals;
 
     constexpr int SynchronousRedraw = 1;
+    constexpr fungl::Size ScreenshotSize{.width = 321, .height = 160};
 
     struct ListSource
     {
@@ -136,6 +137,14 @@ namespace
         const auto area = window.safeArea();
         ASSERT_TRUE(area) << area.error().message;
         EXPECT_EQ(*area, fungl::Viewport{});
+    }
+
+    auto ExpectNoScreenshot(const fungl::Window& target) -> void
+    {
+        const auto result = target.capture();
+        ASSERT_FALSE(result);
+        EXPECT_EQ(result.error().code, fungl::ErrorCode::InvalidOperation);
+        EXPECT_FALSE(std::empty(result.error().message));
     }
 
     // Put back the user's clipboard text, even when an assertion returns early.
@@ -379,6 +388,102 @@ GPU_TEST_F(Window, ReportsNoScaleOrSafeAreaOnceClosed)
     // Cover both a moved-from window and a closed one.
     ExpectNoScaleOrSafeArea(window());
     ExpectNoScaleOrSafeArea(moved);
+}
+
+GPU_TEST_F(Window, ScreenshotsRequireAnEnabledWindowWithAPresentedFrame)
+{
+    ASSERT_TRUE(window().display());
+    ExpectNoScreenshot(window());
+    auto enabled = fungl::Window::create({.size = ScreenshotSize, .enableScreenshots = true});
+    ASSERT_TRUE(enabled) << enabled.error().message;
+    ExpectNoScreenshot(*enabled);
+    ASSERT_TRUE(enabled->display());
+
+    auto moved = std::move(*enabled);
+    ExpectNoScreenshot(*enabled);
+    EXPECT_TRUE(moved.capture());
+    moved.close();
+    ExpectNoScreenshot(moved);
+}
+
+GPU_TEST_F(Window, ScreenshotsKeepPresentedPixelsAcrossTextureEditsAndPendingDraws)
+{
+    constexpr fungl::Size logical{.width = 2, .height = 2};
+    constexpr fungl::Pixel red{.r = 255};
+    constexpr fungl::Pixel green{.g = 255};
+    constexpr fungl::Pixel blue{.b = 255};
+    auto target = fungl::Window::create({.size = ScreenshotSize, .logicalSize = logical, .enableScreenshots = true});
+    ASSERT_TRUE(target) << target.error().message;
+    auto image = fungl::Image::create({.width = 2, .height = 1}, red);
+    ASSERT_TRUE(image) << image.error().message;
+    auto texture = fungl::Texture::create(*image);
+    ASSERT_TRUE(texture) << texture.error().message;
+    const fungl::Sprite sprite{.texture = *texture};
+    target->clear({.g = 1, .a = 0});
+    target->draw(sprite);
+    ASSERT_TRUE(target->display());
+
+    // A replay would sample blue. The pending clear and sprite must survive capture.
+    std::ranges::fill(image->pixels(), blue);
+    ASSERT_TRUE(texture->update(*image));
+    target->clear();
+    target->draw(sprite);
+    const auto first = target->capture();
+    ASSERT_TRUE(first) << first.error().message;
+    ASSERT_TRUE(target->display());
+
+    fungl::Text invalid;
+    invalid.scale = 0;
+    target->draw(invalid);
+    ASSERT_FALSE(target->display());
+    const auto second = target->capture();
+    ASSERT_TRUE(second) << second.error().message;
+    ASSERT_EQ(first->size(), second->size());
+
+    // The square layout fills the height. Its side bars and lower half show the opaque window background.
+    const auto [width, height] = first->size();
+    EXPECT_EQ(first->getPixel(width / 2, height / 4), red);
+    EXPECT_EQ(first->getPixel(0, height / 4), green);
+    EXPECT_EQ(first->getPixel(width / 2, height - 1), green);
+    EXPECT_EQ(second->getPixel(width / 2, height / 4), blue);
+    EXPECT_EQ(second->getPixel(width / 2, height - 1), fungl::Pixel{});
+}
+
+GPU_TEST_F(Window, ScreenshotsFollowTheDrawablePixelSizeOnResize)
+{
+    auto target = fungl::Window::create({.size = ScreenshotSize, .enableScreenshots = true});
+    ASSERT_TRUE(target) << target.error().message;
+    window().close();
+    int count{};
+    const WindowList windows{SDL_GetWindows(&count), SDL_free};
+    ASSERT_TRUE(windows) << SDL_GetError();
+    ASSERT_EQ(count, 1);
+    auto* const native = *windows;
+    ASSERT_TRUE(target->display());
+    const auto original = target->capture();
+    ASSERT_TRUE(original) << original.error().message;
+    fungl::Size pixels{};
+    ASSERT_TRUE(SDL_GetWindowSizeInPixels(native, &pixels.width, &pixels.height)) << SDL_GetError();
+    EXPECT_EQ(original->size(), pixels);
+
+    constexpr fungl::Size requested{.width = 405, .height = 213};
+    ASSERT_TRUE(SDL_SetWindowSize(native, requested.width, requested.height)) << SDL_GetError();
+    // The window manager may decline the request or time out. Check the resulting drawable.
+    std::ignore = SDL_SyncWindow(native);
+    ASSERT_TRUE(SDL_GetWindowSizeInPixels(native, &pixels.width, &pixels.height)) << SDL_GetError();
+
+    if (pixels == original->size())
+    {
+        GTEST_SKIP() << "The window manager denied the resize";
+    }
+
+    target->clear({.b = 1});
+    ASSERT_TRUE(target->display());
+    const auto resized = target->capture();
+    ASSERT_TRUE(resized) << resized.error().message;
+    EXPECT_EQ(resized->size(), pixels);
+    constexpr fungl::Pixel blue{.b = 255};
+    EXPECT_EQ(resized->getPixel(pixels.width - 1, pixels.height - 1), blue);
 }
 
 GPU_TEST_F(Window, ChangesTheTitle)

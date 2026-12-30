@@ -93,4 +93,17 @@ namespace fungl::detail
         SDL_UnmapGPUTransferBuffer(device, transfer.get());
         return image;
     }
+
+    [[nodiscard]] extern auto DownloadTexture(SDL_GPUDevice* device, SDL_GPUTexture* texture, Size size, ErrorCode code)
+        -> std::expected<Image, Error>
+    {
+        CommandBuffer commands{SDL_AcquireGPUCommandBuffer(device), SDL_CancelGPUCommandBuffer};
+
+        if (!commands)
+        {
+            return SDLError(code, "SDL_AcquireGPUCommandBuffer");
+        }
+
+        return DownloadTexture(device, std::move(commands), texture, size, code);
+    }
 }

@@ -7,12 +7,12 @@
 #ifdef __EMSCRIPTEN__
 // Copy the PNG before the C++ byte buffer goes out of scope.
 // clang-format off
-EM_JS(int, DownloadPng, (const void* bytes, int count, int preview), {
+EM_JS(int, DownloadPng, (const void* bytes, int count, const char* stem), {
     try {
         const png = new Blob([HEAPU8.slice(bytes, bytes + count)], {type: 'image/png'});
         const link = document.createElement('a');
         link.href = URL.createObjectURL(png);
-        link.download = preview ? 'pixel-painter-preview.png' : 'pixel-painter.png';
+        link.download = UTF8ToString(stem) + '.png';
         setTimeout(() => URL.revokeObjectURL(link.href), 1000);
         link.click();
         return 1;
@@ -25,6 +25,8 @@ EM_JS(int, DownloadPng, (const void* bytes, int count, int preview), {
 
 auto ExportPng(const fungl::Image& image, Png output) -> std::expected<void, fungl::Error>
 {
+    constexpr std::array stems{"pixel-painter", "pixel-painter-preview", "pixel-painter-window"};
+    const auto* stem = stems[std::to_underlying(output)];
 #ifdef __EMSCRIPTEN__
     auto png = image.encodePng();
 
@@ -33,7 +35,7 @@ auto ExportPng(const fungl::Image& image, Png output) -> std::expected<void, fun
         return std::unexpected{std::move(png.error())};
     }
 
-    if (DownloadPng(std::data(*png), static_cast<int>(std::size(*png)), output == Png::Preview) == 0)
+    if (DownloadPng(std::data(*png), static_cast<int>(std::size(*png)), stem) == 0)
     {
         return std::unexpected{fungl::Error{.code = fungl::ErrorCode::ImageSaveFailed, .message = "Could not start the PNG download"}};
     }
@@ -41,7 +43,6 @@ auto ExportPng(const fungl::Image& image, Png output) -> std::expected<void, fun
     return {};
 #else
     // savePng replaces the destination, so pick a fresh name for each export.
-    const std::string_view stem = output == Png::Preview ? "pixel-painter-preview" : "pixel-painter";
     std::filesystem::path path{std::format("{}.png", stem)};
     std::error_code error;
 

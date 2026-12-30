@@ -152,7 +152,7 @@ namespace
 
 GPU_TEST(Shader, NestedDrawsAndAQueuedSceneMatchTheFlatFrame)
 {
-    auto window = fungl::Window::create();
+    auto window = fungl::Window::create({.enableScreenshots = true});
     auto reference = fungl::Window::create();
     ASSERT_TRUE(window && reference);
     const auto shader = test::CreateEffect(*window);
@@ -198,6 +198,11 @@ GPU_TEST(Shader, NestedDrawsAndAQueuedSceneMatchTheFlatFrame)
                               fungl::Rectangle{.position = {.x = 64, .y = 16}, .size = {.width = 16, .height = 16}, .color = redColor}};
     DrawReference(*reference, expected);
     ASSERT_TRUE(reference->display());
+    const auto screenshot = window->capture();
+    ASSERT_TRUE(screenshot) << screenshot.error().message;
+    const auto size = window->size();
+    ASSERT_TRUE(size) << size.error().message;
+    ASSERT_NO_FATAL_FAILURE(CompareImages("window-screenshot", screenshot, test::CaptureFrame(*reference, *size, screenshot->size())));
     ASSERT_NO_FATAL_FAILURE(CompareFrames("shader-restoration", *window, *reference));
     ASSERT_NO_FATAL_FAILURE(CompareFrames("shader-scaled", *window, *reference, {384, 192}));
 }

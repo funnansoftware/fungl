@@ -35,6 +35,7 @@ target_sources(${PROJECT_NAME}
         VertexBuffer.cpp
         Video.cpp
         ViewSchedule.cpp
+        WindowFrames.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 

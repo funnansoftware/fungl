@@ -35,6 +35,28 @@ namespace fungl::detail
         return {};
     }
 
+    // Render textures and screenshot-enabled windows both sample their color targets after drawing.
+    [[nodiscard]] extern auto CreateColorTarget(SDL_GPUDevice* device, SDL_GPUTextureFormat format, Size size, ErrorCode code)
+        -> std::expected<GPUTexture, Error>
+    {
+        SDL_GPUTextureCreateInfo info{};
+        info.type = SDL_GPU_TEXTURETYPE_2D;
+        info.format = format;
+        info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        info.width = static_cast<Uint32>(size.width);
+        info.height = static_cast<Uint32>(size.height);
+        info.layer_count_or_depth = 1;
+        info.num_levels = 1;
+        GPUTexture texture{SDL_CreateGPUTexture(device, &info), {device}};
+
+        if (!texture)
+        {
+            return SDLError(code, "SDL_CreateGPUTexture");
+        }
+
+        return texture;
+    }
+
     // A native transfer row is aligned to 256 bytes, regardless of the sampled width.
     template <typename T>
         requires(std::same_as<T, Pixel> || std::same_as<T, std::uint8_t>)

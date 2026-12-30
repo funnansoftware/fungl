@@ -9,12 +9,16 @@ module fungl;
 import std;
 import :context;
 import :gamepad_event;
+import :image;
+import :pixel;
 import :render_surface;
 import :release_window;
 import :renderer;
 import :sdl_deleter;
 import :sdl_error;
 import :surface;
+import :texture_download;
+import :window_frames;
 
 namespace fungl
 {
@@ -198,6 +202,11 @@ namespace fungl
             return detail::SDLError(ErrorCode::PipelineCreationFailed, "SDL_GetGPUSwapchainTextureFormat");
         }
 
+        if (options.enableScreenshots && format != SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM && format != SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM)
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = "Screenshots require a BGRA8 or RGBA8 swapchain"}};
+        }
+
         auto pipelines = detail::CreateFillPipelines(device, format);
 
         if (!pipelines)
@@ -216,6 +225,11 @@ namespace fungl
         surface->logicalSize = options.logicalSize;
         surface->input = std::move(inputState);
         surface->restoreHeldInput = options.restoreHeldInput;
+
+        if (options.enableScreenshots)
+        {
+            surface->screenshots.emplace();
+        }
 
         if (auto dimensions = surface->size(); !dimensions)
         {
@@ -632,6 +646,51 @@ namespace fungl
         }
 
         return {};
+    }
+
+    auto RenderWindow::capture() const -> std::expected<Image, Error>
+    {
+        // Keep the original surface alive across the GPU wait, including a yield on WebGPU.
+        const auto surface = windowSurface();
+
+        if (!surface || surface->closeRequested)
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Cannot capture a closed window"}};
+        }
+
+        const auto& frames = surface->screenshots;
+
+        if (!frames)
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Screenshots were not enabled for this window"}};
+        }
+
+        if (!frames->displayed)
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "The window has not presented a frame"}};
+        }
+
+        auto image = detail::DownloadTexture(surface->context->device.get(), frames->displayed.get(), frames->size, ErrorCode::WindowCaptureFailed);
+
+        if (!image)
+        {
+            return image;
+        }
+
+        const bool bgra = surface->renderer.format() == SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
+
+        for (auto& pixel : image->pixels())
+        {
+            if (bgra)
+            {
+                std::swap(pixel.r, pixel.b);
+            }
+
+            // The window shows RGB directly, even when the clear color has zero alpha.
+            pixel.a = std::numeric_limits<std::uint8_t>::max();
+        }
+
+        return image;
     }
 
     auto RenderWindow::display() -> std::expected<void, Error>

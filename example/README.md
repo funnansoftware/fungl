@@ -36,12 +36,13 @@ the image repeats. Painting along an edge updates all nine tiles.
 | Toggle tiled preview | Press **T**, choose **Tile**, or click or tap the preview. |
 | Export artwork | Choose **Export PNG** or press **S** for the original 16×16 image, even in tiled mode. |
 | Export preview | Choose **PNG [V]** above the preview or press **V** for a 192×192 image of the single tile or the 3 × 3 pattern. |
+| Take a screenshot | Press **W** to save the last displayed frame at the window's pixel resolution, including the grid and controls. |
 
-Both PNGs keep transparency and omit the grid and controls. On desktop,
-exports go to the working directory as `pixel-painter.png` for artwork and
-`pixel-painter-preview.png` for the preview. Subsequent exports add a number
-to the filename. The terminal shows the path. In a browser, export starts
-a PNG download.
+Artwork and preview PNGs keep transparency and omit the grid and controls.
+On desktop, exports go to the working directory as `pixel-painter.png`,
+`pixel-painter-preview.png` or `pixel-painter-window.png`. Subsequent exports
+add a number to the filename. The terminal shows the path. In a browser,
+export starts a PNG download.
 
 ## [Scene Editor](sceneeditor/main.cpp)
 
@@ -354,7 +355,9 @@ Press Ctrl+C in the terminal to stop the server.
   rectangle. Switching views requires no texture upload.
   **V** draws the same source rectangle onto a transparent render texture
   and [captures the displayed frame](../README.md#capturing-a-render-texture).
-  **S** reads the original image directly. Both use [the same PNG writer](pixelpainter/exportPng.cpp).
+  **S** reads the original image directly. **W** calls `window.capture()` before
+  drawing the save confirmation. Edits waiting for the next display stay out
+  of the screenshot. All three use [the same PNG writer](pixelpainter/exportPng.cpp).
 - **Scene Editor** [picks sprites](sceneeditor/SceneEditor.cpp) in reverse
   painter order. A custom circle test lets clicks pass through the sticker's
   corners. The [board](sceneeditor/main.cpp) uses the same viewport and

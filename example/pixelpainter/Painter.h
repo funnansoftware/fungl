@@ -1,7 +1,5 @@
 #pragma once
 
-#include "exportPng.h"
-
 import std;
 import fungl;
 
@@ -33,12 +31,15 @@ struct Painter
     [[nodiscard]] auto capturePreview() -> std::expected<fungl::Image, fungl::Error>;
     auto togglePreview() -> void;
     auto undo() -> void;
-    auto save(Png output = Png::Artwork) -> void;
+    auto save() -> void;
+    auto savePreview() -> void;
+    auto saveScreenshot(const fungl::Window& window) -> void;
     auto endStroke() -> void;
     auto move(const Layout& layout, fungl::Point point) -> void;
     auto press(const Layout& layout, fungl::Point point, bool rightClick = false) -> void;
 
 private:
+    auto showSaveResult(const std::expected<void, fungl::Error>& result, std::string_view success) -> void;
     auto markDirty(int x, int y) -> void;
     auto markDifferences(const fungl::Image& other) -> void;
     auto remember() -> void;

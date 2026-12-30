@@ -47,6 +47,7 @@ import :texture_run;
 import :vertex_buffer;
 import :view_mapping;
 import :view_schedule;
+import :window_frames;
 
 namespace fungl::detail
 {
@@ -319,8 +320,8 @@ namespace fungl::detail
         }
 
         // True when the frame was drawn to a swapchain texture.
-        [[nodiscard]] auto present(SDL_GPUDevice* device, SDL_Window* window, Size size, std::optional<Size> logicalSize)
-            -> std::expected<bool, Error>
+        [[nodiscard]] auto present(SDL_GPUDevice* device, SDL_Window* window, Size size, std::optional<Size> logicalSize,
+                                   std::optional<WindowFrames>& screenshots) -> std::expected<bool, Error>
         {
             CommandBuffer commands{SDL_AcquireGPUCommandBuffer(device), SDL_CancelGPUCommandBuffer};
 
@@ -342,24 +343,32 @@ namespace fungl::detail
             commands.get_deleter() = SDL_SubmitGPUCommandBuffer;
             const bool drawable = target.texture != nullptr && size.width > 0 && size.height > 0 && width > 0 && height > 0;
             const Size pixels{.width = static_cast<int>(width), .height = static_cast<int>(height)};
+
+            if (drawable && screenshots)
+            {
+                auto frame = screenshots->acquire(device, format_, pixels);
+
+                if (!frame)
+                {
+                    return std::unexpected{std::move(frame.error())};
+                }
+
+                // The blit pushes its own fragment uniforms. Keep the full WebGPU budget for the scene.
+                if (auto result = submitToTexture(device, frame->get(), size, pixels, logicalSize); !result)
+                {
+                    return std::unexpected{std::move(result.error())};
+                }
+
+                return screenshots->present(commands.release(), target.texture, std::move(*frame), pixels);
+            }
+
             return submitFrame(device, std::move(commands), drawable ? &target : nullptr, size, pixels, logicalSize)
                 .transform([drawable] { return drawable; });
         }
 
         [[nodiscard]] auto renderToTexture(SDL_GPUDevice* device, SDL_GPUTexture* texture, Size size) -> std::expected<void, Error>
         {
-            // Keep any recorded uploads in sync with the cache even if a later allocation throws.
-            CommandBuffer commands{SDL_AcquireGPUCommandBuffer(device), SDL_SubmitGPUCommandBuffer};
-
-            if (!commands)
-            {
-                return SDLError(ErrorCode::PresentationFailed, "SDL_AcquireGPUCommandBuffer");
-            }
-
-            SDL_GPUColorTargetInfo target{};
-            target.texture = texture;
-            // Without cycling, SDL makes this pass wait for earlier ones that still sample the previous picture. One copy is enough.
-            auto result = submitFrame(device, std::move(commands), &target, size, size, std::nullopt);
+            auto result = submitToTexture(device, texture, size, size, std::nullopt);
 
             if (result)
             {
@@ -377,6 +386,23 @@ namespace fungl::detail
 
     private:
         friend struct WindowTestAccess;
+
+        [[nodiscard]] auto submitToTexture(SDL_GPUDevice* device, SDL_GPUTexture* texture, Size size, Size pixels, std::optional<Size> logicalSize)
+            -> std::expected<void, Error>
+        {
+            // Keep any recorded uploads in sync with the cache even if a later allocation throws.
+            CommandBuffer commands{SDL_AcquireGPUCommandBuffer(device), SDL_SubmitGPUCommandBuffer};
+
+            if (!commands)
+            {
+                return SDLError(ErrorCode::PresentationFailed, "SDL_AcquireGPUCommandBuffer");
+            }
+
+            SDL_GPUColorTargetInfo target{};
+            target.texture = texture;
+            // Without cycling, SDL waits for earlier passes that still sample this texture.
+            return submitFrame(device, std::move(commands), &target, size, pixels, logicalSize);
+        }
 
         [[nodiscard]] auto submitFrame(SDL_GPUDevice* device, CommandBuffer commands, SDL_GPUColorTargetInfo* target, Size size, Size pixels,
                                        std::optional<Size> logicalSize) -> std::expected<void, Error>
