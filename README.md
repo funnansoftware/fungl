@@ -1675,8 +1675,80 @@ failed frame. The last successful frame stays available for redraw. Fix the
 string and draw again to retry. `window.clear()` discards all pending draws
 and their errors.
 
-Text is rendered in one tint using the supplied font's glyphs. This API
-does not provide automatic wrapping, fallback fonts or bidirectional layout.
+Text is rendered in one tint using the supplied font's glyphs. There is no
+automatic font fallback or bidirectional editing.
+
+### Text layout and hit testing
+
+Set `label.layoutOptions` to wrap or align a label. `label.layout()` returns
+an owning [TextLayout](src/TextLayout.ixx) snapshot for either font type.
+For example, draw a selection from a saved anchor to the nearest caret
+under the pointer.
+
+```cpp
+auto drawSelection(fungl::RenderTarget& target, fungl::Point pointer, std::size_t anchor)
+    -> std::expected<void, fungl::Error>
+{
+    fungl::Text label;
+    label.text = "Pick a word in this\nwrapped paragraph.";
+    label.position = {.x = 20, .y = 40};
+    label.scale = 2;
+    label.layoutOptions = {.width = 84, .alignment = fungl::TextAlignment::Center};
+    auto layout = label.layout();
+
+    if (!layout)
+    {
+        return std::unexpected{std::move(layout.error())};
+    }
+
+    const auto hit = layout->hitTest(pointer);
+    const auto end = layout->offsetAt(hit);
+
+    for (const auto& rect : layout->selectionRects(anchor, end))
+    {
+        target.draw(fungl::Rectangle{.position = rect.position, .size = rect.size, .color = {.b = 0.7F}});
+    }
+
+    target.draw(label);
+    target.draw(fungl::Rectangle{.position = layout->caretPosition(hit),
+                                 .size = {.width = 1, .height = layout->lines()[hit.line].size.height}});
+    return {};
+}
+```
+
+The width is in font units before scaling. Zero uses the widest explicit
+line. With a positive width, `TextWrap::Word` breaks after spaces or tabs
+and splits long words at code points. `TextWrap::Character` uses any code
+point boundary. `TextWrap::None` keeps only explicit breaks. The block
+expands for an oversized character or unwrapped line. `TextAlignment::Left`
+is the default. `Center` and `Right` align each row within the block, rounding
+down before scaling. Negative widths and invalid modes fail with
+`TextRenderingFailed`.
+
+- `layout->size()` matches `label.size()`. Each entry in `lines()` has a
+  top-left `position`, measured `size`, baseline y coordinate and source
+  `start` and `length`. `lineAdvance()` gives the distance between row tops.
+  An empty label has zero size and one empty line for the caret.
+- Queries include the label position and scale. Pass a point in that same
+  coordinate space, before any additional draw transforms. `hitTest()`
+  clamps to the nearest insertion point on the row, choosing the right
+  side of a tie. `caretPosition()` returns the top of that caret.
+- A [TextPosition](src/TextPosition.ixx) holds a zero-based visual line
+  and column. Columns and source offsets count Unicode code points.
+  `offsetAt()` maps both sides of a soft break to the same offset.
+  `positionAt()` chooses the next row there. CRLF occupies two offsets
+  and a position between them maps to the end of the preceding row.
+- `selectionRects()` accepts a half-open range in either direction. It
+  returns one rectangle per selected row with positive width, including
+  selected spaces and excluding line breaks. Bitmap carets use the full
+  six-pixel advance, including the gap after the last five-pixel glyph.
+  Several code points in a shaped glyph can share a caret position.
+
+Keep the snapshot for repeated queries. Later edits, moves and scale
+changes leave it unchanged. To skip rasterization, use
+`font->layout(utf8, options)` at the origin and scale 1, or
+`font->measure(utf8, options)` for just the size. Both accept UTF-8 byte
+strings and `u8` literals.
 
 ## Custom shapes
 

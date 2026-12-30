@@ -267,6 +267,10 @@ input method. The optional font draws non-ASCII characters in the document
 and preview. The grid still uses one cell per code point, with no shaping
 or font fallback.
 
+The [editor view](texteditor/View.cpp) uses the visible line's
+[text layout](../README.md#text-layout-and-hit-testing) to place both
+ends of the underline and to highlight the selected part of the preview.
+
 ### Repeatable benchmark
 
 Use a Release build for measurements. For example, in a Visual Studio

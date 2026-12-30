@@ -392,7 +392,7 @@ auto View::drawBars(fungl::Window& window, const Document& document) -> void
     Label(window, timing_, std::max(edge, timingX), statusY, Mint);
 }
 
-auto View::drawComposition(fungl::Window& window, const Document& document, int y, std::string& line) const -> void
+auto View::drawComposition(fungl::Window& window, const Document& document, int y, fungl::Text& line) const -> std::expected<void, fungl::Error>
 {
     const auto [row, column] = document.caret();
     const auto start = std::max(left_, column);
@@ -402,26 +402,37 @@ auto View::drawComposition(fungl::Window& window, const Document& document, int 
     {
         // The preview can be entirely outside a narrow viewport.
         const auto first = column >= left_ ? left_ : left_ - preeditWidth_;
-        line = document.line({.row = row, .column = first}, columns_);
-        return;
+        line.text = document.line({.row = row, .column = first}, columns_);
+        return {};
     }
 
-    const auto selectedStart = std::max(left_, column + cursor_);
-    const auto selectedEnd = std::min(end, column + cursor_ + selected_);
-    const auto x = [&](std::size_t pos) { return Origin + (static_cast<int>(pos - left_) * Cell); };
-
-    if (selectedStart < selectedEnd)
-    {
-        constexpr fungl::Color selection{.r = 0.24F, .g = 0.38F, .b = 0.51F};
-        Fill(window, x(selectedStart), y, x(selectedEnd) - x(selectedStart), Pitch, selection);
-    }
-
-    Fill(window, x(start), y + Pitch - 2, x(end) - x(start), 2, Gold);
     std::string_view preview{preedit_};
     preview.remove_prefix(std::size(Document::prefix(preview, start - column)));
-    line = document.line({.row = row, .column = left_}, start - left_);
-    line += Document::prefix(preview, end - start);
-    line += document.line(document.caret(), left_ + columns_ - end);
+    line.text = document.line({.row = row, .column = left_}, start - left_);
+    line.text += Document::prefix(preview, end - start);
+    line.text += document.line(document.caret(), left_ + columns_ - end);
+    line.position = Point(Origin, y + TextInset);
+    line.scale = Scale;
+    const auto layout = line.layout();
+
+    if (!layout)
+    {
+        return std::unexpected{layout.error()};
+    }
+
+    // Extend the selection through the editor's extra spacing between rows.
+    const auto selectedStart = std::clamp(column + cursor_, start, end);
+    const auto selectedEnd = std::clamp(column + cursor_ + selected_, start, end);
+
+    for (const auto& rect : layout->selectionRects(selectedStart - left_, selectedEnd - left_))
+    {
+        constexpr fungl::Color selection{.r = 0.24F, .g = 0.38F, .b = 0.51F};
+        Fill(window, static_cast<int>(rect.position.x), y, rect.size.width, Pitch, selection);
+    }
+
+    const auto x = [&](std::size_t pos) { return static_cast<int>(layout->caretPosition({.column = pos - left_}).x); };
+    Fill(window, x(start), y + Pitch - 2, x(end) - x(start), 2, Gold);
+    return {};
 }
 
 auto View::drawLine(fungl::Window& window, fungl::Text& line, int y) -> void
@@ -497,7 +508,10 @@ auto View::draw(fungl::Window& window, const Document& document) -> std::expecte
 
         if (active && composing())
         {
-            drawComposition(window, document, y, line.text);
+            if (auto drawn = drawComposition(window, document, y, line); !drawn)
+            {
+                return drawn;
+            }
         }
         else
         {

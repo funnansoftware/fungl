@@ -4,7 +4,8 @@ add_library(${PROJECT_NAME})
 set_target_properties(${PROJECT_NAME} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 target_sources(${PROJECT_NAME}
     PRIVATE AssetLoader.cpp EventPump.cpp Font.cpp Image.cpp InputState.cpp Outline.cpp Point.cpp RenderGeometry.cpp RenderList.cpp Shader.cpp SpriteAnimation.cpp
-        Text.cpp TextRasterization.cpp Texture.cpp RenderTarget.cpp RenderTexture.cpp RenderWindow.cpp Transform2D.cpp ResolvedState.cpp ViewMapping.cpp
+        Text.cpp TextLayout.cpp TextLayoutQueries.cpp TextRasterization.cpp Texture.cpp
+        RenderTarget.cpp RenderTexture.cpp RenderWindow.cpp Transform2D.cpp ResolvedState.cpp ViewMapping.cpp
     PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES
         BitmapFont.cpp
         Context.cpp
@@ -15,6 +16,7 @@ target_sources(${PROJECT_NAME}
         GPUDeleter.cpp
         KeyboardEvent.cpp
         PointerEvents.cpp
+        PreparedText.cpp
         ReleaseWindow.cpp
         RenderOrdering.cpp
         RenderSlots.cpp
@@ -25,7 +27,6 @@ target_sources(${PROJECT_NAME}
         ShaderProgram.cpp
         StagingBuffers.cpp
         Surface.cpp
-        TextLayout.cpp
         TextLines.cpp
         TextureBindings.cpp
         TextureDownload.cpp
@@ -140,7 +141,13 @@ target_sources(${PROJECT_NAME} PUBLIC
         SpriteAnimation.ixx
         SpriteFrame.ixx
         Text.ixx
+        TextAlignment.ixx
+        TextLayout.ixx
+        TextLayoutOptions.ixx
+        TextLine.ixx
         TextMask.ixx
+        TextPosition.ixx
+        TextWrap.ixx
         Texture.ixx
         TextureFilter.ixx
         TextureOptions.ixx

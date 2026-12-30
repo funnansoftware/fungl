@@ -8,7 +8,7 @@ module fungl;
 import std;
 import :bitmap_font;
 import :face;
-import :text_layout;
+import :prepared_text;
 import :text_lines;
 
 namespace fungl
@@ -43,19 +43,18 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Font has been moved from"}};
         }
 
-        if (std::empty(text))
-        {
-            layout_.reset();
-            return {};
-        }
-
         // Compare the contents even when the string's address and length are unchanged.
-        if (!layout_ || layout_->source != text)
+        if (!layout_ || layout_->source != text || layout_->options != layoutOptions)
         {
-            auto next = std::make_shared<detail::TextLayout>(text);
-            auto ready = face_ ? next->load((*face_)->handle.get(), layout_.get()) : next->loadBitmap();
+            auto next = std::make_shared<detail::PreparedText>(text, layoutOptions);
+            auto* const font = face_ ? (*face_)->handle.get() : nullptr;
 
-            if (!ready)
+            if (auto measured = next->measure(font, layout_.get()); !measured)
+            {
+                return measured;
+            }
+
+            if (auto ready = next->rasterize(font); !ready)
             {
                 return ready;
             }
@@ -80,7 +79,17 @@ namespace fungl
             return std::unexpected{std::move(ready.error())};
         }
 
-        return layout_ ? Size{.width = layout_->size.width * scale, .height = layout_->size.height * scale} : Size{};
+        return Size{.width = layout_->size.width * scale, .height = layout_->size.height * scale};
+    }
+
+    auto Text::layout() const -> std::expected<TextLayout, Error>
+    {
+        if (auto ready = prepare(); !ready)
+        {
+            return std::unexpected{std::move(ready.error())};
+        }
+
+        return layout_->snapshot(face_ ? (*face_)->handle.get() : nullptr, position, scale);
     }
 
     auto Text::draw(DrawList& list) const -> void
@@ -91,7 +100,7 @@ namespace fungl
             return;
         }
 
-        if (!layout_)
+        if (std::empty(text))
         {
             return;
         }
@@ -119,7 +128,7 @@ namespace fungl
         {
             if (line.visible)
             {
-                quad(0, line.top, line.rect, line.mask);
+                quad(line.left, line.top, line.rect, line.mask);
             }
         }
     }

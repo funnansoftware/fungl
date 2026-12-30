@@ -69,7 +69,8 @@ private:
     [[nodiscard]] auto lastTop(const Document& document) const -> std::size_t;
     [[nodiscard]] auto thumb(const Document& document) const -> Thumb;
     [[nodiscard]] auto updateTextInputArea(fungl::Window& window, const std::optional<fungl::Viewport>& caret) -> std::expected<void, fungl::Error>;
-    auto drawComposition(fungl::Window& window, const Document& document, int y, std::string& line) const -> void;
+    [[nodiscard]] auto drawComposition(fungl::Window& window, const Document& document, int y, fungl::Text& line) const
+        -> std::expected<void, fungl::Error>;
     auto drawLine(fungl::Window& window, fungl::Text& line, int y) -> void;
     auto drawBars(fungl::Window& window, const Document& document) -> void;
     auto countFrame() -> void;

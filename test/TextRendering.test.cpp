@@ -50,6 +50,69 @@ namespace
 
         return target.display().and_then([&target] { return target.capture(); });
     }
+
+    auto ExpectWrappedLines(const fungl::Text& wrapped, const std::array<fungl::Text, 2>& lines) -> void
+    {
+        constexpr fungl::Size canvas{.width = 96, .height = 96};
+        auto target = fungl::RenderTexture::create(canvas);
+        ASSERT_TRUE(target) << target.error().message;
+        const auto actual = Capture(*target, std::span{&wrapped, 1});
+        ASSERT_TRUE(actual) << actual.error().message;
+        target->clear();
+        const auto expected = Capture(*target, lines);
+        ASSERT_TRUE(expected) << expected.error().message;
+        ASSERT_EQ(actual->size(), expected->size());
+        ASSERT_TRUE(std::ranges::any_of(expected->pixels(), [](fungl::Pixel pixel) { return pixel.r != 0; }));
+        EXPECT_TRUE(std::ranges::equal(actual->pixels(), expected->pixels()));
+    }
+}
+
+GPU_TEST(TextRendering, CentersScaledBitmapWordsIncludingTheTrailingSpace)
+{
+    constexpr fungl::Point origin{.x = 4, .y = 6};
+    constexpr int width = 24;
+    fungl::Text label;
+    label.position = origin;
+    label.scale = 2;
+    label.text = "AB CD";
+    ASSERT_TRUE(label.prepare());
+    label.layoutOptions = {.width = width, .wrap = fungl::TextWrap::Word, .alignment = fungl::TextAlignment::Center};
+
+    // The rows measure 17 and 11 pixels. Round the offsets down before applying the scale.
+    constexpr fungl::Point first{.x = 10, .y = 6};
+    constexpr fungl::Point second{.x = 16, .y = 22};
+    std::array<fungl::Text, 2> lines{};
+    lines[0].text = "AB ";
+    lines[0].position = first;
+    lines[0].scale = label.scale;
+    lines[1].text = "CD";
+    lines[1].position = second;
+    lines[1].scale = label.scale;
+    ExpectWrappedLines(label, lines);
+}
+
+GPU_TEST(TextRendering, RealignsPreparedFontLinesWithoutChangingTheText)
+{
+    const auto font = fungl::Font::create(test::FontData(), PointSize);
+    ASSERT_TRUE(font) << font.error().message;
+    constexpr fungl::Point origin{.x = 4, .y = 6};
+    constexpr int width = 56;
+    fungl::Text label{*font};
+    label.position = origin;
+    label.text = "ABT";
+    label.layoutOptions = {.width = width, .wrap = fungl::TextWrap::Character};
+    ASSERT_TRUE(label.prepare());
+    label.layoutOptions.alignment = fungl::TextAlignment::Right;
+
+    // The test font advances 24 pixels per glyph and 32 per line.
+    constexpr fungl::Point first{.x = 12, .y = 6};
+    constexpr fungl::Point second{.x = 36, .y = 38};
+    std::array lines{fungl::Text{*font}, fungl::Text{*font}};
+    lines[0].text = "AB";
+    lines[0].position = first;
+    lines[1].text = "T";
+    lines[1].position = second;
+    ExpectWrappedLines(label, lines);
 }
 
 GPU_TEST(TextRendering, LabelsThatChangeEveryFrameReuseTheirTextures)

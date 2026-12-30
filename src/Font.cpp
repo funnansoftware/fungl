@@ -8,6 +8,7 @@ module fungl;
 import std;
 import :face;
 import :file;
+import :prepared_text;
 import :sdl_error;
 import :text_lines;
 
@@ -81,7 +82,7 @@ namespace fungl
         return Font{std::move(face)};
     }
 
-    auto Font::measure(std::string_view utf8) const -> std::expected<Size, Error>
+    auto Font::measure(std::string_view utf8, TextLayoutOptions options) const -> std::expected<Size, Error>
     {
         if (!face_)
         {
@@ -89,11 +90,34 @@ namespace fungl
         }
 
         auto* const font = face_->handle.get();
-        return detail::LayoutLines(utf8, TTF_GetFontLineSkip(font), [font](std::string_view line, int) { return detail::MeasureLine(font, line); });
+        return detail::LayoutLines(utf8, font, options, [font](std::string_view line, int) { return detail::MeasureLine(font, line); });
     }
 
-    auto Font::measureBytes(std::span<const std::byte> utf8) const -> std::expected<Size, Error>
+    auto Font::measureBytes(std::span<const std::byte> utf8, TextLayoutOptions options) const -> std::expected<Size, Error>
     {
-        return measure(detail::CopyUtf8(utf8));
+        return measure(detail::CopyUtf8(utf8), options);
+    }
+
+    auto Font::layout(std::string_view utf8, TextLayoutOptions options) const -> std::expected<TextLayout, Error>
+    {
+        if (!face_)
+        {
+            return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Font has been moved from"}};
+        }
+
+        auto* const font = face_->handle.get();
+        detail::PreparedText prepared{utf8, options};
+
+        if (auto result = prepared.measure(font); !result)
+        {
+            return std::unexpected{std::move(result.error())};
+        }
+
+        return prepared.snapshot(font, {}, 1);
+    }
+
+    auto Font::layoutBytes(std::span<const std::byte> utf8, TextLayoutOptions options) const -> std::expected<TextLayout, Error>
+    {
+        return layout(detail::CopyUtf8(utf8), options);
     }
 }
