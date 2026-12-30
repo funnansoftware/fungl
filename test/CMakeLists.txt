@@ -53,7 +53,7 @@ if(EMSCRIPTEN)
     # The WebGPU test runs in a webview. Discover the unit tests separately in Node.js.
     add_subdirectory(vscode)
     add_executable(fungl-unit-tests "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp")
-    target_link_libraries(fungl-unit-tests PRIVATE fungl::scene fungl::audio GTest::gtest_main)
+    target_link_libraries(fungl-unit-tests PRIVATE fungl::assets fungl::scene fungl::audio GTest::gtest_main)
     target_include_directories(fungl-unit-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_options(fungl-unit-tests PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1)
     set(discovery_target fungl-unit-tests)
@@ -79,7 +79,7 @@ else()
         support/InputWindow.cpp
         support/RecordCount.cpp
     )
-    target_link_libraries(fungl-tests PRIVATE fungl::audio)
+    target_link_libraries(fungl-tests PRIVATE fungl::assets fungl::audio)
     if(APPLE AND BUILD_SHARED_LIBS)
         # Resolve SDL calls in the core dylib before searching the static SDL
         # archive. A second copy would isolate driver hints from both devices.
@@ -147,6 +147,7 @@ endif()
 target_sources(${discovery_target} PRIVATE
     AssetLoader.test.cpp
     Bounds.test.cpp
+    Cache.test.cpp
     Circle.test.cpp
     DrawList.test.cpp
     Ellipse.test.cpp

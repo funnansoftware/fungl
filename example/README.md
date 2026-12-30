@@ -186,7 +186,8 @@ available. Fix the file and press **L** to retry.
 
 For a numbered export or a file in another directory, pass its path when
 starting the desktop game. The game starts the read automatically. Press
-**L** on the launch screen to reload that path.
+**L** on the launch screen to reload that path. Each reload reads the
+file again, so you can edit the PNG between flights without restarting.
 
 ```powershell
 .\build\windows-debug\example\meteorcourier.exe ".\pixel-painter-1.png"
@@ -374,8 +375,10 @@ Press Ctrl+C in the terminal to stop the server.
   time. Pausing holds the current frame and preserves the time left on it.
   The ship updates the flame node's sprite only when the region changes.
   [`fungl::AssetLoader`](../README.md#background-asset-loading) delivers file
-  bytes to the main loop. The ship decodes and checks the image, uploads
-  it and replaces only the hull, keeping the exhaust animation in phase.
+  bytes to the main loop. The ship decodes and checks the image before
+  [`Cache::replaceTexture`](../README.md#asset-caching-and-reload) uploads
+  it and caches both the pixels and texture. The ship replaces only the
+  hull, keeping the exhaust animation in phase.
   The [window](meteorcourier/main.cpp) uses
   `Game::Playfield` as its logical size so the 1280 × 720 game and HUD
   scale together on resize. The [renderer](meteorcourier/View.cpp) gives each

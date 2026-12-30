@@ -14,7 +14,7 @@ namespace
         fungl::SpriteFrame{.source = {.x = 8, .y = 48, .width = 8, .height = 8}, .duration = 80ms},
     };
 
-    [[nodiscard]] auto MakeHull(const fungl::Image& image) -> std::expected<fungl::Sprite, fungl::Error>
+    [[nodiscard]] auto ValidateHull(fungl::Image image) -> std::expected<fungl::Image, fungl::Error>
     {
         const auto [width, height] = image.size();
 
@@ -30,14 +30,12 @@ namespace
                 fungl::Error{.code = fungl::ErrorCode::InvalidImage, .message = "The ship is fully transparent. Paint at least one pixel."}};
         }
 
-        auto uploaded = fungl::Texture::create(image);
+        return image;
+    }
 
-        if (!uploaded)
-        {
-            return std::unexpected{std::move(uploaded.error())};
-        }
-
-        return fungl::Sprite{.texture = std::move(*uploaded), .size = Unit, .origin = Center};
+    [[nodiscard]] auto Hull(const fungl::Texture& texture) -> fungl::Sprite
+    {
+        return fungl::Sprite{.texture = texture, .size = Unit, .origin = Center};
     }
 }
 
@@ -48,7 +46,7 @@ Ship::Ship(const fungl::Texture& sheet, fungl::SpriteAnimation animation)
 
 auto Ship::create(const fungl::Texture& sheet) -> std::expected<Ship, fungl::Error>
 {
-    auto hull = art::Rocket().and_then(MakeHull);
+    auto hull = art::Rocket().and_then(ValidateHull).and_then([](const fungl::Image& image) { return fungl::Texture::create(image); });
 
     if (!hull)
     {
@@ -73,7 +71,7 @@ auto Ship::create(const fungl::Texture& sheet) -> std::expected<Ship, fungl::Err
     }
 
     ship.flame_ = *flame;
-    auto body = ship.scene_.add(root, *hull);
+    auto body = ship.scene_.add(root, Hull(*hull));
 
     if (!body)
     {
@@ -84,9 +82,18 @@ auto Ship::create(const fungl::Texture& sheet) -> std::expected<Ship, fungl::Err
     return ship;
 }
 
-auto Ship::replaceHull(std::span<const std::byte> bytes) -> std::expected<void, fungl::Error>
+auto Ship::replaceHull(fungl::assets::Cache& cache, const std::filesystem::path& path, std::span<const std::byte> bytes)
+    -> std::expected<void, fungl::Error>
 {
-    auto hull = fungl::Image::create(bytes).and_then(MakeHull);
+    auto image = fungl::Image::create(bytes).and_then(ValidateHull);
+
+    if (!image)
+    {
+        return std::unexpected{std::move(image.error())};
+    }
+
+    // The loader already read this version. Publish its pixels and texture together.
+    auto hull = cache.replaceTexture(path, std::move(*image));
 
     if (!hull)
     {
@@ -94,7 +101,7 @@ auto Ship::replaceHull(std::span<const std::byte> bytes) -> std::expected<void, 
     }
 
     // Only commit the replacement after validation and upload. The flame stays in phase.
-    if (auto changed = scene_.update(hull_, *hull); !changed)
+    if (auto changed = scene_.update(hull_, Hull(**hull)); !changed)
     {
         return changed;
     }
