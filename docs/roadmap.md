@@ -234,7 +234,7 @@ the pinned `emsdk` submodule.
 
 - [x] **[Partial texture updates](https://github.com/funnansoftware/fungl/pull/35).** [Texture::update](../src/Texture.ixx)
   accepts a rectangle in a same-sized image. [Uploads](../src/TextureUpload.cpp)
-  preserve surrounding texels and refresh the right-edge padding on clamped textures.
+  preserve surrounding texels.
   [Pixel Painter](../example/pixelpainter/Painter.cpp) combines edits across
   events. Tests cover [strokes, clear and undo](../test/Painter.test.cpp),
   [invalid regions](../test/Texture.test.cpp), [shared sprites, odd row widths

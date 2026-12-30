@@ -5,14 +5,17 @@
 #elifdef __APPLE__
 #include "fragmentEffectMsl.h"
 #include "maskEffectMsl.h"
+#include "mirrorEffectMsl.h"
 #include "texturedEffectMsl.h"
 #else
 #include "fragmentEffectSpirv.h"
 #include "maskEffectSpirv.h"
+#include "mirrorEffectSpirv.h"
 #include "texturedEffectSpirv.h"
 #ifdef FUNGL_HAS_DXIL
 #include "fragmentEffectDxil.h"
 #include "maskEffectDxil.h"
+#include "mirrorEffectDxil.h"
 #include "texturedEffectDxil.h"
 #endif
 #endif
@@ -54,5 +57,23 @@ namespace test
         }
 
         return fungl::Shader::create(target, effect);
+    }
+
+    auto CreateMirror(const fungl::RenderTarget& target) -> std::expected<fungl::Shader, fungl::Error>
+    {
+        fungl::Shader::Description mirror;
+#ifdef __EMSCRIPTEN__
+        mirror.sprite.wgsl = effectWgsl;
+#elifdef __APPLE__
+        mirror.sprite.msl = mirrorEffectMsl;
+#else
+        mirror.sprite.spirv = mirrorEffectSpirv;
+#ifdef FUNGL_HAS_DXIL
+        mirror.sprite.dxil = mirrorEffectDxil;
+#endif
+#endif
+        mirror.sprite.entryPoint = "mirrorMain";
+        mirror.parameterSize = sizeof(std::array<float, 4>);
+        return fungl::Shader::create(target, mirror);
     }
 }

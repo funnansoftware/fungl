@@ -333,7 +333,7 @@ GPU_TEST(TextureRendering, LinearFilteringKeepsTheRightEdgeOpaque)
     ExpectPixel(*frame, size.width, size.height / 2, Blue);
     SaveOnFailure(*frame, "edge");
 
-    // The padding beyond the last column must follow its new color on the next redraw.
+    // The last column must show its new color up to the edge on the next redraw.
     constexpr fungl::TextureRect column{.x = SolidSize.width - 1, .width = 1, .height = SolidSize.height};
     const auto image = fungl::Image::create(SolidSize, Green);
     ASSERT_TRUE(image) << image.error().message;

@@ -32,7 +32,7 @@ namespace fungl::detail
         GPUTexture texture;
         Size size;
         TextureOptions options;
-        // Render targets have exact dimensions and store premultiplied color.
+        // Render targets store premultiplied color.
         bool renderTarget{};
         // Grow only when a larger update needs more staging space.
         GPUTransfer transfer;

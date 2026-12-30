@@ -52,3 +52,41 @@ GPU_TEST(Shader, SceneBindingSurvivesClosingTheWindowThatCreatedIt)
     const auto presented = replacement->display();
     ASSERT_TRUE(presented) << presented.error().message;
 }
+
+GPU_TEST(Shader, SpriteShadersReadTheExactSizeOfAnImage)
+{
+    auto probe = fungl::RenderTexture::create({.width = 1, .height = 1});
+    ASSERT_TRUE(probe) << probe.error().message;
+    const auto mirror = test::CreateMirror(*probe);
+    ASSERT_TRUE(mirror) << mirror.error().message;
+    constexpr std::array white{1.0F, 1.0F, 1.0F, 1.0F};
+    const auto binding = mirror->bind(std::as_bytes(std::span{white}));
+    ASSERT_TRUE(binding) << binding.error().message;
+
+    // Transfer rows hold a multiple of 64 texels.
+    for (const int width : {1, 5, 63, 64, 65, 193})
+    {
+        SCOPED_TRACE(std::format("width {}", width));
+        const fungl::Size size{.width = width, .height = 3};
+        auto image = fungl::Image::create(size);
+        ASSERT_TRUE(image) << image.error().message;
+
+        for (auto&& [pixel, i] : std::views::zip(image->pixels(), std::views::iota(0)))
+        {
+            pixel = {.r = static_cast<std::uint8_t>(i % width), .g = static_cast<std::uint8_t>(i / width)};
+        }
+
+        const auto texture = fungl::Texture::create(*image);
+        ASSERT_TRUE(texture) << texture.error().message;
+        auto target = fungl::RenderTexture::create(size);
+        ASSERT_TRUE(target) << target.error().message;
+
+        // The shader reverses the columns and the flip reverses the rows.
+        target->draw(fungl::Sprite{.texture = *texture, .flipY = true}, {.shader = *binding});
+        const auto displayed = target->display();
+        ASSERT_TRUE(displayed) << displayed.error().message;
+        const auto frame = target->capture();
+        ASSERT_TRUE(frame) << frame.error().message;
+        EXPECT_TRUE(std::ranges::equal(frame->pixels(), image->pixels() | std::views::reverse));
+    }
+}

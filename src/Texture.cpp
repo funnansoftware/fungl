@@ -43,7 +43,7 @@ namespace fungl
             return detail::SDLError(code, "SDL_AcquireGPUCommandBuffer");
         }
 
-        auto texture = detail::UploadTexture(device.get(), commands.get(), image.size(), image.pixels(), code, options.wrap);
+        auto texture = detail::UploadTexture(device.get(), commands.get(), image.size(), image.pixels(), code);
 
         if (!texture)
         {
@@ -101,7 +101,7 @@ namespace fungl
 
         constexpr auto code = ErrorCode::TextureUpdateFailed;
         auto* device = resource_->device.get();
-        const detail::TextureUpload<Pixel> upload{.size = image.size(), .region = region, .pixels = image.pixels(), .wrap = resource_->options.wrap};
+        const detail::TextureUpload<Pixel> upload{.size = image.size(), .region = region, .pixels = image.pixels()};
         const auto bytes = upload.bytes();
 
         if (bytes > resource_->transferBytes)
