@@ -69,10 +69,15 @@ geometry and retains the texture and text-mask resources. It never keeps a refer
 source object or calls it during presentation. A caller can pass a temporary or a noncopyable
 drawable. Subsequent source changes require an explicit `update`.
 
+Pass a [vector stroke](../README.md#reusable-stroked-paths) directly to
+`add` or `update` to share its prepared segments across entries. Each
+entry captures its own color and can move independently with `setTransform`.
+
 **Placement.** For local coordinates `(x, y)`, the entry's position before the view is
 `(xx*x + xy*y + tx, yx*x + yy*y + ty)`. Apply the matrix to the originally
 captured positions each time. UVs and colors stay intact. Scaling affects the entire tessellated
-shape, including the stroke. To change tessellation quality or outline geometry, use `update`.
+shape, including local stroke widths. Strokes with `StrokeUnits::Pixels` keep their
+physical width. To change tessellation quality or outline geometry, use `update`.
 A scene graph can supply one composed world transform per entry, even for custom drawables
 and textured quads.
 

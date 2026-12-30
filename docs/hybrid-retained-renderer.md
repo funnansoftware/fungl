@@ -12,6 +12,7 @@ graph dependency.
 | Plain filled rectangle | Four corners and color | Emit two triangles across the same diagonal as immediate drawing. |
 | Hard-edged filled circle | Center, closed contour and color | Emit a triangle fan from the saved edges. |
 | Smooth circle or ellipse, any arc | Two triangles with shape parameters | Transform the quad and preserve the parameters. |
+| [Vector stroke](../src/vector/Stroke.ixx) | Shared segment quads and one color per capture | Write two triangles per segment with the captured tint and transformed positions. |
 | Other drawables | Local triangles and material runs | Copy the triangles, transforming positions if needed. |
 
 The private overloads in [RenderList.cpp](../src/RenderList.cpp) select compact capture
@@ -34,6 +35,13 @@ from a composite drawable. Changing modes rebuilds the snapshot layout for
 lists with these curves. Earlier queued draws keep their own snapshots.
 When all views use smooth edges, set `edges` on the shape to capture only
 the quad.
+
+Direct captures of a vector stroke share its [prepared geometry](../src/PreparedStroke.ixx)
+even across lists. Each segment carries its endpoints, two opposite bounding
+corners and the neighboring directions. The [shader](../src/Stroke.slang)
+uses those directions to split a join between adjacent segments. Pixel
+widths use the projected directions, so a stretched view can change which
+corners exceed the miter limit. Both edge modes use the same geometry.
 
 A derived type or wrapper always receives an empty, private `DrawList`. It can draw
 nested shapes, inspect the contiguous triangle view, clear it, edit the retained list

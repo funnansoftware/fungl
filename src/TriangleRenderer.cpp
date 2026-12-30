@@ -201,6 +201,7 @@ namespace fungl::detail
                 SDL_GPUVertexAttribute{.location = 5, .buffer_slot = 0, .format = xy, .offset = sizeof(Vertex) + offsetof(Vertex, texCoord)},
                 SDL_GPUVertexAttribute{.location = 6, .buffer_slot = 0, .format = rgba, .offset = sizeof(Vertex) + offsetof(Vertex, color)},
                 SDL_GPUVertexAttribute{.location = 7, .buffer_slot = 0, .format = xy, .offset = (2 * sizeof(Vertex)) + offsetof(Vertex, texCoord)},
+                SDL_GPUVertexAttribute{.location = 8, .buffer_slot = 0, .format = xy, .offset = (2 * sizeof(Vertex)) + offsetof(Vertex, color)},
             };
 
             return {.vertex_buffer_descriptions = analytic ? &quads : &vertices,

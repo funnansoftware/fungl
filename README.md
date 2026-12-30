@@ -1246,7 +1246,7 @@ window->draw(fungl::Line{
 });
 ```
 
-For lines, circles, ellipses and arcs the renderer checks the shape's
+For lines, stroked paths, circles, ellipses and arcs the renderer checks the shape's
 `edges` first, then the draw state, then
 the nearest enclosing scope with an explicit setting. With no setting,
 edges are hard. You can also use
@@ -1266,6 +1266,80 @@ same capture differently.
 - Smooth edges, round caps and pixel widths use the built-in shape shader.
   See [custom shader compatibility](docs/shaders.md#fragment-shaders) and
   the [line benchmark](docs/instrument-antialiasing.md#smooth-lines).
+
+### Reusable stroked paths
+
+Link `fungl::vector` and import `fungl.vector` alongside `fungl`. Define a
+symbol in local coordinates around its rotation point. Prepare the
+[`Stroke`](src/vector/Stroke.ixx) once before the frame loop.
+
+```cpp
+import std;
+import fungl;
+import fungl.vector;
+
+namespace fv = fungl::vector;
+
+auto MakeTrackSymbol() -> std::expected<fv::Stroke, fungl::Error>
+{
+    fv::Path path;
+    path.moveTo({0, -16}).lineTo({11, 10}).lineTo({0, 5}).lineTo({-11, 10}).close();
+    return fv::Stroke::create(path, {
+        .thickness = 2.0F,
+        .color = {0, 1, 1},
+        .join = fv::LineJoin::Round,
+        .units = fungl::StrokeUnits::Pixels,
+        .edges = fungl::EdgeMode::Smooth,
+    });
+}
+```
+
+After checking the result, draw it once per track. Here the symbol points
+up at zero degrees. Each transform rotates it clockwise around the origin,
+then places it on the scope.
+
+```cpp
+using Transform = fungl::Transform2D;
+auto symbol = MakeTrackSymbol();
+
+if (!symbol)
+{
+    std::cerr << symbol.error().message << '\n';
+    return 1;
+}
+
+auto selected = *symbol;
+selected.color = {1, 0.7F, 0.2F};
+
+// Inside the frame loop
+window->draw(*symbol, {.transform = Transform::translation({120, 80}) * Transform::rotation(35)});
+window->draw(selected, {.transform = Transform::translation({240, 180}) * Transform::rotation(210)});
+```
+
+Copies and direct captures in a `RenderList` or [scene](docs/scene-graph.md)
+share immutable local geometry. Each capture keeps its own color. Edit the
+transform to move a retained symbol. Use `update` to change its color.
+Call `Stroke::create` again to change the path or stroke style.
+
+- [`Path::moveTo`](src/vector/Path.ixx) starts a separate contour.
+  `lineTo` adds a straight segment or starts a contour if none is open.
+  `close()` joins the last point to the first. Consecutive duplicates
+  are ignored. Closing a two-point contour draws the segment once.
+- [`StrokeStyle`](src/vector/StrokeStyle.ixx) defaults to a white, one-unit
+  stroke with flat caps, miter joins and inherited edges. Open ends accept
+  the same [caps as lines](#line-edges-widths-and-caps). Choose `LineJoin::Round`
+  for a curved corner or `Bevel` for a flat cut. `Miter` falls back to a
+  bevel if the tip extends beyond `miterLimit` half-widths (default 4).
+- Local widths transform with the path. Pixel widths and join angles
+  are evaluated after projection with `StrokeUnits::Pixels`. Scene bounds
+  enclose the nominal local stroke, so picking can include empty space.
+- Adjacent segments share a join without blending twice. Separate contours
+  and self-intersections blend in path order. All stroked paths use the
+  [built-in analytic shader](docs/shaders.md#fragment-shaders).
+- `Stroke::create` returns `ErrorCode::InvalidStroke` for a path with no
+  usable segments, unrepresentable geometry or invalid style values.
+  Use finite coordinates and colors, positive thickness and a finite
+  miter limit of at least one.
 
 ### Smooth circles, ellipses and arcs
 
@@ -2156,8 +2230,9 @@ when configuring a native build to select shared libraries. Both variants
 use `target_link_libraries(myapp PRIVATE fungl)` and `import fungl;`.
 Windows shared builds stage `fungl.dll` beside the examples and tests.
 Optional targets also need their own DLLs, including when linked through
-another target. The corresponding files for `fungl::assets`, `fungl::audio`
-and `fungl::scene` are `fungl_assets.dll`, `fungl_audio.dll` and `fungl_scene.dll`.
+another target. The corresponding files for `fungl::assets`, `fungl::audio`,
+`fungl::scene` and `fungl::vector` are `fungl_assets.dll`, `fungl_audio.dll`,
+`fungl_scene.dll` and `fungl_vector.dll`.
 Deploy the required DLLs beside your executable or
 make them available on the DLL search path.
 The vcpkg triplet controls linkage of third-party dependencies separately.

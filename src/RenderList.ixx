@@ -6,6 +6,8 @@ import :draw_list;
 import :drawable;
 import :edge_mode;
 import :error;
+import :graphics;
+import :prepared_stroke;
 import :rectangle;
 import :render_id;
 import :resolved_state;
@@ -71,11 +73,23 @@ export namespace fungl
         // can bypass a private DrawList without changing observable callbacks.
         [[nodiscard]] auto capture(const Drawable auto& object) -> detail::RenderGeometry
         {
-            // Detach the spare before a custom drawable can update or clear this list.
-            auto list = takeCapture();
-            // Defer inherited edge settings until the list is drawn into a view.
-            list.submit(object, nullptr, nullptr, std::nullopt);
-            return {.data = std::move(list)};
+            // Only the final vector stroke grants access to its prepared geometry.
+            // Wrappers still run their draw callback and can record other shapes.
+            if constexpr (requires {
+                              { object.preparedStroke() } -> std::same_as<const detail::PreparedStroke&>;
+                              { object.color } -> std::same_as<const Color&>;
+                          })
+            {
+                return {.data = detail::RenderGeometry::Stroke{.geometry = object.preparedStroke(), .color = object.color}};
+            }
+            else
+            {
+                // Detach the spare before a custom drawable can update or clear this list.
+                auto list = takeCapture();
+                // Defer inherited edge settings until the list is drawn into a view.
+                list.submit(object, nullptr, nullptr, std::nullopt);
+                return {.data = std::move(list)};
+            }
         }
 
         [[nodiscard]] auto capture(const Rectangle& object) -> detail::RenderGeometry;

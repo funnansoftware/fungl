@@ -76,6 +76,7 @@ else()
         RenderState.test.cpp
         Shader.test.cpp
         Sprite.test.cpp
+        StrokeRendering.test.cpp
         Window.test.cpp
         support/CopyOnlyHandler.cpp
         support/InputWindow.cpp
@@ -138,9 +139,10 @@ else()
             InputStateAllocation.test.cpp
             SceneAllocation.test.cpp
             ShaderAllocation.test.cpp
+            StrokeAllocation.test.cpp
             WindowAllocation.test.cpp
         )
-        target_link_libraries(fungl-allocation-tests PRIVATE fungl::scene fungl-test-effect)
+        target_link_libraries(fungl-allocation-tests PRIVATE fungl::scene fungl::vector fungl-test-effect)
         set(allocation_targets fungl-allocation-tests)
 
         if(APPLE)
@@ -168,6 +170,7 @@ else()
     endif()
 endif()
 
+target_link_libraries(${discovery_target} PRIVATE fungl::vector)
 target_sources(${discovery_target} PRIVATE
     Arc.test.cpp
     AssetLoader.test.cpp
@@ -193,6 +196,7 @@ target_sources(${discovery_target} PRIVATE
     Scene.test.cpp
     Sound.test.cpp
     SpriteAnimation.test.cpp
+    Stroke.test.cpp
     Text.test.cpp
     TextLayout.test.cpp
     Texture.test.cpp

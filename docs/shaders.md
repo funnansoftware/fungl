@@ -8,8 +8,9 @@ call `display()`, then apply a sprite shader when drawing the result to another 
 
 [Lines](../README.md#line-edges-widths-and-caps) with hard edges, local
 widths and flat or square caps accept a custom fill shader, as do hard-edged
-circles and ellipses. Smooth edges, pixel widths, round caps and all
-[arcs](../README.md#smooth-circles-ellipses-and-arcs) require the built-in analytic shader. Combining
+circles and ellipses. Smooth edges, pixel widths, round caps,
+[arcs](../README.md#smooth-circles-ellipses-and-arcs) and
+[stroked paths](../README.md#reusable-stroked-paths) require the built-in analytic shader. Combining
 any of these with a custom binding reports `IncompatibleShader` on
 `display()`. To draw an analytic shape inside a custom shader scope, use
 `target.draw(shape, {.shader = fungl::ShaderBinding{}})`.

@@ -126,6 +126,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         Overloaded.ixx
         Pixel.ixx
         Point.ixx
+        PreparedStroke.ixx
         PresentMode.ixx
         Rectangle.ixx
         RenderGeometry.ixx
