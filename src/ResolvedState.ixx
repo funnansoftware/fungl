@@ -23,6 +23,7 @@ namespace fungl::detail
         Transform2D model{};
         ShaderBinding shader;
         BlendMode blend{BlendMode::Alpha};
+        EdgeMode edges{EdgeMode::Hard};
 
         [[nodiscard]] auto operator==(const ResolvedState&) const noexcept -> bool = default;
     };

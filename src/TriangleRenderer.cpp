@@ -6,20 +6,32 @@ module;
 #include "triangleWgsl.h"
 #elifdef __APPLE__
 #include "fragmentMsl.h"
+#include "hardMsl.h"
+#include "hardVertexMsl.h"
 #include "maskMsl.h"
 #include "premultipliedMsl.h"
+#include "smoothMsl.h"
+#include "smoothVertexMsl.h"
 #include "texturedMsl.h"
 #include "vertexMsl.h"
 #else
 #include "fragmentSpirv.h"
+#include "hardSpirv.h"
+#include "hardVertexSpirv.h"
 #include "maskSpirv.h"
 #include "premultipliedSpirv.h"
+#include "smoothSpirv.h"
+#include "smoothVertexSpirv.h"
 #include "texturedSpirv.h"
 #include "vertexSpirv.h"
 #ifdef FUNGL_HAS_DXIL
 #include "fragmentDxil.h"
+#include "hardDxil.h"
+#include "hardVertexDxil.h"
 #include "maskDxil.h"
 #include "premultipliedDxil.h"
+#include "smoothDxil.h"
+#include "smoothVertexDxil.h"
 #include "texturedDxil.h"
 #include "vertexDxil.h"
 #endif
@@ -46,7 +58,7 @@ import :shader_program;
 import :sdl_error;
 import :texture_bindings;
 import :texture_resource;
-import :texture_run;
+import :material_run;
 import :texture_upload;
 import :vertex_buffer;
 import :view_mapping;
@@ -77,47 +89,56 @@ namespace fungl::detail
             Fill,
             Textured,
             Mask,
-            Premultiplied
+            Premultiplied,
+            SmoothVertex,
+            HardVertex,
+            Smooth,
+            Hard
         };
 
         [[nodiscard]] auto CreateShader(SDL_GPUDevice* device, ShaderEntry entry) -> std::expected<GPUShader, Error>
         {
             // Each table follows the order of ShaderEntry.
             const auto index = std::to_underlying(entry);
-            constexpr std::array names{"vertexMain", "fragmentMain", "texturedMain", "maskMain", "premultipliedMain"};
+            constexpr std::array names{"vertexMain",       "fragmentMain",   "texturedMain", "maskMain", "premultipliedMain",
+                                       "smoothVertexMain", "hardVertexMain", "smoothMain",   "hardMain"};
             using Bytecode = std::span<const Uint8>;
             SDL_GPUShaderCreateInfo info{};
 #ifdef __EMSCRIPTEN__
             const Bytecode code{triangleWgsl};
             info.format = ShaderFormats;
 #elifdef __APPLE__
-            const std::array msl{Bytecode{vertexMsl}, Bytecode{fragmentMsl}, Bytecode{texturedMsl}, Bytecode{maskMsl}, Bytecode{premultipliedMsl}};
+            const std::array msl{Bytecode{vertexMsl},     Bytecode{fragmentMsl},      Bytecode{texturedMsl},
+                                 Bytecode{maskMsl},       Bytecode{premultipliedMsl}, Bytecode{smoothVertexMsl},
+                                 Bytecode{hardVertexMsl}, Bytecode{smoothMsl},        Bytecode{hardMsl}};
             const auto code = msl[index];
             info.format = ShaderFormats;
 #else
-            const std::array spirv{Bytecode{vertexSpirv}, Bytecode{fragmentSpirv}, Bytecode{texturedSpirv}, Bytecode{maskSpirv},
-                                   Bytecode{premultipliedSpirv}};
+            const std::array spirv{Bytecode{vertexSpirv},     Bytecode{fragmentSpirv},      Bytecode{texturedSpirv},
+                                   Bytecode{maskSpirv},       Bytecode{premultipliedSpirv}, Bytecode{smoothVertexSpirv},
+                                   Bytecode{hardVertexSpirv}, Bytecode{smoothSpirv},        Bytecode{hardSpirv}};
             auto code = spirv[index];
             info.format = SDL_GPU_SHADERFORMAT_SPIRV;
 #ifdef FUNGL_HAS_DXIL
 
             if ((SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) == 0)
             {
-                const std::array dxil{Bytecode{vertexDxil}, Bytecode{fragmentDxil}, Bytecode{texturedDxil}, Bytecode{maskDxil},
-                                      Bytecode{premultipliedDxil}};
+                const std::array dxil{Bytecode{vertexDxil},     Bytecode{fragmentDxil},      Bytecode{texturedDxil},
+                                      Bytecode{maskDxil},       Bytecode{premultipliedDxil}, Bytecode{smoothVertexDxil},
+                                      Bytecode{hardVertexDxil}, Bytecode{smoothDxil},        Bytecode{hardDxil}};
                 code = dxil[index];
                 info.format = SDL_GPU_SHADERFORMAT_DXIL;
             }
 
 #endif
 #endif
-            const bool vertex = entry == ShaderEntry::Vertex;
+            const bool vertex = entry == ShaderEntry::Vertex || entry == ShaderEntry::SmoothVertex || entry == ShaderEntry::HardVertex;
             info.code = std::data(code);
             info.code_size = std::size(code);
             info.entrypoint = names[index];
             info.stage = vertex ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT;
             info.num_uniform_buffers = vertex ? 1 : 0;
-            info.num_samplers = vertex || entry == ShaderEntry::Fill ? 0 : 1;
+            info.num_samplers = entry == ShaderEntry::Textured || entry == ShaderEntry::Mask || entry == ShaderEntry::Premultiplied ? 1 : 0;
 
             GPUShader shader{SDL_CreateGPUShader(device, &info), {device}};
 
@@ -154,10 +175,42 @@ namespace fungl::detail
             return state;
         }
 
-        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, ShaderTarget target, const GPUShader& fragment, SDL_GPUBlendFactor source)
-            -> std::expected<BlendPipelines, Error>
+        [[nodiscard]] auto VertexInput(bool analytic) noexcept -> SDL_GPUVertexInputState
         {
-            auto vertex = CreateShader(device, ShaderEntry::Vertex);
+            // The public vertex format stays the same for all shapes. The analytic
+            // pipeline advances once per quad and reads its first triangle as a basis.
+            constexpr auto floatsPerVertex = 8;
+            static_assert(std::is_standard_layout_v<Vertex> && sizeof(Vertex) == floatsPerVertex * sizeof(float));
+            static constexpr SDL_GPUVertexBufferDescription vertices{
+                .slot = 0, .pitch = sizeof(Vertex), .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX, .instance_step_rate = 0};
+            static constexpr SDL_GPUVertexBufferDescription quads{
+                .slot = 0, .pitch = 2 * sizeof(Triangle), .input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE, .instance_step_rate = 0};
+            constexpr auto xy = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
+            constexpr auto rgba = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
+            static constexpr std::array vertex{
+                SDL_GPUVertexAttribute{.location = 0, .buffer_slot = 0, .format = xy, .offset = offsetof(Vertex, x)},
+                SDL_GPUVertexAttribute{.location = 1, .buffer_slot = 0, .format = rgba, .offset = offsetof(Vertex, color)},
+                SDL_GPUVertexAttribute{.location = 2, .buffer_slot = 0, .format = xy, .offset = offsetof(Vertex, texCoord)},
+            };
+            static constexpr std::array quad{
+                vertex.front(),
+                SDL_GPUVertexAttribute{.location = 1, .buffer_slot = 0, .format = xy, .offset = sizeof(Vertex) + offsetof(Vertex, x)},
+                SDL_GPUVertexAttribute{.location = 2, .buffer_slot = 0, .format = xy, .offset = (2 * sizeof(Vertex)) + offsetof(Vertex, x)},
+                SDL_GPUVertexAttribute{.location = 3, .buffer_slot = 0, .format = rgba, .offset = offsetof(Vertex, color)},
+                SDL_GPUVertexAttribute{.location = 4, .buffer_slot = 0, .format = xy, .offset = offsetof(Vertex, texCoord)},
+                SDL_GPUVertexAttribute{.location = 5, .buffer_slot = 0, .format = xy, .offset = sizeof(Vertex) + offsetof(Vertex, texCoord)},
+            };
+
+            return {.vertex_buffer_descriptions = analytic ? &quads : &vertices,
+                    .num_vertex_buffers = 1,
+                    .vertex_attributes = analytic ? std::data(quad) : std::data(vertex),
+                    .num_vertex_attributes = static_cast<Uint32>(analytic ? std::size(quad) : std::size(vertex))};
+        }
+
+        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, ShaderTarget target, const GPUShader& fragment, SDL_GPUBlendFactor source,
+                                           ShaderEntry vertexEntry = ShaderEntry::Vertex) -> std::expected<BlendPipelines, Error>
+        {
+            auto vertex = CreateShader(device, vertexEntry);
 
             if (!vertex)
             {
@@ -167,24 +220,8 @@ namespace fungl::detail
             SDL_GPUColorTargetDescription colorTarget{};
             colorTarget.format = target.format;
 
-            // Triangle.slang consumes target coordinates, RGBA, and texture coordinates in texels.
-            constexpr auto floatsPerVertex = 8;
-            static_assert(std::is_standard_layout_v<Vertex> && sizeof(Vertex) == floatsPerVertex * sizeof(float));
-            constexpr SDL_GPUVertexBufferDescription layout{
-                .slot = 0, .pitch = sizeof(Vertex), .input_rate = SDL_GPU_VERTEXINPUTRATE_VERTEX, .instance_step_rate = 0};
-            constexpr std::array attributes{
-                SDL_GPUVertexAttribute{.location = 0, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, .offset = offsetof(Vertex, x)},
-                SDL_GPUVertexAttribute{
-                    .location = 1, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, .offset = offsetof(Vertex, color)},
-                SDL_GPUVertexAttribute{
-                    .location = 2, .buffer_slot = 0, .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, .offset = offsetof(Vertex, texCoord)},
-            };
-
             SDL_GPUGraphicsPipelineCreateInfo info{};
-            info.vertex_input_state = {.vertex_buffer_descriptions = &layout,
-                                       .num_vertex_buffers = 1,
-                                       .vertex_attributes = std::data(attributes),
-                                       .num_vertex_attributes = std::size(attributes)};
+            info.vertex_input_state = VertexInput(vertexEntry != ShaderEntry::Vertex);
             info.vertex_shader = vertex->get();
             info.fragment_shader = fragment.get();
             info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
@@ -222,10 +259,17 @@ namespace fungl::detail
 
             // Render textures already include source alpha in their RGB channels.
             const auto source = entry == ShaderEntry::Premultiplied ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_SRC_ALPHA;
-            return CreatePipelines(device, format, *fragment, source);
+            auto vertex = ShaderEntry::Vertex;
+
+            if (entry == ShaderEntry::Smooth || entry == ShaderEntry::Hard)
+            {
+                vertex = entry == ShaderEntry::Smooth ? ShaderEntry::SmoothVertex : ShaderEntry::HardVertex;
+            }
+
+            return CreatePipelines(device, format, *fragment, source, vertex);
         }
 
-        [[nodiscard]] auto InputFor(const TextureRun* run) noexcept -> ShaderInput
+        [[nodiscard]] auto InputFor(const MaterialRun* run) noexcept -> ShaderInput
         {
             if (run == nullptr)
             {
@@ -501,14 +545,14 @@ namespace fungl::detail
 
                 if (frame_.ordered(layer))
                 {
-                    buffer.vertices.bind(state.pass);
+                    state.buffer = &buffer.vertices;
 
                     for (const auto& draw : layer.views->draws)
                     {
                         const auto& view = layer.views->ranges[draw.view];
-                        const auto* texture = draw.texture == std::dynamic_extent ? nullptr : &buffer.layout->textures[draw.texture];
+                        const auto* material = draw.material == std::dynamic_extent ? nullptr : &buffer.layout->materials[draw.material];
                         applyView(state, view.transform);
-                        drawRange(state, view.clip, ShaderAccess::get(view.shader), view.blend, texture, draw.first, draw.end);
+                        drawRange(state, view.clip, ShaderAccess::get(view.shader), view.blend, material, draw.first, draw.end, view.edges);
                     }
 
                     continue;
@@ -531,7 +575,7 @@ namespace fungl::detail
 #endif
                 }
 
-                drawBatch(state, buffer.vertices, buffer.layout->count, buffer.layout->textures, {}, layer.clip, views);
+                drawBatch(state, buffer.vertices, buffer.layout->count, buffer.layout->materials, {}, layer.clip, views);
             }
 
             drawImmediate(state, vertices_, frame_.immediate);
@@ -555,7 +599,20 @@ namespace fungl::detail
             Frame::ViewBinding view;
             Frame::FragmentBinding fragment;
             SDL_GPUGraphicsPipeline* pipeline{};
-            const TextureRun* texture{};
+            const MaterialRun* texture{};
+            const VertexBuffer* buffer{};
+            const VertexBuffer* bound{};
+            std::size_t offset{};
+
+            auto bind(std::size_t first) noexcept -> void
+            {
+                if (bound != buffer || offset != first)
+                {
+                    buffer->bind(pass, first);
+                    bound = buffer;
+                    offset = first;
+                }
+            }
 
             PassState(SDL_GPUCommandBuffer* commandBuffer, SDL_GPURenderPass* renderPass, Size targetSize, std::optional<Size> logicalSize,
                       Size pixelSize) noexcept
@@ -606,17 +663,23 @@ namespace fungl::detail
             if (state.view.change(view))
             {
                 const auto t = state.fit ? *state.fit * view : view;
-                const std::array transform{2.0F / static_cast<float>(state.size.width),
-                                           -2.0F / static_cast<float>(state.size.height),
-                                           -1.0F,
-                                           1.0F,
+                // Reach every sample of a partially covered pixel. Otherwise
+                // MSAA would attenuate coverage a second time during resolve.
+                constexpr float rasterMargin = 0.01F;
+                const float padding = (target_.samples == SDL_GPU_SAMPLECOUNT_1 ? 0.5F : 1.0F) + rasterMargin;
+                const auto width = static_cast<float>(state.size.width);
+                const auto height = static_cast<float>(state.size.height);
+                const std::array transform{2.0F / width,
+                                           -2.0F / height,
+                                           static_cast<float>(state.pixels.width) / width,
+                                           static_cast<float>(state.pixels.height) / height,
                                            t.xx,
                                            t.xy,
                                            t.yx,
                                            t.yy,
                                            t.tx,
                                            t.ty,
-                                           0.0F,
+                                           padding,
                                            0.0F};
                 SDL_PushGPUVertexUniformData(state.commands, 0, std::data(transform), static_cast<Uint32>(std::span{transform}.size_bytes()));
 #ifdef FUNGL_RENDER_STATS
@@ -625,8 +688,8 @@ namespace fungl::detail
             }
         }
 
-        auto drawRange(PassState& state, const std::optional<ClipRect>& clip, const BoundShader* shader, BlendMode blend, const TextureRun* texture,
-                       std::size_t first, std::size_t end) noexcept -> void
+        auto drawRange(PassState& state, const std::optional<ClipRect>& clip, const BoundShader* shader, BlendMode blend, const MaterialRun* material,
+                       std::size_t first, std::size_t end, EdgeMode edges = EdgeMode::Hard) noexcept -> void
         {
             if (!state.selectClip(clip))
             {
@@ -642,10 +705,17 @@ namespace fungl::detail
 #endif
             }
 
+            const auto* shape = material != nullptr ? material->analytic() : nullptr;
+            const auto* texture = shape != nullptr ? nullptr : material;
             const auto& pipelines = shader != nullptr ? shader->program->pipelines : pipelines_;
             const auto mode = std::to_underlying(blend);
             auto* pipeline = shader == nullptr && IsPremultiplied(texture) ? premultiplied_[mode].get()
                                                                            : pipelines[mode][std::to_underlying(InputFor(texture))].get();
+
+            if (shape != nullptr)
+            {
+                pipeline = shape->edges.value_or(edges) == EdgeMode::Smooth ? smooth_[mode].get() : hard_[mode].get();
+            }
 
             if (state.pipeline != pipeline)
             {
@@ -667,9 +737,20 @@ namespace fungl::detail
             }
 
             constexpr Uint32 verticesPerTriangle = std::tuple_size_v<Triangle>;
-            const auto offset = static_cast<Uint32>(first * verticesPerTriangle);
-            const auto count = static_cast<Uint32>((end - first) * verticesPerTriangle);
-            SDL_DrawGPUPrimitives(state.pass, count, 1, offset, 0);
+            // An odd number of preceding triangles is not an integral instance
+            // offset. Rebase the buffer so vertex IDs always start at zero.
+            state.bind(shape != nullptr ? first : 0);
+
+            if (shape != nullptr)
+            {
+                SDL_DrawGPUPrimitives(state.pass, 2 * verticesPerTriangle, static_cast<Uint32>((end - first) / 2), 0, 0);
+            }
+            else
+            {
+                const auto offset = static_cast<Uint32>(first * verticesPerTriangle);
+                const auto count = static_cast<Uint32>((end - first) * verticesPerTriangle);
+                SDL_DrawGPUPrimitives(state.pass, count, 1, offset, 0);
+            }
 #ifdef FUNGL_RENDER_STATS
             ++stats_.draws;
 #endif
@@ -687,7 +768,7 @@ namespace fungl::detail
 
             if (state.selectClip(layer.clip))
             {
-                buffer.vertices.bind(state.pass);
+                state.buffer = &buffer.vertices;
                 buffer.culling.draw(layer.transform, state.current, buffer.layout->count, [&](std::size_t first, std::size_t end)
                                     { drawRange(state, layer.clip, nullptr, BlendMode::Alpha, nullptr, first, end); });
             }
@@ -702,7 +783,7 @@ namespace fungl::detail
             if (!std::empty(SubmittedTriangles(list)))
             {
                 applyView(state, SubmittedTransform(list));
-                drawBatch(state, buffer, std::size(SubmittedTriangles(list)), TextureRuns(list), ClipRuns(list), {}, {});
+                drawBatch(state, buffer, std::size(SubmittedTriangles(list)), MaterialRuns(list), ClipRuns(list), {}, {});
             }
         }
 
@@ -838,7 +919,7 @@ namespace fungl::detail
 
                 if (previous == 0)
                 {
-                    if (auto result = prepareTextures(device, commands, buffer.layout->textures); !result)
+                    if (auto result = prepareMaterials(device, commands, buffer.layout->materials); !result)
                     {
                         return result;
                     }
@@ -865,14 +946,55 @@ namespace fungl::detail
             stats_.uploads += buffer.uploads();
             stats_.uploadBytes += buffer.uploadBytes();
 #endif
-            return prepareTextures(device, commands, TextureRuns(list));
+            return prepareMaterials(device, commands, MaterialRuns(list));
         }
 
-        [[nodiscard]] auto prepareTextures(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, std::span<const TextureRun> runs)
+        [[nodiscard]] auto prepareAnalytic(SDL_GPUDevice* device, const MaterialRun::Analytic& shape) -> std::expected<void, Error>
+        {
+            // Replaying an unchanged retained buffer with a new edge mode
+            // skips upload, so prepare every variant the capture can use.
+            if (!smooth_.front() && shape.edges != EdgeMode::Hard)
+            {
+                auto created = CreatePipelines(device, target_, ShaderEntry::Smooth);
+
+                if (!created)
+                {
+                    return std::unexpected{std::move(created.error())};
+                }
+
+                smooth_ = std::move(*created);
+            }
+
+            if (!hard_.front() && !shape.canFill && shape.edges != EdgeMode::Smooth)
+            {
+                auto created = CreatePipelines(device, target_, ShaderEntry::Hard);
+
+                if (!created)
+                {
+                    return std::unexpected{std::move(created.error())};
+                }
+
+                hard_ = std::move(*created);
+            }
+
+            return {};
+        }
+
+        [[nodiscard]] auto prepareMaterials(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, std::span<const MaterialRun> runs)
             -> std::expected<void, Error>
         {
             for (const auto& run : runs)
             {
+                if (const auto* shape = run.analytic())
+                {
+                    if (auto result = prepareAnalytic(device, *shape); !result)
+                    {
+                        return result;
+                    }
+
+                    continue;
+                }
+
                 const auto input = InputFor(&run);
                 const bool premultiplied = IsPremultiplied(&run);
 
@@ -907,7 +1029,7 @@ namespace fungl::detail
             return prepared;
         }
 
-        auto drawBatch(PassState& state, const VertexBuffer& buffer, std::size_t triangleCount, std::span<const TextureRun> runs,
+        auto drawBatch(PassState& state, const VertexBuffer& buffer, std::size_t triangleCount, std::span<const MaterialRun> runs,
                        std::span<const ClipRun> clips, std::optional<ClipRect> layerClip, std::span<const ViewSchedule::Range> views) noexcept -> void
         {
             if (triangleCount == 0)
@@ -915,11 +1037,12 @@ namespace fungl::detail
                 return;
             }
 
-            buffer.bind(state.pass);
+            state.buffer = &buffer;
+            auto edges = EdgeMode::Hard;
             const BoundShader* layerShader{};
             auto layerBlend = BlendMode::Alpha;
 
-            // Intersect each texture with the immediate clip runs or the retained
+            // Intersect each material with the immediate clip runs or the retained
             // scene's view ranges without splitting or uploading the vertex buffer.
             for (std::size_t first = 0; first < triangleCount;)
             {
@@ -931,6 +1054,7 @@ namespace fungl::detail
                     layerClip = views.front().clip;
                     layerShader = ShaderAccess::get(views.front().shader);
                     layerBlend = views.front().blend;
+                    edges = views.front().edges;
                     views = views.subspan(1);
                 }
 
@@ -965,8 +1089,8 @@ namespace fungl::detail
                     }
                 }
 
-                const auto* texture = NextTexture(runs, first, end);
-                drawRange(state, clip, shader, blend, texture, first, end);
+                const auto* material = NextMaterial(runs, first, end, edges);
+                drawRange(state, clip, shader, blend, material, first, end, edges);
                 first = end;
             }
         }
@@ -990,6 +1114,8 @@ namespace fungl::detail
         // Built-in pipelines use the same ShaderInput indices as custom programs.
         PipelineTable pipelines_;
         BlendPipelines premultiplied_;
+        BlendPipelines smooth_;
+        BlendPipelines hard_;
         TextureBindings textures_;
         VertexBuffer vertices_;
         Color clearColor_{};

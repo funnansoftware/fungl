@@ -1,6 +1,9 @@
 # Anti-aliasing for cockpit instruments
 
-**Prototype analytic coverage for the instrument lines and rings first.**
+[Smooth lines](#smooth-lines) now use analytic coverage in the built-in
+renderer. The original panel comparison below also includes prototype rings.
+
+**The analytic prototype gave the best image quality on this panel.**
 It produced the smallest image and motion errors at all three sizes on
 both tested backends. At 4K, this entire offscreen panel took **32.08 µs
 on Direct3D 12 and 29.88 µs on Vulkan** per completed frame. The existing
@@ -127,11 +130,62 @@ color targets about 759 MiB before driver overhead.
   metrics at the four decimal places printed. Motion error is a proxy for
   shimmer over four transitions. A longer animation still needs visual review.
 
+## Smooth lines
+
+Use `fungl-aa-benchmark --lines` to compare the [public line API](../README.md#line-edges-widths-and-caps)
+with the opaque prototype and hard fills. This mode keeps the 254 moving
+and static segments and drops the 17 rings from every method and reference.
+The `smooth` case sets `RenderState::edges` once on the instrument drawable.
+
+The [renderer](../src/TriangleRenderer.cpp) draws adjacent compatible quads
+as instances in painter order. A line still occupies six ordinary vertices.
+The first three positions define its transformed axes. The first two unused
+texture coordinates carry cap and width parameters when needed. All four
+color channels remain available for the stroke. A retained quad can be
+replayed with different widths in target pixels as the camera zooms, or with
+a fixed pixel width, without a second upload.
+
+The [vertex shader](../src/Analytic.slang) projects the stroke into target
+pixels. It pads smooth strokes far enough to reach each partially covered
+pixel center, or all samples of that pixel on a multisampled target. The
+fragment shader integrates each straight edge across a square pixel and
+multiplies the coverage along both axes near corners. Round caps use a local
+tangent limited by the stroke's bounding rectangle. The [rendering tests](../test/LineRendering.test.cpp)
+cover round caps, zoom, fractional coverage, transparency and additive
+blending. The timed panel uses flat caps and opaque colors.
+
+The hardware, drivers, frame counts and quality protocol match the full panel.
+Each line-only run rotates three methods over 18 blocks. The [summary](instrument-lines.csv)
+pools two runs per backend. Times are median **µs per completed frame** across
+36 blocks. The last two columns give RMS error in RGB channel units from
+0 to 255. Both backends agree to the precision shown.
+
+| Size | Method | Direct3D 12 | Vulkan | Image error | Motion error |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1080p | Hard | 90.83 | 30.79 | 45.736 | 49.637 |
+| 1080p | Prototype | 30.63 | 30.82 | 1.835 | 2.500 |
+| 1080p | Smooth | 30.42 | 30.84 | 1.829 | 2.494 |
+| 1440p | Hard | 78.43 | 31.13 | 42.094 | 50.511 |
+| 1440p | Prototype | 31.93 | 31.81 | 2.520 | 2.317 |
+| 1440p | Smooth | 30.95 | 32.08 | 2.509 | 2.313 |
+| 4K | Hard | 97.43 | 30.53 | 44.562 | 48.768 |
+| 4K | Prototype | 33.89 | 29.72 | 1.813 | 2.401 |
+| 4K | Smooth | 35.85 | 30.13 | 1.802 | 2.386 |
+
+At 4K, smooth lines reduced motion error by about 95% compared with hard
+fills. Vulkan medians stayed within 1 µs of hard fills at all three sizes.
+Direct3D 12 timing varied substantially. For example, the 1440p hard-fill
+medians were 65.21 and 94.23 µs across runs, and hard fills at 4K had a
+median absolute deviation of 34.78 µs. These measurements leave the relative
+cost on Direct3D 12 uncertain.
+
 ## Reproduce on Windows
 
 Use the [Windows developer environment](../README.md#windows) with the
 static Release preset and tests enabled. Run in PowerShell 7.4 or newer
-from the repository root. Keep other GPU workloads idle.
+from the repository root. Keep other GPU workloads idle. To reproduce the
+line-only table, add `--lines` after the executable name in both loops and
+use a separate output directory such as `build/lines`.
 
 ```powershell
 cmake --preset windows-release

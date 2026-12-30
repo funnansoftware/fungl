@@ -5,7 +5,7 @@ import :error;
 import :graphics;
 import :render_geometry;
 import :render_list;
-import :texture_run;
+import :material_run;
 
 namespace fungl::detail
 {
@@ -15,7 +15,7 @@ namespace fungl::detail
         struct Layout
         {
             std::size_t count{};
-            std::vector<TextureRun> textures;
+            std::vector<MaterialRun> materials;
             std::expected<void, Error> status;
             std::size_t errorTriangle{std::numeric_limits<std::size_t>::max()};
 
@@ -34,13 +34,13 @@ namespace fungl::detail
                     }
                 }
 
-                for (auto run : geometry.textures())
+                for (auto run : geometry.materials())
                 {
                     run.firstTriangle += count;
 
-                    if (!std::empty(textures))
+                    if (!std::empty(materials))
                     {
-                        auto& last = textures.back();
+                        auto& last = materials.back();
 
                         if (last.firstTriangle + last.triangleCount == run.firstTriangle && last.source == run.source)
                         {
@@ -49,7 +49,7 @@ namespace fungl::detail
                         }
                     }
 
-                    textures.push_back(std::move(run));
+                    materials.push_back(std::move(run));
                 }
 
                 count += geometry.count();

@@ -5,7 +5,7 @@ import :blend_mode;
 import :clip_rect;
 import :shader_program;
 import :texture_resource;
-import :texture_run;
+import :material_run;
 import :view_schedule;
 
 namespace fungl::detail
@@ -26,20 +26,28 @@ namespace fungl::detail
         struct Key
         {
             const BoundShader* shader{};
-            const TextureRun* texture{};
+            const MaterialRun* material{};
             BlendMode blend{BlendMode::Alpha};
+            std::optional<EdgeMode> analytic;
+
+            [[nodiscard]] static auto coverage(const MaterialRun* run, EdgeMode edges) noexcept -> std::optional<EdgeMode>
+            {
+                const auto* shape = run != nullptr ? run->analytic() : nullptr;
+                return shape != nullptr ? std::optional{shape->edges.value_or(edges)} : std::nullopt;
+            }
 
             [[nodiscard]] auto samePipeline(Key other) const noexcept -> bool
             {
                 const auto program = [](const BoundShader* binding) { return binding ? binding->program.get() : nullptr; };
-                const auto input = [](const TextureRun* run) { return run ? run->source.index() : std::variant_npos; };
-                return blend == other.blend && program(shader) == program(other.shader) && input(texture) == input(other.texture)
-                       && (shader != nullptr || IsPremultiplied(texture) == IsPremultiplied(other.texture));
+                const auto input = [](const MaterialRun* run) { return run ? run->source.index() : std::variant_npos; };
+                return blend == other.blend && analytic == other.analytic && program(shader) == program(other.shader)
+                       && input(material) == input(other.material)
+                       && (shader != nullptr || IsPremultiplied(material) == IsPremultiplied(other.material));
             }
 
-            [[nodiscard]] auto sameTexture(Key other) const noexcept -> bool
+            [[nodiscard]] auto sameMaterial(Key other) const noexcept -> bool
             {
-                return texture == other.texture || (texture != nullptr && other.texture != nullptr && texture->sameSource(*other.texture));
+                return material == other.material || (material != nullptr && other.material != nullptr && material->sameSource(*other.material));
             }
 
             [[nodiscard]] auto parameters() const noexcept -> const BoundShader*
@@ -79,7 +87,7 @@ namespace fungl::detail
                     ++pipelines;
                 }
 
-                if (next.texture != nullptr && (changed || !last.sameTexture(next)))
+                if (next.material != nullptr && next.material->analytic() == nullptr && (changed || !last.sameMaterial(next)))
                 {
                     ++bindings;
                 }
@@ -130,7 +138,7 @@ namespace fungl::detail
                     {
                         pipeline = bucket.pipeline;
 
-                        if (key.sameTexture(bucket.key) && Key::sameParameters(key.shader, bucket.key.shader))
+                        if (key.sameMaterial(bucket.key) && Key::sameParameters(key.shader, bucket.key.shader))
                         {
                             break;
                         }
@@ -255,12 +263,12 @@ namespace fungl::detail
 
         // Start with exactly the same contiguous draws as painter mode.
         // Never split a batch to move only some of its triangles.
-        static auto appendPainterDraws(ViewSchedule& schedule, std::size_t count, std::span<const TextureRun> textures) -> void
+        static auto appendPainterDraws(ViewSchedule& schedule, std::size_t count, std::span<const MaterialRun> materials) -> void
         {
             const auto& views = schedule.ranges;
             auto& draws = schedule.draws;
             draws.reserve(std::size(views));
-            auto remaining = textures;
+            auto remaining = materials;
 
             for (const auto i : std::views::iota(0UZ, std::size(views)))
             {
@@ -269,9 +277,9 @@ namespace fungl::detail
                 for (auto first = views[i].firstTriangle; first < limit;)
                 {
                     auto end = limit;
-                    const auto* texture = NextTexture(remaining, first, end);
-                    const auto index = texture != nullptr ? std::size(textures) - std::size(remaining) : std::dynamic_extent;
-                    draws.push_back({.first = first, .end = end, .view = i, .texture = index});
+                    const auto* material = NextMaterial(remaining, first, end, views[i].edges);
+                    const auto index = material != nullptr ? std::size(materials) - std::size(remaining) : std::dynamic_extent;
+                    draws.push_back({.first = first, .end = end, .view = i, .material = index});
                     first = end;
                 }
             }
@@ -284,11 +292,11 @@ namespace fungl::detail
             barrier_ = true;
         }
 
-        auto add(std::size_t first, std::size_t count, std::span<const TextureRun> textures, bool beginsRun) -> void
+        auto add(std::size_t first, std::size_t count, std::span<const MaterialRun> materials, bool beginsRun) -> void
         {
-            // A leaf with multiple texture runs or a mix of shapes and textures
+            // A leaf with multiple material runs or a mix of shapes and materials
             // is a barrier even if some of its triangles batch with a neighbor.
-            if (count == 0 || (!std::empty(textures) && (std::size(textures) != 1 || textures.front().triangleCount != count)))
+            if (count == 0 || (!std::empty(materials) && (std::size(materials) != 1 || materials.front().triangleCount != count)))
             {
                 barrier_ = true;
                 return;
@@ -306,21 +314,24 @@ namespace fungl::detail
             barrier_ = false;
         }
 
-        auto apply(ViewSchedule& schedule, std::size_t count, std::span<const TextureRun> textures) -> void
+        auto apply(ViewSchedule& schedule, std::size_t count, std::span<const MaterialRun> materials) -> void
         {
             if (std::empty(intervals_))
             {
                 return;
             }
 
-            appendPainterDraws(schedule, count, textures);
+            appendPainterDraws(schedule, count, materials);
             const auto& views = schedule.ranges;
             auto& draws = schedule.draws;
             const auto keyOf = [&](const Draw& draw) -> Key
             {
-                return {.shader = ShaderAccess::get(views[draw.view].shader),
-                        .texture = draw.texture == std::dynamic_extent ? nullptr : &textures[draw.texture],
-                        .blend = views[draw.view].blend};
+                const auto& view = views[draw.view];
+                const auto* material = draw.material == std::dynamic_extent ? nullptr : &materials[draw.material];
+                return {.shader = ShaderAccess::get(view.shader),
+                        .material = material,
+                        .blend = view.blend,
+                        .analytic = Key::coverage(material, view.edges)};
             };
             const auto canDraw = [&](const Draw& draw)
             {

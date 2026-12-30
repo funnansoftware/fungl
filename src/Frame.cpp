@@ -12,7 +12,7 @@ import :clip_rect;
 import :shader_program;
 import :shader_binding;
 import :texture;
-import :texture_run;
+import :material_run;
 import :transform_2d;
 import :view_schedule;
 
@@ -130,15 +130,15 @@ namespace fungl::detail
         // The same retained list can be valid on one target and sample its own output on another.
         // Limit target-specific checks to the prefix before the first recorded failure.
         [[nodiscard]] static auto checkBindings(ShaderTarget target, const TextureResource* output, const auto& runs,
-                                                std::span<const TextureRun> textures, std::size_t limit) -> std::expected<void, Error>
+                                                std::span<const MaterialRun> materials, std::size_t limit) -> std::expected<void, Error>
         {
             auto feedback = limit;
 
             if (output != nullptr)
             {
-                const auto found = std::ranges::find(textures, output, &TextureRun::texture);
+                const auto found = std::ranges::find(materials, output, &MaterialRun::texture);
 
-                if (found != std::end(textures))
+                if (found != std::end(materials))
                 {
                     feedback = std::min(limit, found->firstTriangle);
                 }
@@ -172,7 +172,7 @@ namespace fungl::detail
         {
             const auto checkImmediate = [&](const DrawList& list) -> std::expected<void, Error>
             {
-                if (auto result = checkBindings(target, output, ClipRuns(list), TextureRuns(list), ErrorTriangle(list)); !result)
+                if (auto result = checkBindings(target, output, ClipRuns(list), MaterialRuns(list), ErrorTriangle(list)); !result)
                 {
                     return result;
                 }
@@ -202,7 +202,7 @@ namespace fungl::detail
                     limit = std::min(limit, layer.views->errorTriangle);
                 }
 
-                if (auto result = checkBindings(target, output, ranges, layout.textures, limit); !result)
+                if (auto result = checkBindings(target, output, ranges, layout.materials, limit); !result)
                 {
                     return result;
                 }

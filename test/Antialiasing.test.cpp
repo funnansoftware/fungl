@@ -81,6 +81,21 @@ namespace
         ExpectHalfCoverage(*image);
     }
 
+    auto ExpectMotion(aa::Renderer& renderer, std::span<const aa::Stroke> first, std::span<const aa::Stroke> next) -> void
+    {
+        const auto reference = aa::Reference(Size, first);
+        const auto moved = aa::Reference(Size, next);
+        const auto actual = renderer.capture(first);
+        const auto updated = renderer.capture(next);
+        ASSERT_TRUE(reference && moved && actual && updated);
+        const auto quality = aa::Compare(*reference, *actual, *moved, *updated);
+        ASSERT_TRUE(quality) << quality.error().message;
+        // Leave room for raster rounding and the 8x8 reference grid, while rejecting hard edges and stale frames.
+        constexpr double tolerance = 12;
+        EXPECT_LT(quality->rms, tolerance);
+        EXPECT_LT(quality->motionRms, tolerance);
+    }
+
     auto CheckMotion(aa::Geometry geometry) -> void
     {
         auto renderer = aa::Renderer::create(Size, geometry, aa::Sampling::Single);
@@ -95,17 +110,7 @@ namespace
         auto ring = Ring;
         ring.start.x += quarter;
         const std::array next{line, ring};
-        const auto reference = aa::Reference(Size, first);
-        const auto moved = aa::Reference(Size, next);
-        const auto actual = renderer->capture(first);
-        const auto updated = renderer->capture(next);
-        ASSERT_TRUE(reference && moved && actual && updated);
-        const auto quality = aa::Compare(*reference, *actual, *moved, *updated);
-        ASSERT_TRUE(quality) << quality.error().message;
-        // Leave room for raster rounding and the 8x8 reference grid, while rejecting hard edges and stale frames.
-        constexpr double tolerance = 12;
-        EXPECT_LT(quality->rms, tolerance);
-        EXPECT_LT(quality->motionRms, tolerance);
+        ExpectMotion(*renderer, first, next);
     }
 
     auto ExpectSingleSampleRejection(const fungl::ShaderBinding& binding) -> void
@@ -153,6 +158,30 @@ GPU_TEST(Antialiasing, TracksFractionalMotionOfARingAndDiagonalLine)
 {
     CheckMotion(aa::Geometry::Analytic);
     CheckMotion(aa::Geometry::Fringe);
+}
+
+GPU_TEST(Antialiasing, SmoothLinesTrackTheAreaOfMovingSubpixelStrokes)
+{
+    auto renderer = aa::Renderer::create(Size, aa::Geometry::Plain, aa::Sampling::Smooth);
+    ASSERT_TRUE(renderer) << renderer.error().message;
+    constexpr aa::Stroke diagonal{.start = {.x = 3.5F, .y = 3}, .end = {.x = 28, .y = 21.25F}, .width = 0.75F, .color = White};
+    constexpr std::array first{Line, diagonal};
+    auto next = first;
+    constexpr float step = 0.25F;
+    next.front().start.y += step;
+    next.back().end.x -= step;
+    ExpectMotion(*renderer, first, next);
+}
+
+GPU_TEST_F(Multisampling, ResolvesAnalyticCoverageOnlyOnce)
+{
+    constexpr fungl::Line stroke{.start = {.x = 2, .y = 8.25F}, .end = {.x = 30, .y = 8.25F}, .edges = fungl::EdgeMode::Smooth};
+    target().draw(stroke);
+    ASSERT_TRUE(target().display());
+    const auto image = target().capture();
+    ASSERT_TRUE(image) << image.error().message;
+    EXPECT_NEAR(image->getPixel(12, 7)->r, 64, 1);
+    EXPECT_NEAR(image->getPixel(12, 8)->r, 191, 1);
 }
 
 GPU_TEST_F(Multisampling, ResolvesOnDisplayAndCanBeSampledAgain)

@@ -207,7 +207,7 @@ auto Document::insert(std::string_view input) -> void
     // Splice the whole paste at once, keeping the caret before the original suffix.
     const auto end = std::size(added.back());
     added.back().append(current, byte);
-    current.replace(byte, std::string::npos, added.front());
+    current.replace(byte, std::size(current) - byte, added.front());
     const auto after = std::next(std::begin(lines_), static_cast<std::ptrdiff_t>(caret_.row + 1));
     lines_.insert(after, std::make_move_iterator(std::next(std::begin(added))), std::make_move_iterator(std::end(added)));
     caret_.row += std::size(added) - 1;

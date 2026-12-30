@@ -3,16 +3,17 @@ module fungl:view_schedule;
 import std;
 import :blend_mode;
 import :clip_rect;
+import :edge_mode;
 import :error;
 import :resolved_state;
 import :shader_binding;
-import :texture_run;
+import :material_run;
 import :transform_2d;
 
 namespace fungl::detail
 {
     // Resolved ranges use the same triangle offsets as a retained layout.
-    // Only changes in transform, clip, shader or blend mode introduce a new boundary.
+    // Only changes in draw state introduce a new boundary.
     // NOLINTNEXTLINE(misc-use-internal-linkage)
     struct ViewSchedule
     {
@@ -23,16 +24,17 @@ namespace fungl::detail
             std::optional<ClipRect> clip;
             ShaderBinding shader;
             BlendMode blend{BlendMode::Alpha};
+            EdgeMode edges{EdgeMode::Hard};
         };
 
         // A reordered draw references the original vertex interval and retained
-        // texture run. Indices stay valid after releasing the CPU vertex pages.
+        // material run. Indices stay valid after releasing the CPU vertex pages.
         struct Draw
         {
             std::size_t first{};
             std::size_t end{};
             std::size_t view{};
-            std::size_t texture{std::dynamic_extent};
+            std::size_t material{std::dynamic_extent};
         };
 
         std::vector<Range> ranges;
@@ -41,9 +43,9 @@ namespace fungl::detail
         std::optional<Error> error;
         std::size_t errorTriangle{std::dynamic_extent};
 
-        // Advance the texture cursor in painter order. Keep a run that spans the
-        // next boundary so each binding sees its own portion of the same texture.
-        auto append(const ResolvedState& view, std::size_t first, std::size_t end, std::span<const TextureRun>& textures) -> void
+        // Advance the material cursor in painter order. Keep a run that spans the
+        // next boundary so each binding sees its own portion of the same material.
+        auto append(const ResolvedState& view, std::size_t first, std::size_t end, std::span<const MaterialRun>& materials) -> void
         {
             if (first >= end)
             {
@@ -55,12 +57,20 @@ namespace fungl::detail
                 for (auto cursor = first; cursor < end;)
                 {
                     auto next = end;
-                    const auto* texture = NextTexture(textures, cursor, next);
+                    const auto* material = NextMaterial(materials, cursor, next, view.edges);
+
+                    if (material != nullptr && material->analytic() != nullptr)
+                    {
+                        error = MaterialRun::incompatibleShader();
+                        errorTriangle = cursor;
+                        return;
+                    }
+
                     auto input = ShaderInput::Fill;
 
-                    if (texture != nullptr)
+                    if (material != nullptr)
                     {
-                        input = std::holds_alternative<std::shared_ptr<const TextMask>>(texture->source) ? ShaderInput::Text : ShaderInput::Sprite;
+                        input = std::holds_alternative<std::shared_ptr<const TextMask>>(material->source) ? ShaderInput::Text : ShaderInput::Sprite;
                     }
 
                     if (!view.shader.supports(input))
@@ -79,13 +89,18 @@ namespace fungl::detail
                 const auto& previous = ranges.back();
 
                 if (previous.transform == view.transform && previous.clip == view.clip && previous.shader == view.shader
-                    && previous.blend == view.blend)
+                    && previous.blend == view.blend && previous.edges == view.edges)
                 {
                     return;
                 }
             }
 
-            ranges.push_back({.firstTriangle = first, .transform = view.transform, .clip = view.clip, .shader = view.shader, .blend = view.blend});
+            ranges.push_back({.firstTriangle = first,
+                              .transform = view.transform,
+                              .clip = view.clip,
+                              .shader = view.shader,
+                              .blend = view.blend,
+                              .edges = view.edges});
         }
     };
 }

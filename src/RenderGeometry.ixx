@@ -48,7 +48,7 @@ namespace fungl::detail
 
         [[nodiscard]] auto count() const noexcept -> std::size_t;
         [[nodiscard]] auto localBounds() const noexcept -> Bounds;
-        [[nodiscard]] auto textures() const noexcept -> std::span<const TextureRun>;
+        [[nodiscard]] auto materials() const noexcept -> std::span<const MaterialRun>;
         [[nodiscard]] auto sameLayout(const RenderGeometry& other) const -> bool;
         auto write(std::span<Triangle> destination, std::size_t first, const Transform2D& transform) const noexcept -> void;
     };

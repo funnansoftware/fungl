@@ -2,10 +2,19 @@
 [[vk::binding(0, 1)]]
 cbuffer WindowTransform : register(b0, space1)
 {
-    float4 scaleAndOffset;
+    float2 clipScale;
+    float2 pixelScale;
     float4 linear;
-    float4 translation;
+    float2 translation;
+    float coveragePadding;
 };
+
+float4 clipPosition(float2 mapped)
+{
+    return float4(mapped * clipScale + float2(-1.0, 1.0), 0.0, 1.0);
+}
+
+#include "Analytic.slang"
 
 struct Interpolants
 {
@@ -18,8 +27,8 @@ struct Interpolants
 Interpolants vertexMain(float2 position : TEXCOORD0, float4 color : TEXCOORD1, float2 texCoord : TEXCOORD2)
 {
     Interpolants output;
-    float2 mapped = position * linear.xw + position.yx * linear.yz + translation.xy;
-    output.position = float4(mapped * scaleAndOffset.xy + scaleAndOffset.zw, 0.0, 1.0);
+    float2 mapped = position * linear.xw + position.yx * linear.yz + translation;
+    output.position = clipPosition(mapped);
     output.color = color;
     output.texCoord = texCoord;
     return output;
