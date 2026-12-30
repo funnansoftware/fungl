@@ -1,5 +1,6 @@
-#include "benchmark/SceneWorkload.h"
 #include "Test.h"
+
+#include "benchmark/SceneWorkload.h"
 #include "support/WindowTestAccess.h"
 
 namespace
