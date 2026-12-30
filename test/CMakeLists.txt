@@ -69,6 +69,7 @@ else()
         EventText.test.cpp
         EventTouch.test.cpp
         EventWindow.test.cpp
+        LineRendering.test.cpp
         Microphone.test.cpp
         RenderScope.test.cpp
         RenderState.test.cpp

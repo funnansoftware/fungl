@@ -1198,8 +1198,8 @@ immediately, so you can reuse or change a shape before presenting it.
   in the same units as `RenderTarget::size()` by default. A [fixed logical size](#moving-the-view)
   lets a drawing keep its own coordinates across resizes.
 - `Color` uses RGBA components from 0 to 1, with alpha defaulting to 1.
-- `Line` runs from `start` to `end` with flat ends. Its `thickness` defaults
-  to 1 and is centered on the segment.
+- [`Line`](#line-edges-widths-and-caps) runs from `start` to `end` with
+  flat ends by default. Its `thickness` defaults to 1 and is centered on the segment.
 - `Circle` fills the area around `center` up to `radius`.
 - `Ellipse` uses `center` and separate horizontal and vertical radii
   (`radiusX` and `radiusY`). Both curved shapes use more segments as the
@@ -1222,6 +1222,47 @@ window->draw(fungl::Line{.start = {60, 80}, .end = {260, 80}, .thickness = 4});
 window->draw(fungl::Ellipse{.center = {180, 96}, .radiusX = 18, .radiusY = 5, .color = {0, 0, 0, 0.4f}});
 window->draw(fungl::Circle{.center = {180, 80}, .radius = 16, .color = {0.2f, 0.8f, 1}});
 ```
+
+### Line edges, widths and caps
+
+Use `EdgeMode::Smooth` for a moving track or a rotating indicator. The
+renderer computes how much of each pixel the stroke covers and scales the
+line's alpha by that fraction. This works on windows and render textures
+without a multisampled target.
+
+```cpp
+const fungl::RenderScope smooth{*window, {.edges = fungl::EdgeMode::Smooth}};
+window->draw(fungl::Line{
+    .start = {100, 100}, .end = {300, 250},
+    .thickness = 1.5f, .color = {0, 1, 1, 0.8f},
+    .cap = fungl::LineCap::Round,
+    .units = fungl::StrokeUnits::Pixels,
+});
+window->draw(fungl::Line{
+    .start = {80, 48}, .end = {240, 48},
+    .edges = fungl::EdgeMode::Hard,
+});
+```
+
+The renderer checks the line's `edges` first, then the draw state, then
+the nearest enclosing scope with an explicit setting. With no setting,
+edges are hard. You can also use
+`window->draw(line, {.edges = fungl::EdgeMode::Smooth})`. A `RenderList` or
+scene resolves inherited edges on each draw, so two views can render the
+same capture differently. Other shapes keep their existing edges.
+
+- `StrokeUnits::Local` scales the stroke and caps with the geometry.
+  `StrokeUnits::Pixels` measures thickness in physical target pixels after
+  model transforms, camera zoom, logical sizing and display scaling.
+  The endpoints still follow the geometry.
+- `LineCap::Flat` stops at each endpoint. `Square` and `Round` extend each
+  end by half the thickness. A zero-length line draws nothing with any cap.
+- `DrawList::triangles()` and scene bounds describe the local quad.
+  They include cap extensions and use the numeric thickness in local units.
+  A round corner or a fixed pixel width can give different visible bounds.
+- Smooth edges, round caps and pixel widths use the built-in shape shader.
+  See [custom shader compatibility](docs/shaders.md#fragment-shaders) and
+  the [line benchmark](docs/instrument-antialiasing.md#smooth-lines).
 
 ### Outlines
 

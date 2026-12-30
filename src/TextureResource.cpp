@@ -10,7 +10,7 @@ import :gpu_deleter;
 import :size;
 import :staging_buffers;
 import :texture;
-import :texture_run;
+import :material_run;
 import :texture_upload;
 
 namespace fungl::detail
@@ -40,7 +40,7 @@ namespace fungl::detail
 
     // The renderer and retained ordering must agree on when a built-in sprite switches pipelines.
     // NOLINTNEXTLINE(misc-use-internal-linkage)
-    [[nodiscard]] inline auto IsPremultiplied(const TextureRun* run) noexcept -> bool
+    [[nodiscard]] inline auto IsPremultiplied(const MaterialRun* run) noexcept -> bool
     {
         const auto* texture = run != nullptr ? run->texture() : nullptr;
         return texture != nullptr && texture->renderTarget;

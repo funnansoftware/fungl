@@ -52,16 +52,18 @@ endif()
 find_program(SLANGC_EXECUTABLE NAMES slangc REQUIRED)
 include(fungl_shader)
 
+set(shader_stages vertex fragment textured premultiplied mask smoothVertex hardVertex smooth hard)
+
 if(EMSCRIPTEN)
     fungl_shader(triangleWgsl wgsl)
     target_link_options(fungl INTERFACE -sASYNCIFY -sASYNCIFY_STACK_SIZE=131072)
 elseif(APPLE)
     # Compile each entry separately so its Metal resource slots start at 0.
-    foreach(stage IN ITEMS vertex fragment textured premultiplied mask)
+    foreach(stage IN LISTS shader_stages)
         fungl_shader(${stage}Msl metal -entry ${stage}Main)
     endforeach()
 else()
-    foreach(stage IN ITEMS vertex fragment textured premultiplied mask)
+    foreach(stage IN LISTS shader_stages)
         fungl_shader(${stage}Spirv spirv -entry ${stage}Main -profile spirv_1_3
             -fvk-use-entrypoint-name)
     endforeach()
@@ -71,7 +73,7 @@ else()
         find_package(directx-dxc CONFIG REQUIRED)
         set(dxc_dir "$<TARGET_FILE_DIR:Microsoft::DirectXShaderCompiler>")
         target_compile_definitions(fungl PRIVATE FUNGL_HAS_DXIL)
-        foreach(stage IN ITEMS vertex fragment textured premultiplied mask)
+        foreach(stage IN LISTS shader_stages)
             fungl_shader(${stage}Dxil dxil -entry ${stage}Main -profile sm_6_0 -DSEPARATE_SAMPLER -dxc-path "${dxc_dir}")
         endforeach()
     endif()
@@ -90,6 +92,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         Color.ixx
         Drawable.ixx
         DrawList.ixx
+        EdgeMode.ixx
         Ellipse.ixx
         EnumFlags.ixx
         Error.ixx
@@ -113,6 +116,8 @@ target_sources(${PROJECT_NAME} PUBLIC
         Image.ixx
         InputState.ixx
         Line.ixx
+        LineCap.ixx
+        MaterialRun.ixx
         Module.ixx
         NativeEvent.ixx
         Outline.ixx
@@ -140,6 +145,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         Sprite.ixx
         SpriteAnimation.ixx
         SpriteFrame.ixx
+        StrokeUnits.ixx
         Text.ixx
         TextAlignment.ixx
         TextLayout.ixx
@@ -152,7 +158,6 @@ target_sources(${PROJECT_NAME} PUBLIC
         TextureFilter.ixx
         TextureOptions.ixx
         TextureRect.ixx
-        TextureRun.ixx
         TextureWrap.ixx
         TouchState.ixx
         Transform2D.ixx

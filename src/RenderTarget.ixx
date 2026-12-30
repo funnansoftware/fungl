@@ -123,7 +123,14 @@ export namespace fungl
                 if (auto list = pendingDrawList(); list && validate(state, false))
                 {
                     const detail::ClipRun run{.clip = state.clip, .shader = state.shader, .blend = state.blend};
-                    list->submit(object, &transform, &run);
+                    list->submit(object, &transform, &run, state.edges);
+                }
+            }
+            else if (state.edges == EdgeMode::Smooth)
+            {
+                if (auto list = pendingDrawList(); list && validate(state, false))
+                {
+                    list->submit(object, &transform, nullptr, state.edges);
                 }
             }
             else if (transform == Transform2D{})
@@ -173,12 +180,22 @@ export namespace fungl
             const auto spare = list.triangles_.capacity() - std::size(list.triangles_);
             constexpr auto maxTriangles = 4UZ * (detail::MaxSegmentsPerQuadrant + 1) * 3;
 
+            using T = std::remove_cvref_t<decltype(object)>;
+
+            if constexpr (std::same_as<T, Line>)
+            {
+                const bool fill = object.rectangular() && object.edges.value_or(EdgeMode::Hard) == EdgeMode::Hard;
+
+                if (!fill && std::size(list.materials_) == list.materials_.capacity())
+                {
+                    return false;
+                }
+            }
+
             if (spare >= maxTriangles)
             {
                 return true;
             }
-
-            using T = std::remove_cvref_t<decltype(object)>;
 
             if constexpr (std::same_as<T, Rectangle>)
             {

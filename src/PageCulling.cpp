@@ -18,7 +18,7 @@ namespace fungl::detail
         {
             const auto count = std::size(snapshot.pages);
 
-            if (count < 2 || !std::empty(snapshot.layout->textures))
+            if (count < 2 || !std::empty(snapshot.layout->materials))
             {
                 pages_.clear();
                 return;

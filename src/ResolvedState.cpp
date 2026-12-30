@@ -73,6 +73,8 @@ namespace fungl::detail
             result.blend = *local.blend;
         }
 
+        result.edges = local.edges.value_or(parent.edges);
+
         if (local.viewport)
         {
             EnterViewport(result, *local.viewport);

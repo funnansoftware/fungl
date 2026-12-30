@@ -9,7 +9,7 @@ import :render_snapshot;
 import :resolved_state;
 import :scene_views;
 import :shader_binding;
-import :texture_run;
+import :material_run;
 import :transform_2d;
 import :view_schedule;
 
@@ -613,7 +613,7 @@ namespace fungl
     {
         const auto& ranges = description.ranges;
         schedule.ranges.reserve(std::size(ranges));
-        std::span<const detail::TextureRun> textures{layout.textures};
+        std::span<const detail::MaterialRun> materials{layout.materials};
         const auto limit = std::min(layout.count, layout.errorTriangle);
         const auto boundary = [&](const detail::SceneViews::Range& range) -> const State::Entry&
         {
@@ -659,7 +659,7 @@ namespace fungl
                 throw std::logic_error{"Scene views must follow painter order"};
             }
 
-            schedule.append(view, first.offset, std::min(end, limit), textures);
+            schedule.append(view, first.offset, std::min(end, limit), materials);
 
             if (schedule.error)
             {
@@ -670,7 +670,7 @@ namespace fungl
 
     auto RenderList::schedule(const detail::ResolvedState& base) const -> std::shared_ptr<const detail::ViewSchedule>
     {
-        if (!state_ || (!state_->views && base.shader.isBuiltin() && base.blend == BlendMode::Alpha))
+        if (!state_ || (!state_->views && base.shader.isBuiltin() && base.blend == BlendMode::Alpha && base.edges == EdgeMode::Hard))
         {
             return {};
         }
@@ -731,8 +731,8 @@ namespace fungl
         else
         {
             // An ordinary list inherits one binding and blend mode for all of its geometry.
-            std::span<const detail::TextureRun> textures{layout->textures};
-            schedule.append(base, 0, std::min(layout->count, layout->errorTriangle), textures);
+            std::span<const detail::MaterialRun> materials{layout->materials};
+            schedule.append(base, 0, std::min(layout->count, layout->errorTriangle), materials);
         }
 
         // First errors are defined in painter order. Only a valid submission
@@ -754,10 +754,10 @@ namespace fungl
                 }
 
                 const auto& entry = state_->entries[position];
-                ordering.add(entry.offset, entry.geometry.count(), entry.geometry.textures(), candidate.beginsRun);
+                ordering.add(entry.offset, entry.geometry.count(), entry.geometry.materials(), candidate.beginsRun);
             }
 
-            ordering.apply(schedule, layout->count, layout->textures);
+            ordering.apply(schedule, layout->count, layout->materials);
         }
 
         plan.base = base;

@@ -60,6 +60,10 @@ namespace aa
             renderer.large_ = std::move(*large);
             renderer.state_.transform = fungl::Transform2D::scaling(2, 2);
         }
+        else if (sampling == Sampling::Smooth)
+        {
+            renderer.state_.edges = fungl::EdgeMode::Smooth;
+        }
         else if (geometry == Geometry::Analytic)
         {
             auto coverage = Coverage(renderer.target_);

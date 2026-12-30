@@ -40,7 +40,11 @@ UNIT_TEST_F(Line, CentersThicknessOnADiagonalWithFlatEnds)
 
 UNIT_TEST_F(Line, DefaultsToOneUnitAndOpaqueWhite)
 {
-    list_.draw(fungl::Line{.start = {.x = 3, .y = 2}, .end = {.x = 3, .y = -1}});
+    constexpr fungl::Line line{.start = {.x = 3, .y = 2}, .end = {.x = 3, .y = -1}};
+    EXPECT_EQ(line.cap, fungl::LineCap::Flat);
+    EXPECT_EQ(line.units, fungl::StrokeUnits::Local);
+    EXPECT_FALSE(line.edges);
+    list_.draw(line);
 
     const auto triangles = list_.triangles();
     ASSERT_EQ(std::size(triangles), 2U);
@@ -48,6 +52,27 @@ UNIT_TEST_F(Line, DefaultsToOneUnitAndOpaqueWhite)
     constexpr fungl::Vertex end{.x = 3.5F, .y = -1};
     test::ExpectVertex(triangles.front().front(), start);
     test::ExpectVertex(triangles.front().back(), end);
+}
+
+UNIT_TEST_F(Line, ExtendsTheLocalQuadByHalfTheWidthForSquareAndRoundCaps)
+{
+    constexpr fungl::Line line{.start = {.x = 2, .y = 4}, .end = {.x = 8, .y = 4}, .thickness = 4, .edges = fungl::EdgeMode::Smooth};
+
+    for (const auto cap : {fungl::LineCap::Square, fungl::LineCap::Round})
+    {
+        auto extended = line;
+        extended.cap = cap;
+        list_.clear();
+        list_.draw(extended);
+        const auto triangles = list_.triangles();
+        ASSERT_EQ(std::size(triangles), 2U);
+        const auto& a = triangles.front().front();
+        const auto& c = triangles.front().back();
+        constexpr fungl::Point topLeft{.x = 0, .y = 2};
+        constexpr fungl::Point bottomRight{.x = 10, .y = 6};
+        EXPECT_EQ((fungl::Point{.x = a.x, .y = a.y}), topLeft);
+        EXPECT_EQ((fungl::Point{.x = c.x, .y = c.y}), bottomRight);
+    }
 }
 
 UNIT_TEST_F(Line, IgnoresDegenerateAndNonFiniteGeometry)

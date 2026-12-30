@@ -72,7 +72,8 @@ export namespace fungl
         {
             // Detach the spare before a custom drawable can update or clear this list.
             auto list = takeCapture();
-            list.draw(object);
+            // Defer inherited edge settings until the list is drawn into a view.
+            list.submit(object, nullptr, nullptr, std::nullopt);
             return {.data = std::move(list)};
         }
 

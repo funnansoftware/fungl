@@ -61,9 +61,9 @@ namespace fungl::detail
                          });
         }
 
-        auto bind(SDL_GPURenderPass* pass) const noexcept -> void
+        auto bind(SDL_GPURenderPass* pass, std::size_t first = 0) const noexcept -> void
         {
-            const SDL_GPUBufferBinding binding{.buffer = buffer_.get(), .offset = 0};
+            const SDL_GPUBufferBinding binding{.buffer = buffer_.get(), .offset = static_cast<Uint32>(first * sizeof(Triangle))};
             SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
         }
 

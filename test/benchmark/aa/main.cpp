@@ -11,7 +11,8 @@ namespace
                                fungl::Size{.width = 3840, .height = 2160}};
     constexpr std::size_t Warmup = 64;
     constexpr std::size_t Frames = 192;
-    constexpr std::size_t Blocks = 16;
+    constexpr std::size_t PanelBlocks = 16;
+    constexpr std::size_t LineBlocks = 18;
     constexpr std::size_t Phases = 4;
 
     struct Case
@@ -29,6 +30,15 @@ namespace
                                Case{.name = "fine-ssaa2x2", .geometry = aa::Geometry::Fine, .sampling = aa::Sampling::Supersampling},
                                Case{.name = "fringe", .geometry = aa::Geometry::Fringe},
                                Case{.name = "analytic", .geometry = aa::Geometry::Analytic}};
+    constexpr std::array LineCases{Case{.name = "baseline", .geometry = aa::Geometry::Plain},
+                                   Case{.name = "analytic", .geometry = aa::Geometry::Analytic},
+                                   Case{.name = "smooth", .geometry = aa::Geometry::Plain, .sampling = aa::Sampling::Smooth}};
+
+    struct Method
+    {
+        std::string_view name;
+        aa::Renderer renderer;
+    };
 
     [[nodiscard]] auto Measure(aa::Renderer& renderer, std::span<const Panel> panels) -> std::expected<double, fungl::Error>
     {
@@ -51,15 +61,15 @@ namespace
         return Micros{Clock::now() - start}.count() / static_cast<double>(std::size(panels));
     }
 
-    [[nodiscard]] auto Time(fungl::Size size, std::span<aa::Renderer> renderers, std::span<const Panel> panels) -> std::expected<void, fungl::Error>
+    [[nodiscard]] auto Time(fungl::Size size, std::span<Method> methods, std::span<const Panel> panels, std::size_t blocks)
+        -> std::expected<void, fungl::Error>
     {
-        for (const auto block : std::views::iota(0UZ, Blocks))
+        for (const auto block : std::views::iota(0UZ, blocks))
         {
-            // Rotate the starting method so each occupies every position twice.
-            for (const auto position : std::views::iota(0UZ, std::size(Cases)))
+            // Rotate the starting method so each occupies every position equally often.
+            for (const auto position : std::views::iota(0UZ, std::size(methods)))
             {
-                const auto index = (block + position) % std::size(Cases);
-                auto& renderer = renderers[index];
+                auto& [name, renderer] = methods[(block + position) % std::size(methods)];
 
                 if (auto warm = Measure(renderer, panels.first(Warmup)); !warm)
                 {
@@ -73,7 +83,7 @@ namespace
                     return std::unexpected{time.error()};
                 }
 
-                std::cout << std::format("{},{},{},timing,{},{:.4f},,,,,\n", size.width, size.height, Cases[index].name, block, *time);
+                std::cout << std::format("{},{},{},timing,{},{:.4f},,,,,\n", size.width, size.height, name, block, *time);
             }
         }
 
@@ -133,8 +143,8 @@ namespace
         return quality;
     }
 
-    [[nodiscard]] auto Evaluate(fungl::Size size, std::span<aa::Renderer> renderers, std::span<const Panel> panels,
-                                const std::filesystem::path& directory) -> std::expected<void, fungl::Error>
+    [[nodiscard]] auto Evaluate(fungl::Size size, std::span<Method> methods, std::span<const Panel> panels, const std::filesystem::path& directory)
+        -> std::expected<void, fungl::Error>
     {
         for (const auto phase : std::views::iota(0UZ, Phases))
         {
@@ -157,35 +167,41 @@ namespace
 
             const Pair pair{.panels = panels.subspan(frame).first<2>(), .reference = std::move(*reference), .nextReference = std::move(*next)};
 
-            for (auto&& [work, renderer] : std::views::zip(Cases, renderers))
+            for (auto& [name, renderer] : methods)
             {
-                const auto quality = Check(renderer, pair, work.name, output);
+                const auto quality = Check(renderer, pair, name, output);
 
                 if (!quality)
                 {
                     return std::unexpected{quality.error()};
                 }
 
-                std::cout << std::format("{},{},{},quality,{},,{},{:.4f},{:.4f},{},{:.4f}\n", size.width, size.height, work.name, frame,
-                                         quality->active, quality->mae, quality->rms, quality->peak, quality->motionRms);
+                std::cout << std::format("{},{},{},quality,{},,{},{:.4f},{:.4f},{},{:.4f}\n", size.width, size.height, name, frame, quality->active,
+                                         quality->mae, quality->rms, quality->peak, quality->motionRms);
             }
         }
 
         return {};
     }
 
-    [[nodiscard]] auto Run(fungl::Size size, const std::filesystem::path& directory) -> std::expected<void, fungl::Error>
+    [[nodiscard]] auto Run(fungl::Size size, const std::filesystem::path& directory, bool linesOnly) -> std::expected<void, fungl::Error>
     {
         std::vector<Panel> panels;
 
         for (const auto frame : std::views::iota(0UZ, Frames))
         {
             panels.push_back(aa::Panel(size, frame));
+
+            if (linesOnly)
+            {
+                std::erase_if(panels.back(), [](const aa::Stroke& stroke) { return stroke.radius > 0; });
+            }
         }
 
-        std::vector<aa::Renderer> renderers;
+        const auto cases = linesOnly ? std::span<const Case>{LineCases} : std::span<const Case>{Cases};
+        std::vector<Method> methods;
 
-        for (const auto& work : Cases)
+        for (const auto& work : cases)
         {
             auto renderer = aa::Renderer::create(size, work.geometry, work.sampling);
 
@@ -194,40 +210,56 @@ namespace
                 return std::unexpected{std::move(renderer.error())};
             }
 
-            renderers.push_back(std::move(*renderer));
+            methods.push_back({.name = work.name, .renderer = std::move(*renderer)});
         }
 
-        if (auto timed = Time(size, renderers, panels); !timed)
+        if (auto timed = Time(size, methods, panels, linesOnly ? LineBlocks : PanelBlocks); !timed)
         {
             return timed;
         }
 
-        return Evaluate(size, renderers, panels, directory);
+        return Evaluate(size, methods, panels, directory);
     }
 }
 
 auto main(int argc, char** argv) -> int
 try
 {
-    const std::span args{argv, static_cast<std::size_t>(argc)};
+    auto args = std::span{argv, static_cast<std::size_t>(argc)}.subspan(1);
     std::filesystem::path directory;
+    bool linesOnly{};
 
-    if (argc == 3 && std::string_view{args[1]} == "--images")
+    while (!std::empty(args))
     {
-        directory = args[2];
-        std::filesystem::create_directories(directory);
+        const std::string_view option{args.front()};
+        args = args.subspan(1);
+
+        if (option == "--lines" && !linesOnly)
+        {
+            linesOnly = true;
+        }
+        else if (option == "--images" && directory.empty() && !std::empty(args))
+        {
+            directory = args.front();
+            args = args.subspan(1);
+        }
+        else
+        {
+            std::cerr << "Usage: fungl-aa-benchmark [--lines] [--images directory]\n";
+            return 1;
+        }
     }
-    else if (argc != 1)
+
+    if (!directory.empty())
     {
-        std::cerr << "Usage: fungl-aa-benchmark [--images directory]\n";
-        return 1;
+        std::filesystem::create_directories(directory);
     }
 
     std::cout << "width,height,method,case,index,completed_us,active,mae,rms,peak,motion_rms\n";
 
     for (const auto size : Sizes)
     {
-        if (const auto result = Run(size, directory); !result)
+        if (const auto result = Run(size, directory, linesOnly); !result)
         {
             std::cerr << result.error().message << '\n';
             return 1;

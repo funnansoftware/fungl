@@ -12,7 +12,7 @@ import :sdl_error;
 import :staging_buffers;
 import :text_mask;
 import :texture_resource;
-import :texture_run;
+import :material_run;
 import :texture_upload;
 
 namespace fungl::detail
@@ -22,7 +22,7 @@ namespace fungl::detail
     class TextureBindings
     {
     public:
-        [[nodiscard]] auto prepare(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, std::span<const TextureRun> runs)
+        [[nodiscard]] auto prepare(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, std::span<const MaterialRun> runs)
             -> std::expected<void, Error>
         {
 #ifdef FUNGL_RENDER_STATS
@@ -30,7 +30,7 @@ namespace fungl::detail
 #endif
 
             // A retained entry can change textures, so never leave a combination for later.
-            if (!std::empty(runs))
+            if (std::ranges::any_of(runs, [](const MaterialRun& run) { return run.analytic() == nullptr; }))
             {
                 if (auto created = createSamplers(device); !created)
                 {
@@ -39,7 +39,7 @@ namespace fungl::detail
             }
 
             // Sprites already own their GPU texture. Only text needs a per-target upload.
-            const auto isNew = [this](const TextureRun& run)
+            const auto isNew = [this](const MaterialRun& run)
             {
                 const auto* mask = std::get_if<Mask>(&run.source);
                 return mask != nullptr && !masks_.contains(*mask);
@@ -84,7 +84,9 @@ namespace fungl::detail
             return {};
         }
 
-        // Keep the textures of discarded masks for later masks of the same size.
+        // prepare() reserves one slot per live mask, so moving the discarded
+        // textures into spare_ cannot take vector's allocating growth path.
+        // NOLINTNEXTLINE(bugprone-exception-escape)
         auto discardUnused() noexcept -> void
         {
             const auto unused = [](const auto& item) { return item.first.expired(); };
@@ -100,7 +102,7 @@ namespace fungl::detail
             }
         }
 
-        auto bind(SDL_GPURenderPass* pass, const TextureRun& run) const -> void
+        auto bind(SDL_GPURenderPass* pass, const MaterialRun& run) const -> void
         {
             SDL_GPUTextureSamplerBinding binding{};
 

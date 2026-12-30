@@ -73,11 +73,11 @@ namespace fungl::detail
         return valid && !box.empty() ? box : Bounds{};
     }
 
-    auto RenderGeometry::textures() const noexcept -> std::span<const TextureRun>
+    auto RenderGeometry::materials() const noexcept -> std::span<const MaterialRun>
     {
         if (const auto* list = std::get_if<DrawList>(&data))
         {
-            return TextureRuns(*list);
+            return MaterialRuns(*list);
         }
 
         return {};
@@ -85,9 +85,9 @@ namespace fungl::detail
 
     auto RenderGeometry::sameLayout(const RenderGeometry& other) const -> bool
     {
-        const auto sameRun = [](const TextureRun& left, const TextureRun& right)
+        const auto sameRun = [](const MaterialRun& left, const MaterialRun& right)
         { return left.firstTriangle == right.firstTriangle && left.triangleCount == right.triangleCount && left.source == right.source; };
-        return count() == other.count() && std::ranges::equal(textures(), other.textures(), sameRun);
+        return count() == other.count() && std::ranges::equal(materials(), other.materials(), sameRun);
     }
 
     namespace

@@ -20,6 +20,39 @@ GPU_TEST(Shader, LimitsParameterBlocksToThePortableUniformRange)
     EXPECT_EQ(oversized.error().code, fungl::ErrorCode::ShaderCreationFailed);
 }
 
+GPU_TEST(Shader, CustomFillAcceptsHardLinesAndRejectsAnalyticCoverage)
+{
+    constexpr fungl::Size size{.width = 8, .height = 2};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    const auto shader = test::CreateEffect(*target, true);
+    ASSERT_TRUE(shader) << shader.error().message;
+    constexpr std::array green{0.0F, 1.0F, 0.0F, 1.0F};
+    const auto binding = shader->bind(std::as_bytes(std::span{green}));
+    ASSERT_TRUE(binding) << binding.error().message;
+
+    const auto check = [&](const auto& source)
+    {
+        target->draw(source, {.shader = *binding, .edges = fungl::EdgeMode::Smooth});
+        const auto rejected = target->display();
+        ASSERT_FALSE(rejected);
+        EXPECT_EQ(rejected.error().code, fungl::ErrorCode::IncompatibleShader);
+
+        target->draw(source, {.shader = *binding, .edges = fungl::EdgeMode::Hard});
+        const auto displayed = target->display();
+        ASSERT_TRUE(displayed) << displayed.error().message;
+        const auto frame = target->capture();
+        ASSERT_TRUE(frame) << frame.error().message;
+        EXPECT_TRUE(std::ranges::all_of(frame->pixels(), [](fungl::Pixel pixel) { return pixel == fungl::Pixel{.g = 255}; }));
+    };
+
+    constexpr fungl::Line line{.start = {.y = 1}, .end = {.x = 8, .y = 1}, .thickness = 2};
+    fungl::RenderList retained;
+    std::ignore = retained.add(line);
+    check(line);
+    check(retained);
+}
+
 GPU_TEST(Shader, SceneBindingSurvivesClosingTheWindowThatCreatedIt)
 {
     fungl::scene::Scene scene;

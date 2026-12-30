@@ -20,7 +20,7 @@ import :sprite;
 import :surface;
 import :texture_download;
 import :texture_resource;
-import :texture_run;
+import :material_run;
 import :texture_upload;
 import :view_mapping;
 import :view_schedule;
@@ -88,7 +88,8 @@ namespace fungl::detail
                     .revision = layer.retained->revision,
                     .views = layer.views.get(),
                     .ranges = layer.views ? std::size(layer.views->ranges) : 0,
-                    .textures = std::size(layer.retained->layout->textures)};
+                    .textures = static_cast<std::size_t>(
+                        std::ranges::count_if(layer.retained->layout->materials, [](const MaterialRun& run) { return run.analytic() == nullptr; }))};
         }
 
         [[nodiscard]] static auto observePending(Window& window) noexcept -> std::weak_ptr<const DrawList>
@@ -181,7 +182,7 @@ namespace
     {
         fungl::DrawList list;
         list.draw(fungl::Sprite{.texture = texture});
-        return std::get<std::shared_ptr<const fungl::detail::TextureResource>>(fungl::detail::TextureRuns(list).front().source);
+        return std::get<std::shared_ptr<const fungl::detail::TextureResource>>(fungl::detail::MaterialRuns(list).front().source);
     }
 }
 

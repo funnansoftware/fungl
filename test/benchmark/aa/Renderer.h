@@ -8,7 +8,8 @@ namespace aa
     {
         Single,
         Multisampling,
-        Supersampling
+        Supersampling,
+        Smooth
     };
 
     class Renderer

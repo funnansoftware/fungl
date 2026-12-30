@@ -5,7 +5,7 @@ import :size;
 
 namespace fungl::detail
 {
-    // Text and TextureRun share this definition. A forward declaration in TextureRun triggers LNK1179 in MSVC Release builds.
+    // Text and MaterialRun share this definition. A forward declaration in MaterialRun triggers LNK1179 in MSVC Release builds.
     // NOLINTNEXTLINE(misc-use-internal-linkage)
     struct TextMask
     {
