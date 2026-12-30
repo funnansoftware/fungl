@@ -220,6 +220,11 @@ namespace test
         return fungl::detail::WindowTestAccess::captureFrame(window, windowSize, pixels);
     }
 
+    extern "C++" auto ObserveTexture(const fungl::Texture& texture) -> std::weak_ptr<const void>
+    {
+        return Resource(texture);
+    }
+
     extern "C++" auto StagingBytes(const fungl::Texture& texture) -> std::array<std::size_t, 2>
     {
         return Resource(texture)->staging.sizes();

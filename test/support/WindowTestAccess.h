@@ -44,6 +44,8 @@ namespace test
     extern "C++" inline constexpr fungl::Size CaptureSize{.width = 256, .height = 128};
     extern "C++" [[nodiscard]] auto CaptureFrame(const fungl::Window& window, fungl::Size windowSize = CaptureSize, fungl::Size pixels = CaptureSize)
         -> std::expected<fungl::Image, fungl::Error>;
+    // Expires once nothing keeps the texture's GPU memory alive.
+    extern "C++" [[nodiscard]] auto ObserveTexture(const fungl::Texture& texture) -> std::weak_ptr<const void>;
     // Bytes in the staging buffers for large and small updates.
     extern "C++" [[nodiscard]] auto StagingBytes(const fungl::Texture& texture) -> std::array<std::size_t, 2>;
     extern "C++" [[nodiscard]] auto ResolveMapping(fungl::Size windowSize, std::optional<fungl::Size> logicalSize,

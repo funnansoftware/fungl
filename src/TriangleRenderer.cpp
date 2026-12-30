@@ -273,6 +273,11 @@ namespace fungl::detail
             // A buffer survives while any layer still draws its layout. Release old masks before pruning bindings.
             for (auto&& [position, buffer] : std::views::zip(std::views::iota(0UZ), retained_))
             {
+                if (!buffer.layout)
+                {
+                    buffer.layout = buffer.drawn.lock();
+                }
+
                 if (!isDrawn(buffer.layout, position))
                 {
                     buffer.release();
@@ -353,9 +358,21 @@ namespace fungl::detail
 
             SDL_GPUColorTargetInfo target{};
             target.texture = texture;
-            // A previous frame may still be sampling this texture. Every pass clears the whole target.
-            target.cycle = true;
-            return submitFrame(device, std::move(commands), &target, size, size, std::nullopt);
+            // Without cycling, SDL makes this pass wait for earlier ones that still sample the previous picture. One copy is enough.
+            auto result = submitFrame(device, std::move(commands), &target, size, size, std::nullopt);
+
+            if (result)
+            {
+                // Only a window redraws its last frame. Release the textures that this one used.
+                frame_.clear();
+
+                for (auto& buffer : retained_)
+                {
+                    buffer.drawn = std::exchange(buffer.layout, {});
+                }
+            }
+
+            return result;
         }
 
     private:
@@ -874,12 +891,15 @@ namespace fungl::detail
         {
             VertexBuffer vertices;
             std::shared_ptr<const RenderSnapshot::Layout> layout;
+            // A render texture recognizes an unchanged list by its layout without keeping the list's textures.
+            std::weak_ptr<const RenderSnapshot::Layout> drawn;
             std::uint64_t revision{};
 
             // Keep the allocation for the next layout.
             auto release() noexcept -> void
             {
                 layout.reset();
+                drawn.reset();
                 revision = 0;
             }
         };
