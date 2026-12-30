@@ -461,10 +461,12 @@ and emulated events. Each poll or wait resets both deltas, as does losing
 focus. The last position persists.
 
 Keyboards share one set of keys and mice share one set of buttons,
-including emulated mouse buttons. A control stays held until the last
-known device releases it. Gamepad queries take a device ID from `gamepads()`
-or `EventGamepad::device`. Each axis keeps its last reported value.
-Unknown controls and missing devices return false or zero.
+including emulated mouse buttons. A control stays held until every device
+has released it. SDL can report a release under another ID than its press,
+for example when relative mouse mode changes, so a release that matches no
+press ends another device's hold. Gamepad queries take a device ID from
+`gamepads()` or `EventGamepad::device`. Each axis keeps its last reported
+value. Unknown controls and missing devices return false or zero.
 
 For each controller, `gamepadAxesActive(device)` and
 `gamepadAxesChanged(device)` return read-only spans of

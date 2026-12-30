@@ -132,6 +132,8 @@ export namespace fungl
         {
             using Source = std::pair<Button, std::uint32_t>;
             std::vector<Source> sources;
+            // SDL restores these at focus gain without a device ID. The next release ends them.
+            ButtonSet<Button, Last> restored;
             Buttons<Button, Last> buttons;
 
             auto set(std::uint32_t device, Button button, bool down) -> void;

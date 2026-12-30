@@ -116,9 +116,18 @@ namespace fungl
         }
         else
         {
-            std::ignore = std::erase(sources, source);
+            // SDL can report a release under another ID than its press, for example when relative mouse mode changes. One that
+            // matches no press still ends a hold: a restored one, whose device is unknown, or that of another device.
+            const bool restoredEnded = restored.set(button, false);
 
-            // A restored control has no device ID. Otherwise only the last device can release it.
+            if (std::erase(sources, source) == 0 && !restoredEnded)
+            {
+                if (const auto other = std::ranges::find(sources, button, &Source::first); other != std::end(sources))
+                {
+                    sources.erase(other);
+                }
+            }
+
             if (!std::ranges::contains(sources, button, &Source::first))
             {
                 buttons.set(button, false);
@@ -129,9 +138,11 @@ namespace fungl
     auto InputState::restoreHeld(const InputState& snapshot) noexcept -> void
     {
         keyboard_.sources.clear();
+        keyboard_.restored = snapshot.keyboard_.buttons.held;
         keyboard_.buttons.held = snapshot.keyboard_.buttons.held;
         keyboard_.buttons.beginFrame();
         mouse_.sources.clear();
+        mouse_.restored = snapshot.mouse_.buttons.held;
         mouse_.buttons.held = snapshot.mouse_.buttons.held;
         mouse_.buttons.beginFrame();
 
