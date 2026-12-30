@@ -252,6 +252,11 @@ transform must be finite, including superseded entries. The scene checks world
 transforms only for the final pose. If any check fails, all nodes and the
 retained list stay unchanged. An empty batch succeeds.
 
+For independent branches, individual calls took less CPU time at every
+size in the [sparse edit benchmark](multi-view-scene-benchmark.md#sparse-and-independent-branches).
+Batching saved work when several moving ancestors shared the same leaves.
+The benefit depends on the number of descendants and the size of the scene.
+
 ### Inherited cameras and viewports
 
 In a 1280 × 720 logical window, suppose the root contains world objects followed

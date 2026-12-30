@@ -4,15 +4,15 @@
 with `--target sceneeditor`. Drag the sticker with one finger, add another
 to pinch and rotate, then lift either finger and keep dragging.
 
-**Next game investigation** — Compare [batched transforms](multi-view-scene-benchmark.md#batched-transforms)
-with individual edits on sparse and independent branches. Measure how much
-the affected subtrees need to overlap for batching to save time.
+**Next game investigation** — Measure whether two views of a scene can
+[share vertex uploads](multi-view-scene-benchmark.md#what-to-investigate-next)
+when the geometry changes. Check both transfer size and completed frame time.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Hardware checks and scene edit costs | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
+| [2. Game readiness](#2-game-readiness) | Hardware checks and multi-view uploads | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -292,6 +292,11 @@ the pinned `emsdk` submodule.
   validation and rollback. [Allocation tests](../test/SceneAllocation.test.cpp)
   check retries. The two-view workload compares moved and restored pixels
   with individual edits.
+- [x] **[Sparse and independent branches](multi-view-scene-benchmark.md#sparse-and-independent-branches).**
+  Individual calls had lower median edit time for independent branches on
+  Direct3D 12 and Vulkan. Batching saved CPU time for two moving levels on
+  two or more tiles and for four moving levels on even one tile. Sparse
+  edits showed no consistent improvement in completed frame time.
 
 ## 3. Application readiness
 

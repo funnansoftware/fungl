@@ -21,8 +21,16 @@ public:
         Batched
     };
 
+    struct Sweep
+    {
+        std::size_t tiles;
+        std::size_t levels;
+        bool batched;
+    };
+
     [[nodiscard]] static auto create() -> std::expected<SceneWorkload, fungl::Error>;
     [[nodiscard]] auto edit(Motion motion, std::size_t frame) -> std::expected<void, fungl::Error>;
+    [[nodiscard]] auto edit(Sweep sweep, std::size_t frame) -> std::expected<void, fungl::Error>;
     auto draw(fungl::RenderTarget& target, std::size_t views) const -> void;
 
 private:
@@ -30,6 +38,7 @@ private:
 
     static constexpr std::size_t Tiles = 16;
     static constexpr std::size_t Depth = 4;
+    static constexpr std::size_t CenterTile = ((Tiles / 2) * Tiles) + (Tiles / 2);
     using Chain = std::array<fungl::scene::NodeId, Depth>;
 
     fungl::scene::Scene scene_;

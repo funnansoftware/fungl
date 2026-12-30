@@ -42,7 +42,7 @@ namespace
     using Samples = std::array<Sample, Blocks>;
     using Results = std::array<Samples, std::size(Cases)>;
 
-    [[nodiscard]] auto Measure(fungl::RenderTexture& target, SceneWorkload& world, std::size_t views, Motion motion, std::size_t frames)
+    [[nodiscard]] auto Measure(fungl::RenderTexture& target, SceneWorkload& world, std::size_t views, const auto& motion, std::size_t frames)
         -> std::expected<Sample, fungl::Error>
     {
         Clock::duration edit{};
@@ -96,6 +96,20 @@ namespace
                       .bytes = static_cast<double>(totals.uploadBytes) / count};
     }
 
+    [[nodiscard]] auto MeasureCase(fungl::RenderTexture& target, SceneWorkload& world, std::size_t views, const auto& motion,
+                                   std::size_t frames = Frames) -> std::expected<Sample, fungl::Error>
+    {
+        if (frames != 1)
+        {
+            if (auto warm = Measure(target, world, views, motion, Warmup); !warm)
+            {
+                return std::unexpected{std::move(warm.error())};
+            }
+        }
+
+        return Measure(target, world, views, motion, frames);
+    }
+
     [[nodiscard]] auto Run(std::size_t views, Results& results, std::size_t block) -> std::expected<std::string, fungl::Error>
     {
         auto target = fungl::RenderTexture::create(SceneWorkload::Extent);
@@ -120,15 +134,7 @@ namespace
 
         for (auto&& [work, samples] : std::views::zip(Cases, results))
         {
-            if (work.frames != 1)
-            {
-                if (auto warm = Measure(*target, *world, views, work.motion, Warmup); !warm)
-                {
-                    return std::unexpected{std::move(warm.error())};
-                }
-            }
-
-            auto sample = Measure(*target, *world, views, work.motion, work.frames);
+            auto sample = MeasureCase(*target, *world, views, work.motion, work.frames);
 
             if (!sample)
             {
@@ -147,11 +153,19 @@ namespace
         return std::midpoint(samples[(Blocks / 2) - 1].*field, samples[Blocks / 2].*field);
     }
 
+    auto ReportSample(const Sample& sample, std::size_t views, std::size_t block, std::size_t frames) -> void
+    {
+        std::cout << std::format("{},{},{},{:.6f},{:.6f},{:.6f},{:.6f},{},{},{}\n", views, block, frames, sample.edit, sample.record, sample.display,
+                                 sample.completed, sample.draws, sample.uploads, sample.bytes);
+    }
+
+    constexpr std::string_view SampleColumns = "views,block,frames,edit_us,record_us,display_us,completed_us,draws,uploads,vertex_bytes\n";
+
     auto Report(std::string_view driver, const std::array<Results, 2>& results, bool csv) -> void
     {
         if (csv)
         {
-            std::cout << "driver,case,views,block,frames,edit_us,record_us,display_us,completed_us,draws,uploads,vertex_bytes\n";
+            std::cout << "driver,case," << SampleColumns;
         }
         else
         {
@@ -171,8 +185,8 @@ namespace
                 {
                     for (const auto& [block, s] : std::views::zip(std::views::iota(1UZ), samples))
                     {
-                        std::cout << std::format("{},{},{},{},{},{:.6f},{:.6f},{:.6f},{:.6f},{},{},{}\n", driver, work.name, views, block,
-                                                 work.frames, s.edit, s.record, s.display, s.completed, s.draws, s.uploads, s.bytes);
+                        std::cout << driver << ',' << work.name << ',';
+                        ReportSample(s, views, block, work.frames);
                     }
                 }
                 else
@@ -185,18 +199,119 @@ namespace
             }
         }
     }
+
+    constexpr std::size_t SweepViews = 2;
+    constexpr std::array TileCounts{1UZ, 2UZ, 3UZ, 4UZ, 5UZ, 6UZ, 8UZ, 16UZ, 64UZ, 256UZ};
+
+    [[nodiscard]] auto CompareEdits(fungl::RenderTexture& target, SceneWorkload& world, std::size_t tiles, std::size_t levels, bool csv)
+        -> std::expected<void, fungl::Error>
+    {
+        Samples individual{};
+        Samples batched{};
+        Samples saved{};
+
+        for (const auto block : std::views::iota(0UZ, Blocks))
+        {
+            // Each half ends at the initial pose. Alternate which method runs on it first.
+            const bool batchFirst = block % 2 != 0;
+
+            for (const bool batch : {batchFirst, !batchFirst})
+            {
+                const SceneWorkload::Sweep sweep{.tiles = tiles, .levels = levels, .batched = batch};
+                auto sample = MeasureCase(target, world, SweepViews, sweep);
+
+                if (!sample)
+                {
+                    return std::unexpected{std::move(sample.error())};
+                }
+
+                (batch ? batched : individual)[block] = *sample;
+
+                if (csv)
+                {
+                    std::cout << std::format("{},{},{},{},{},", test::GpuDriver(target), tiles, levels, batch ? "batched" : "individual",
+                                             batch == batchFirst ? 1 : 2);
+                    ReportSample(*sample, SweepViews, block + 1, Frames);
+                }
+            }
+
+            saved[block].edit = individual[block].edit - batched[block].edit;
+            saved[block].completed = individual[block].completed - batched[block].completed;
+        }
+
+        if (!csv)
+        {
+            std::cout << std::format("{:5} {:6} {:11.2f} {:9.2f} {:+11.2f} {:+12.2f}\n", tiles, levels, Median(individual, &Sample::edit),
+                                     Median(batched, &Sample::edit), Median(saved, &Sample::edit), Median(saved, &Sample::completed));
+        }
+
+        return {};
+    }
+
+    [[nodiscard]] auto RunEdits(bool csv) -> std::expected<void, fungl::Error>
+    {
+        auto target = fungl::RenderTexture::create(SceneWorkload::Extent);
+
+        if (!target)
+        {
+            return std::unexpected{std::move(target.error())};
+        }
+
+        auto world = SceneWorkload::create();
+
+        if (!world)
+        {
+            return std::unexpected{std::move(world.error())};
+        }
+
+        if (csv)
+        {
+            std::cout << "driver,tiles,levels,method,order," << SampleColumns;
+        }
+        else
+        {
+            std::cout << std::format("{}  {} views  {} paired blocks  median us per frame (positive savings favor batching)\n",
+                                     test::GpuDriver(*target), SweepViews, Blocks);
+            std::cout << "tiles levels  individual   batched  edit saved  frame saved\n";
+        }
+
+        for (const auto levels : {1UZ, 2UZ, 4UZ})
+        {
+            for (const auto tiles : TileCounts)
+            {
+                if (auto result = CompareEdits(*target, *world, tiles, levels, csv); !result)
+                {
+                    return result;
+                }
+            }
+        }
+
+        return {};
+    }
 }
 
 auto main(int argc, char** argv) -> int
 try
 {
     const std::span args{argv, static_cast<std::size_t>(argc)};
-    const bool csv = argc == 2 && std::string_view{args.back()} == "--csv";
+    const bool edits = argc >= 2 && std::string_view{args[1]} == "--edits";
+    const bool csv = argc >= 2 && std::string_view{args.back()} == "--csv";
 
-    if (argc != 1 && !csv)
+    if (argc != 1 + static_cast<int>(edits) + static_cast<int>(csv))
     {
-        std::cerr << "Usage: fungl-scene-benchmark [--csv]\n";
+        std::cerr << "Usage: fungl-scene-benchmark [--edits] [--csv]\n";
         return 1;
+    }
+
+    if (edits)
+    {
+        if (auto result = RunEdits(csv); !result)
+        {
+            std::cerr << result.error().message << '\n';
+            return 1;
+        }
+
+        return 0;
     }
 
     std::array<Results, 2> results{};
