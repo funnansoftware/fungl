@@ -4,9 +4,8 @@
 with `--target sceneeditor`. Pick a postcard through a corner of the round
 sticker, rotate it with **R** and drag it to the edge of the board.
 
-**Next game PR** — [Measure scene rendering](#rendering-and-scene-tools)
-with two views of one scene. Compare unchanged frames, a moving camera and
-bursts of nested edits before deciding whether to share more upload work.
+**Next game PR** — Try [asset caching and reload](#asset-loading) with
+Meteor Courier's custom ship. Preserve the last good hull on a failed reload.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
@@ -266,11 +265,15 @@ the pinned `emsdk` submodule.
   on Direct3D 12 and Vulkan. Scene Editor built with static and shared
   Windows libraries and for WebAssembly. Check pointer interaction in
   a WebGPU browser alongside the [other examples](../example/README.md#webassembly).
-- [ ] **Measure before optimizing.** Benchmark one scene drawn in two views
-  and bursts of nested edits. Use the [scene notes](scene-graph.md#open-questions)
-  to evaluate shared uploads, culling or batched edits. Preserve painter
-  order and test pixels across backends. Add shader inputs only for a
-  demonstrated effect beyond the [current shader API](shaders.md).
+- [x] **[Multi-view scene benchmark](multi-view-scene-benchmark.md).**
+  One and two views reused geometry on unchanged frames and camera moves.
+  Two views uploaded changed vertices twice. On Metal, four nested edits
+  per tile cost more than applying the same motion once. The [pixel tests](../test/SceneRendering.test.cpp)
+  check painter order and the [workload tests](../test/SceneWorkload.test.cpp)
+  check sparse updates and equivalent motion. Repeat the measurements on
+  Direct3D 12 and Vulkan before choosing shared uploads, culling or batched
+  edits. Add shader inputs only for a demonstrated effect beyond the
+  [current shader API](shaders.md).
 
 ## 3. Application readiness
 

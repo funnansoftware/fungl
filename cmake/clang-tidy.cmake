@@ -21,6 +21,10 @@ if(TARGET fungl-allocation-tests)
     list(APPEND tidy_dependencies fungl-allocation-tests)
 endif()
 
+if(TARGET fungl-scene-benchmark)
+    list(APPEND tidy_dependencies fungl-scene-benchmark)
+endif()
+
 if(TARGET examples)
     list(APPEND tidy_dependencies examples)
     list(APPEND tidy_directories example)

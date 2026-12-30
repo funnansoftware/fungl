@@ -14,6 +14,10 @@ endforeach()
 
 target_link_options(fungl-tests PRIVATE -fprofile-instr-generate)
 
+if(TARGET fungl-scene-benchmark)
+    target_link_options(fungl-scene-benchmark PRIVATE -fprofile-instr-generate)
+endif()
+
 set(coverage_dependencies fungl-tests)
 foreach(target IN ITEMS fungl-allocation-tests fungl-metal-allocation-tests)
     if(TARGET ${target})

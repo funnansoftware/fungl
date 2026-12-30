@@ -728,6 +728,7 @@ namespace fungl::detail
 
 #ifdef FUNGL_RENDER_STATS
                 stats_.uploads += buffer.vertices.uploads();
+                stats_.uploadBytes += buffer.vertices.uploadBytes();
 #endif
 
                 if (previous == 0)
@@ -757,6 +758,7 @@ namespace fungl::detail
 
 #ifdef FUNGL_RENDER_STATS
             stats_.uploads += buffer.uploads();
+            stats_.uploadBytes += buffer.uploadBytes();
 #endif
             return prepareTextures(device, commands, TextureRuns(list));
         }
@@ -873,6 +875,7 @@ namespace fungl::detail
             std::size_t fragmentPushes{};
             std::size_t passes{};
             std::size_t uploads{};
+            std::size_t uploadBytes{};
             std::size_t textureBinds{};
             std::size_t textTextures{};
         } stats_;

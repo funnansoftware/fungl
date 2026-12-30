@@ -53,13 +53,11 @@ namespace
 
     // The flat reference uses hand-placed entries on the same GPU. Integer
     // coordinates and exact binary coefficients allow byte-for-byte comparison.
-    auto CompareFrames(std::string_view name, const fungl::Window& scene, const fungl::Window& flat, fungl::Size pixels = test::CaptureSize,
-                       fungl::Size windowSize = test::CaptureSize) -> void
+    auto CompareImages(std::string_view name, const std::expected<fungl::Image, fungl::Error>& actual,
+                       const std::expected<fungl::Image, fungl::Error>& expected) -> void
     {
         SCOPED_TRACE(name);
-        const auto actual = test::CaptureFrame(scene, windowSize, pixels);
         ASSERT_TRUE(actual) << actual.error().message;
-        const auto expected = test::CaptureFrame(flat, windowSize, pixels);
         ASSERT_TRUE(expected) << expected.error().message;
         ASSERT_EQ(actual->size(), expected->size());
         const auto reference = expected->pixels();
@@ -71,6 +69,12 @@ namespace
         {
             ReportDifference(name, *actual, *expected);
         }
+    }
+
+    auto CompareFrames(std::string_view name, const fungl::Window& scene, const fungl::Window& flat, fungl::Size pixels = test::CaptureSize,
+                       fungl::Size windowSize = test::CaptureSize) -> void
+    {
+        CompareImages(name, test::CaptureFrame(scene, windowSize, pixels), test::CaptureFrame(flat, windowSize, pixels));
     }
 
     [[nodiscard]] auto GreenEffect(const fungl::Window& window, bool reorderable) -> std::expected<fungl::ShaderBinding, fungl::Error>
@@ -927,6 +931,75 @@ GPU_TEST(Scene, NestedViewsRestoreSiblingStateAndPreservePainterOrder)
 
     ASSERT_TRUE(reference->display());
     ASSERT_NO_FATAL_FAILURE(CompareFrames("nested-scopes", *window, *reference));
+}
+
+GPU_TEST(Scene, TwoViewsReuseGeometryUntilNestedEditsChangeBothPictures)
+{
+    constexpr fungl::Size extent{.width = 64, .height = 32};
+    constexpr fungl::Viewport left{.size = {.width = 32, .height = 32}};
+    constexpr fungl::Viewport right{.position = {.x = 32}, .size = left.size};
+    auto target = fungl::RenderTexture::create(extent);
+    auto flat = fungl::RenderTexture::create(extent);
+    ASSERT_TRUE(target && flat);
+
+    // A translucent foreground makes painter order visible in both panes.
+    constexpr fungl::Color red{.r = 1};
+    constexpr fungl::Color blue{.b = 1, .a = 0.5F};
+    fungl::scene::Scene scene;
+    const auto parent = scene.addGroup(scene.root());
+    ASSERT_TRUE(parent);
+    ASSERT_TRUE(scene.add(*parent, Star(8, FirstRow, red)));
+    const auto child = scene.addGroup(*parent);
+    ASSERT_TRUE(child);
+    const auto leaf = scene.add(*child, Star(12, FirstRow, blue));
+    ASSERT_TRUE(leaf);
+
+    struct Placement
+    {
+        float backX;
+        float frontX;
+    };
+
+    const auto check = [&](std::string_view name, float pan, Placement placement, bool changed)
+    {
+        SCOPED_TRACE(name);
+        constexpr float center = 16;
+        const fungl::Camera camera{.position = fungl::Point{.x = center + pan, .y = center}};
+        target->clear();
+        target->draw(scene, {.viewport = left});
+        target->draw(scene, {.viewport = right, .camera = camera});
+        ASSERT_TRUE(target->display());
+        const auto stats = test::LastRenderStats(*target);
+        EXPECT_EQ(stats.draws, 2UZ);
+
+        // Both rectangles fit on one page. A future shared buffer could upload it just once.
+        constexpr auto sceneBytes = 4UZ * sizeof(fungl::Triangle::Vertices);
+        EXPECT_EQ(stats.uploads != 0, changed);
+        EXPECT_LE(stats.uploads, 2UZ);
+        EXPECT_EQ(stats.uploadBytes, stats.uploads * sceneBytes);
+
+        flat->clear();
+
+        for (const auto offset : {0.0F, right.position.x - pan})
+        {
+            flat->draw(Star(placement.backX + offset, FirstRow, red));
+            flat->draw(Star(placement.frontX + offset, FirstRow, blue));
+        }
+
+        ASSERT_TRUE(flat->display());
+        CompareImages(name, target->capture(), flat->capture());
+    };
+
+    constexpr Placement initial{.backX = 8, .frontX = 12};
+    ASSERT_NO_FATAL_FAILURE(check("two-views-first", 4, initial, true));
+    ASSERT_NO_FATAL_FAILURE(check("two-views-warm", 4, initial, false));
+    ASSERT_NO_FATAL_FAILURE(check("two-views-pan", 8, initial, false));
+    ASSERT_TRUE(scene.setTransform(*parent, {.tx = 4}));
+    ASSERT_TRUE(scene.setTransform(*child, {.tx = -8}));
+    ASSERT_TRUE(scene.setTransform(*leaf, {.tx = 2}));
+    constexpr Placement edited{.backX = 12, .frontX = 10};
+    ASSERT_NO_FATAL_FAILURE(check("two-views-edited", 8, edited, true));
+    ASSERT_NO_FATAL_FAILURE(check("two-views-reused", 8, edited, false));
 }
 
 GPU_TEST(Scene, SubmittedViewsSurviveCameraEditsClearAndResize)

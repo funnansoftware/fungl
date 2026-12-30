@@ -1,0 +1,37 @@
+#pragma once
+
+import std;
+import fungl;
+import fungl.scene;
+
+class SceneWorkload
+{
+public:
+    static constexpr int Pane = 512;
+    static constexpr fungl::Size Extent{.width = 2 * Pane, .height = Pane};
+
+    enum class Motion : std::uint8_t
+    {
+        Still,
+        Pan,
+        Center,
+        Corner,
+        Groups,
+        Nested
+    };
+
+    [[nodiscard]] static auto create() -> std::expected<SceneWorkload, fungl::Error>;
+    [[nodiscard]] auto edit(Motion motion, std::size_t frame) -> std::expected<void, fungl::Error>;
+    auto draw(fungl::RenderTarget& target, std::size_t views) const -> void;
+
+private:
+    SceneWorkload() = default;
+
+    static constexpr std::size_t Tiles = 16;
+    static constexpr std::size_t Depth = 4;
+    using Chain = std::array<fungl::scene::NodeId, Depth>;
+
+    fungl::scene::Scene scene_;
+    std::array<Chain, Tiles * Tiles> groups_;
+    float pan_{};
+};

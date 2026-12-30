@@ -12,6 +12,7 @@ import :image;
 import :render_snapshot;
 import :render_surface;
 import :render_state;
+import :render_target;
 import :renderer;
 import :resolved_state;
 import :sdl_error;
@@ -25,21 +26,28 @@ import :view_mapping;
 import :view_schedule;
 import :window;
 
+#define FUNGL_WINDOW_TEST_ACCESS_IMPLEMENTATION
 #include "WindowTestAccess.h"
 
 namespace fungl::detail
 {
     struct WindowTestAccess
     {
-        [[nodiscard]] static auto lastRenderStats(const Window& window) noexcept -> test::RenderStats
+        [[nodiscard]] static auto gpuDevice(const RenderTarget& target) noexcept -> SDL_GPUDevice*
         {
-            const auto& stats = window.surface_->renderer.stats_;
+            return target.surface_->context->device.get();
+        }
+
+        [[nodiscard]] static auto lastRenderStats(const RenderTarget& target) noexcept -> test::RenderStats
+        {
+            const auto& stats = target.surface_->renderer.stats_;
             return {.draws = stats.draws,
                     .pipelineBinds = stats.pipelineBinds,
                     .vertexPushes = stats.vertexPushes,
                     .fragmentPushes = stats.fragmentPushes,
                     .passes = stats.passes,
                     .uploads = stats.uploads,
+                    .uploadBytes = stats.uploadBytes,
                     .textureBinds = stats.textureBinds,
                     .textTextures = stats.textTextures};
         }
@@ -179,9 +187,25 @@ namespace
 
 namespace test
 {
-    extern "C++" auto LastRenderStats(const fungl::Window& window) noexcept -> RenderStats
+    extern "C++" auto LastRenderStats(const fungl::RenderTarget& target) noexcept -> RenderStats
     {
-        return fungl::detail::WindowTestAccess::lastRenderStats(window);
+        return fungl::detail::WindowTestAccess::lastRenderStats(target);
+    }
+
+    extern "C++" auto GpuDriver(const fungl::RenderTarget& target) noexcept -> std::string_view
+    {
+        const auto* driver = SDL_GetGPUDeviceDriver(fungl::detail::WindowTestAccess::gpuDevice(target));
+        return driver != nullptr ? driver : "unknown";
+    }
+
+    extern "C++" auto WaitForGpu(const fungl::RenderTarget& target) -> std::expected<void, fungl::Error>
+    {
+        if (!SDL_WaitForGPUIdle(fungl::detail::WindowTestAccess::gpuDevice(target)))
+        {
+            return fungl::detail::SDLError(fungl::ErrorCode::PresentationFailed, "SDL_WaitForGPUIdle");
+        }
+
+        return {};
     }
 
     extern "C++" auto StagingBytes(const fungl::Window& window) noexcept -> std::array<std::size_t, 2>
