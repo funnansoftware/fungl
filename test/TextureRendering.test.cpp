@@ -31,6 +31,60 @@ namespace
             .and_then([filter](const fungl::Image& image) { return fungl::Texture::create(image, {.filter = filter}); });
     }
 
+    // Red counts the columns and green counts the rows, so every pixel names the texel it shows.
+    [[nodiscard]] auto Coordinates(fungl::Size size) -> std::expected<fungl::Image, fungl::Error>
+    {
+        auto image = fungl::Image::create(size);
+
+        if (image)
+        {
+            for (auto&& [pixel, i] : std::views::zip(image->pixels(), std::views::iota(0)))
+            {
+                pixel = {.r = static_cast<std::uint8_t>(i % size.width), .g = static_cast<std::uint8_t>(i / size.width)};
+            }
+        }
+
+        return image;
+    }
+
+    // Count the pixels that show another column than the first row does, or another row than the first column does.
+    [[nodiscard]] auto CountTornPixels(const fungl::Image& image) -> int
+    {
+        const auto pixels = image.pixels();
+        const auto width = static_cast<std::size_t>(image.size().width);
+        int torn{};
+
+        for (auto&& [pixel, i] : std::views::zip(pixels, std::views::iota(0UZ)))
+        {
+            const auto column = i % width;
+            const bool matches = pixel.r == pixels[column].r && pixel.g == pixels[i - column].g;
+            torn += matches ? 0 : 1;
+        }
+
+        return torn;
+    }
+
+    // Count the texel columns and the texel rows along a diagonal of the image, and return the smaller number.
+    [[nodiscard]] auto CountDiagonalTexels(const fungl::Image& image, bool rising) -> std::size_t
+    {
+        const auto side = image.size().width;
+        std::set<std::uint8_t> columns;
+        std::set<std::uint8_t> rows;
+
+        for (const int x : std::views::iota(0, side))
+        {
+            const auto pixel = image.getPixel(x, rising ? side - 1 - x : x);
+
+            if (pixel && pixel->a != 0)
+            {
+                columns.insert(pixel->r);
+                rows.insert(pixel->g);
+            }
+        }
+
+        return std::min(std::size(columns), std::size(rows));
+    }
+
     // Present the recorded frame and read it back.
     [[nodiscard]] auto Present(fungl::Window& window) -> std::expected<fungl::Image, fungl::Error>
     {
@@ -411,4 +465,148 @@ GPU_TEST(TextureRendering, ARetainedEntryUsesItsNewTexturesFilter)
     ASSERT_TRUE(after) << after.error().message;
     ExpectRamp(*after);
     SaveOnFailure(*after, "retained-linear");
+}
+
+GPU_TEST(TextureRendering, NearestSpritesDoNotTearWherePixelCentersMeetTexelEdges)
+{
+    constexpr fungl::Size view{.width = 96, .height = 96};
+    constexpr fungl::Size source{.width = 255, .height = 255};
+    auto target = fungl::RenderTexture::create(view);
+    ASSERT_TRUE(target) << target.error().message;
+    const auto image = Coordinates(source);
+    ASSERT_TRUE(image) << image.error().message;
+    const auto texture = fungl::Texture::create(*image);
+    ASSERT_TRUE(texture) << texture.error().message;
+
+    // These scales and offsets put many pixel centers exactly on the edge between two texels.
+    for (const auto scale : {0.5F, 0.75F, 1.0F, 1.5F, 2.0F, 2.5F, 3.0F})
+    {
+        for (const auto offset : {0.0F, 0.25F, 0.5F, 0.75F})
+        {
+            for (const bool flip : {false, true})
+            {
+                SCOPED_TRACE(std::format("scale {}, offset {}{}", scale, offset, flip ? ", flipped" : ""));
+                target->draw(fungl::Sprite{.texture = *texture, .flipX = flip, .flipY = flip},
+                             {.transform = {.xx = scale, .yy = scale, .tx = -offset, .ty = -offset}});
+                const auto displayed = target->display();
+                ASSERT_TRUE(displayed) << displayed.error().message;
+                const auto frame = target->capture();
+                ASSERT_TRUE(frame) << frame.error().message;
+                EXPECT_EQ(CountTornPixels(*frame), 0);
+            }
+        }
+    }
+}
+
+GPU_TEST(TextureRendering, TurnedSpritesDoNotTearAlongDiagonals)
+{
+    // Both diagonals through the center of an even number of texels lie on texel edges.
+    constexpr fungl::Size source{.width = 64, .height = 64};
+    constexpr fungl::Size view{.width = 96, .height = 96};
+    constexpr fungl::Point position{.x = view.width / 2.0F, .y = view.height / 2.0F};
+    constexpr fungl::Point origin{.x = source.width / 2.0F, .y = source.height / 2.0F};
+    auto target = fungl::RenderTexture::create(view);
+    ASSERT_TRUE(target) << target.error().message;
+    const auto image = Coordinates(source);
+    ASSERT_TRUE(image) << image.error().message;
+    const auto texture = fungl::Texture::create(*image);
+    ASSERT_TRUE(texture) << texture.error().message;
+
+    for (const auto rotation : {45.0F, 135.0F, 225.0F, 315.0F})
+    {
+        SCOPED_TRACE(rotation);
+        target->clear({.a = 0});
+        target->draw(fungl::Sprite{.texture = *texture, .position = position, .origin = origin, .rotation = rotation});
+        const auto displayed = target->display();
+        ASSERT_TRUE(displayed) << displayed.error().message;
+        const auto frame = target->capture();
+        ASSERT_TRUE(frame) << frame.error().message;
+        EXPECT_EQ(CountDiagonalTexels(*frame, false), 1U);
+        EXPECT_EQ(CountDiagonalTexels(*frame, true), 1U);
+    }
+}
+
+GPU_TEST(TextureRendering, SpriteSheetCellsDoNotShowTheirNeighbors)
+{
+    constexpr int side = 4;
+    constexpr fungl::TextureRect cell{.x = side, .y = side, .width = side, .height = side};
+    auto image = fungl::Image::create({.width = side * 3, .height = side * 3}, Green);
+    ASSERT_TRUE(image) << image.error().message;
+
+    for (const int i : std::views::iota(0, side * side))
+    {
+        ASSERT_TRUE(image->setPixel(cell.x + (i % side), cell.y + (i / side), Red));
+    }
+
+    const auto sheet = fungl::Texture::create(*image);
+    ASSERT_TRUE(sheet) << sheet.error().message;
+    // GPUs place sprites in steps of 1/256 pixel. Draw one cell at each of them.
+    constexpr int perRow = 16;
+    constexpr int count = perRow * perRow;
+
+    for (const int scale : {1, 2, 4, 8})
+    {
+        const auto drawn = side * scale;
+        const auto slot = drawn + 2;
+        auto target = fungl::RenderTexture::create({.width = slot * perRow, .height = slot * perRow});
+        ASSERT_TRUE(target) << target.error().message;
+
+        for (const bool flip : {false, true})
+        {
+            SCOPED_TRACE(std::format("scale {}{}", scale, flip ? ", flipped" : ""));
+
+            for (const int i : std::views::iota(0, count))
+            {
+                const auto x = i % perRow * slot;
+                const auto y = i / perRow * slot;
+                const auto step = static_cast<float>(i) / count;
+                target->draw(fungl::Sprite{.texture = *sheet, .source = cell, .flipX = flip, .flipY = flip},
+                             {.transform = {.xx = static_cast<float>(scale),
+                                            .yy = static_cast<float>(scale),
+                                            .tx = static_cast<float>(x) + step,
+                                            .ty = static_cast<float>(y) + 1 - step}});
+            }
+
+            const auto displayed = target->display();
+            ASSERT_TRUE(displayed) << displayed.error().message;
+            const auto frame = target->capture();
+            ASSERT_TRUE(frame) << frame.error().message;
+            EXPECT_EQ(std::ranges::count(frame->pixels(), Red), count * drawn * drawn);
+        }
+    }
+}
+
+GPU_TEST(TextureRendering, RepeatedLinearCopiesKeepEveryPixel)
+{
+    // Trails and other feedback effects copy the last picture into every new one.
+    constexpr int copies = 32;
+    constexpr fungl::Size size{.width = 97, .height = 61};
+    constexpr fungl::TextureOptions linear{.filter = fungl::TextureFilter::Linear};
+    auto shown = fungl::RenderTexture::create(size, linear);
+    auto next = fungl::RenderTexture::create(size, linear);
+    ASSERT_TRUE(shown && next);
+    auto image = fungl::Image::create(size);
+    ASSERT_TRUE(image) << image.error().message;
+
+    // A checkerboard shows even a small shift.
+    for (auto&& [pixel, i] : std::views::zip(image->pixels(), std::views::iota(0)))
+    {
+        pixel = ((i % size.width) + (i / size.width)) % 2 == 0 ? Black : White;
+    }
+
+    const auto texture = fungl::Texture::create(*image);
+    ASSERT_TRUE(texture) << texture.error().message;
+    shown->draw(fungl::Sprite{.texture = *texture});
+    ASSERT_TRUE(shown->display());
+
+    for (int i = 0; i < copies; ++i)
+    {
+        next->draw(fungl::Sprite{.texture = shown->texture()});
+        ASSERT_TRUE(next->display());
+        std::swap(*shown, *next);
+    }
+
+    const auto last = shown->capture();
+    ASSERT_TRUE(last) << last.error().message;
+    EXPECT_TRUE(std::ranges::equal(last->pixels(), image->pixels()));
 }

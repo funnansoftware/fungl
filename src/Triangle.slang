@@ -41,13 +41,35 @@ SamplerState sourceSampler : register(s0, space2);
 Sampler2D sourceTexture;
 #endif
 
+// Pixel centers can lie exactly on the edge between two texels, where rounding decides which one they show. A row,
+// column or diagonal of such pixels would mix both. Take the texel right of the edge, or below a horizontal edge,
+// as the top-left fill rule does at the border of a sprite.
+float2 leaveTexelEdge(float2 texCoord)
+{
+    const float2 dx = ddx(texCoord);
+    const float2 dy = ddy(texCoord);
+    const float2 larger = max(abs(dx), abs(dy));
+    const float2 smaller = min(abs(dx), abs(dy));
+    const float2 edge = round(texCoord);
+
+    // An edge in any other direction meets few pixel centers.
+    const bool2 aligned = 1024.0 * min(smaller, larger - smaller) <= larger;
+    // Rasterizers place corners in steps of 1/256 pixel. Stay within half a step, because a pixel farther from the
+    // edge can show the last texel of a sprite's source region. A sprite that is drawn larger than about 8,000 pixels
+    // can still tear, because its coordinates are too coarse for this.
+    const bool2 onEdge = abs(texCoord - edge) <= larger / 512.0;
+    // GPUs can round texture coordinates to 1/256 texel.
+    const float2 inside = edge + sign(dx + 0.5 * dy) / 256.0;
+    return select(and(aligned, onEdge), inside, texCoord);
+}
+
 // Read the size from the texture. SDL's WebGPU backend limits how many uniforms a frame can push.
 float4 sampleTexels(float2 texCoord)
 {
     uint width;
     uint height;
     sourceTexture.GetDimensions(width, height);
-    const float2 uv = texCoord * (1.0 / float2(width, height));
+    const float2 uv = leaveTexelEdge(texCoord) * (1.0 / float2(width, height));
 #ifdef SEPARATE_SAMPLER
     return sourceTexture.Sample(sourceSampler, uv);
 #else
