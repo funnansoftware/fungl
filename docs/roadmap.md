@@ -69,7 +69,7 @@ the pinned `emsdk` submodule.
 | Input | [`InputState`](../src/InputState.ixx) provides single-control and list queries for held, pressed and released keys and buttons, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. |
 | Gamepads | Device IDs, [names and capabilities](../src/GamepadInfo.ixx), [timed rumble](../README.md#gamepad-rumble), connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
 | Audio | Optional [sound effects](../README.md#sound-effects), [WAV streaming](../README.md#streaming-music), independent playback controls, offline stereo mixing and concurrent [microphone capture](../README.md#microphone-capture). |
-| Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), [IME composition](../src/EventTextEditing.ixx), caret placement, text input toggling, clipboard text, built-in bitmap text, loadable fonts, measurement and editable multiline [labels](../src/Text.ixx). |
+| Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), [IME composition](../src/EventTextEditing.ixx), caret placement, text input toggling, clipboard text, built-in bitmap text, loadable fonts, editable multiline [labels](../src/Text.ixx) and [layout queries](../README.md#text-layout-and-hit-testing). |
 | Geometry | [Vector math](../README.md#vector-math) on [Point](../src/Point.ixx), [bounds and hit tests](../README.md#bounds-and-hit-tests) and [2D transforms](../src/Transform2D.ixx) with checked inversion. |
 | Timing | [FixedStepClock](../src/FixedStepClock.ixx) turns elapsed time into a bounded step count and an interpolation fraction. [SpriteAnimation](../README.md#sprite-animation) plays timed sprite frames independently of presentation. |
 | Drawing | [Window and texture targets](../README.md#render-targets), [render texture capture](../README.md#capturing-a-render-texture), shapes, outlines, custom geometry, images, PNG export, sprites, [full and partial texture updates](../README.md#updating-a-texture), sampling options, blend modes and [fragment shaders](shaders.md). |
@@ -344,10 +344,11 @@ text exactly once. Canceling leaves the document unchanged.
 
 ### Text layout and editing
 
-- [ ] Expose line metrics, wrapping and alignment on top of
-  [font measurement](../src/Font.ixx) and [text layout](../src/TextLayout.cpp).
+- [x] Expose line metrics, wrapping and alignment on top of
+  [font measurement](../src/Font.ixx) and [text layout](../src/TextLayout.ixx).
   Use the same layout for measuring, drawing, hit testing, caret positions
-  and selection rectangles. Test empty lines, trailing spaces, CRLF and scaling.
+  and selection rectangles. [Test](../test/TextLayout.test.cpp) empty lines,
+  trailing spaces, CRLF and scaling, and [compare rendered rows](../test/TextRendering.test.cpp).
 - [ ] Extend the editor beyond code-point navigation. Test combining marks
   and multi-code-point emoji as single user-visible characters. Plan fallback
   fonts, shaping and bidirectional text with representative scripts and fonts.

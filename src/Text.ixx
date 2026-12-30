@@ -10,7 +10,7 @@ import :size;
 
 namespace fungl::detail
 {
-    struct TextLayout;
+    struct PreparedText;
 }
 
 export namespace fungl
@@ -24,6 +24,7 @@ export namespace fungl
         Point position{};
         Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
         int scale{1};
+        TextLayoutOptions layoutOptions{};
         // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
 
         Text() = default;
@@ -41,6 +42,7 @@ export namespace fungl
 
         [[nodiscard]] auto prepare() const -> std::expected<void, Error>;
         [[nodiscard]] auto size() const -> std::expected<Size, Error>;
+        [[nodiscard]] auto layout() const -> std::expected<TextLayout, Error>;
         auto draw(DrawList& list) const -> void;
 
     private:
@@ -48,6 +50,6 @@ export namespace fungl
 
         // No font selects the bitmap atlas. An explicitly supplied moved-from font is an error.
         std::optional<std::shared_ptr<Font::Face>> face_;
-        mutable std::shared_ptr<const detail::TextLayout> layout_;
+        mutable std::shared_ptr<const detail::PreparedText> layout_;
     };
 }

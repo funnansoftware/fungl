@@ -169,6 +169,7 @@ target_sources(${discovery_target} PRIVATE
     Sound.test.cpp
     SpriteAnimation.test.cpp
     Text.test.cpp
+    TextLayout.test.cpp
     Texture.test.cpp
     Transform2D.test.cpp
     WindowFlags.test.cpp
