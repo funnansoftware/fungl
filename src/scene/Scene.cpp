@@ -453,9 +453,11 @@ namespace fungl::scene
         // work queue. Copy each parent before growing it, even for very deep trees.
         [[nodiscard]] auto stageDescendants(const auto& local) -> bool
         {
-            for (std::size_t i = 0; i < std::size(changes); ++i)
+            std::size_t next{};
+
+            while (next < std::size(changes))
             {
-                const auto change = changes[i];
+                const auto change = changes[next++];
 
                 for (auto child = nodes[change.index].first; child != End; child = nodes[child].next)
                 {
