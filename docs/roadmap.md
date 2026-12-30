@@ -6,8 +6,8 @@ to guide [instrument rendering and layout](#instrument-rendering-and-layout).
 [Smooth lines](../README.md#line-edges-widths-and-caps),
 [curves](../README.md#smooth-circles-ellipses-and-arcs) and
 [reusable stroked paths](../README.md#reusable-stroked-paths) are available now.
-Next, compare Metal and WebGPU with Direct3D 12 and Vulkan before choosing
-a default edge mode.
+The [four-backend comparison](instrument-antialiasing.md#completed-frame-time)
+is complete. The default edge mode remains an open decision.
 
 **Next game checks** — Try [Scene Editor gestures](#controls-and-animation)
 on a physical touchscreen and check gamepad and audio behavior in
@@ -136,19 +136,21 @@ to decide which drawing and layout features belong in fungl.
 
 1. [x] **Compare anti-aliasing techniques.** [Benchmark](instrument-antialiasing.md)
    the current renderer, 4× hardware multisampling, coverage fringes, analytic
-   shader coverage and 2×2 supersampling on Direct3D 12 and Vulkan. Measure
-   completed frame time, edge error and error in the change between frames
-   at 1080p, 1440p and 4K. Keep image readback outside the timing loop.
+   shader coverage and 2×2 supersampling on Direct3D 12, Vulkan, Metal and
+   WebGPU. Measure completed frame time, edge error and error in the change
+   between frames at 1080p, 1440p and 4K. Keep image readback outside the timing loop.
 2. [ ] **Smooth instrument primitives.**
    - [x] Implement [analytic lines](../README.md#line-edges-widths-and-caps)
      with inherited edge settings, local and physical pixel widths, and flat,
      square and round caps. [Test](../test/LineRendering.test.cpp) zoom,
      clipping and translucent overlaps. [Measure moving lines](instrument-antialiasing.md#smooth-lines)
-     on Direct3D 12 and Vulkan.
+     on Direct3D 12, Vulkan, Metal and WebGPU.
    - [x] Extend coverage to [circles, ellipses and arcs](../README.md#smooth-circles-ellipses-and-arcs).
      [Test](../test/CurveRendering.test.cpp) fractional positions, slow
      rotations, thin strokes and translucent overlaps on Direct3D 12 and Vulkan.
-   - [ ] Compare Metal and WebGPU before choosing a default across backends.
+   - [x] Compare the [panel and smooth lines](instrument-antialiasing.md) on Metal
+     and WebGPU with the Direct3D 12 and Vulkan results.
+   - [ ] Choose a default edge mode across backends.
 3. [ ] **Vector paths.**
    - [x] Add [reusable stroked paths](../README.md#reusable-stroked-paths)
      in the optional `fungl.vector` module. Share symbol geometry across tracks.

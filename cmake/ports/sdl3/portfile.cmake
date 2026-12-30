@@ -41,14 +41,18 @@ if(VCPKG_TARGET_IS_LINUX)
     endif()
 endif()
 
-set(platform_patch "")
+set(platform_patches "")
 if(VCPKG_TARGET_IS_WINDOWS AND NOT VCPKG_TARGET_IS_UWP)
     # Pace live redraws at the display refresh rate. Use Aspire's D3D12 stretch
     # mode for left- and top-edge drags and reuse unscaled buffers for other edges.
-    set(platform_patch fix-windows-live-resize.patch)
+    list(APPEND platform_patches fix-windows-live-resize.patch)
 elseif(VCPKG_TARGET_IS_EMSCRIPTEN)
     # Stop browser recording tracks on close, including late permission grants.
-    set(platform_patch fix-emscripten-microphone.patch)
+    list(APPEND platform_patches fix-emscripten-microphone.patch)
+    if("webgpu" IN_LIST FEATURES)
+        # Retire completed submissions even when no swapchain is acquired.
+        list(APPEND platform_patches fix-emscripten-webgpu-idle.patch)
+    endif()
 endif()
 
 vcpkg_from_github(
@@ -63,7 +67,7 @@ vcpkg_from_github(
         libusb-pkgconfig.patch
         require-dependencies.patch
         runtime-loaded-dependencies.patch
-        ${platform_patch}
+        ${platform_patches}
 )
 
 string(COMPARE EQUAL "${VCPKG_LIBRARY_LINKAGE}" "static" SDL_STATIC)
