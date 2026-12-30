@@ -37,6 +37,9 @@ import :render_state;
 import :render_snapshot;
 import :gpu_deleter;
 import :graphics;
+#ifdef FUNGL_PAGE_CULLING
+import :page_culling;
+#endif
 import :sdl_deleter;
 import :shader_binding;
 import :shader_program;
@@ -513,6 +516,12 @@ namespace fungl::detail
                 else
                 {
                     applyView(state, layer.transform);
+#ifdef FUNGL_PAGE_CULLING
+                    if (drawVisiblePages(state, layer))
+                    {
+                        continue;
+                    }
+#endif
                 }
 
                 drawBatch(state, buffer.vertices, buffer.layout->count, buffer.layout->textures, {}, layer.clip, views);
@@ -659,6 +668,27 @@ namespace fungl::detail
 #endif
         }
 
+#ifdef FUNGL_PAGE_CULLING
+        [[nodiscard]] auto drawVisiblePages(PassState& state, const Frame::Layer& layer) noexcept -> bool
+        {
+            const auto& buffer = retained_[layer.vertexSource];
+
+            if (!layer.clip || state.fit || state.size != state.pixels || !buffer.culling.supports(layer.transform, state.size))
+            {
+                return false;
+            }
+
+            if (state.selectClip(layer.clip))
+            {
+                buffer.vertices.bind(state.pass);
+                buffer.culling.draw(layer.transform, state.current, buffer.layout->count, [&](std::size_t first, std::size_t end)
+                                    { drawRange(state, layer.clip, nullptr, BlendMode::Alpha, nullptr, first, end); });
+            }
+
+            return true;
+        }
+#endif
+
         auto drawImmediate(PassState& state, const VertexBuffer& buffer, const DrawList& list) noexcept -> void
         {
             // Empty segments leave the previous transform in place.
@@ -784,6 +814,10 @@ namespace fungl::detail
                 // Invalidate before recording. A later allocation can throw and the command
                 // buffer will still be submitted by its deleter.
                 const auto previous = std::exchange(buffer.revision, 0);
+
+#ifdef FUNGL_PAGE_CULLING
+                buffer.culling.update(*layer.retained, previous);
+#endif
 
                 if (auto result = buffer.vertices.upload(device, commands, *layer.retained, previous); !result)
                 {
@@ -957,6 +991,9 @@ namespace fungl::detail
         struct RetainedBuffer
         {
             VertexBuffer vertices;
+#ifdef FUNGL_PAGE_CULLING
+            PageCulling culling;
+#endif
             std::shared_ptr<const RenderSnapshot::Layout> layout;
             // A render texture recognizes an unchanged list by its layout without keeping the list's textures.
             std::weak_ptr<const RenderSnapshot::Layout> drawn;

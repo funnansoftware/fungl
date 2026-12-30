@@ -238,6 +238,51 @@ GPU_TEST(SceneWorkload, OffscreenEditsPreservePainterOrderWhenBothViewsReturn)
     check(Motion::Return, 3, *home);
 }
 
+GPU_TEST(SceneWorkload, HiddenPagesMoveIntoEitherViewportWithoutMovingTheCameras)
+{
+    constexpr fungl::Pixel red{.r = 255};
+    constexpr fungl::Pixel green{.g = 255};
+    constexpr fungl::Pixel black{};
+    constexpr fungl::Size cell{.width = 1, .height = 1};
+    fungl::scene::Scene scene;
+
+    // Only the last green cell of two full pages can reach the strip.
+    // Its red neighbor starts a partial page.
+    constexpr int rows = 128;
+
+    for (int y = 1 - rows; y <= 0; ++y)
+    {
+        ASSERT_TRUE(scene.add(scene.root(), fungl::Rectangle{.position = {.y = static_cast<float>(y)}, .size = cell, .color = {.g = 1}}));
+    }
+
+    ASSERT_TRUE(scene.add(scene.root(), fungl::Rectangle{.position = {.x = 1}, .size = cell, .color = {.r = 1}}));
+    auto target = fungl::RenderTexture::create(Strip);
+    ASSERT_TRUE(target);
+
+    // The left pane sees [0, 4) and the right pane sees [8, 10) at 2x.
+    constexpr fungl::Viewport left{.size = {.width = 4, .height = 1}};
+    constexpr fungl::Viewport right{.position = {.x = 4}, .size = left.size};
+    constexpr fungl::Camera zoom{.position = fungl::Point{.x = 9, .y = 0.5F}, .zoom = 2};
+    const auto check = [&](float x, const std::array<fungl::Pixel, Strip.width>& expected)
+    {
+        SCOPED_TRACE(x);
+        ASSERT_TRUE(scene.setTransform(scene.root(), {.tx = x}));
+        target->clear();
+        target->draw(scene, {.viewport = left, .camera = fungl::Camera{}});
+        target->draw(scene, {.viewport = right, .camera = zoom});
+        ExpectStrip(*target, expected);
+    };
+
+    constexpr float hidden = 32;
+    constexpr float entering = 7.5F;
+    constexpr float leaving = 9.5F;
+    check(hidden, {black, black, black, black, black, black, black, black});
+    check(2, {black, black, green, red, black, black, black, black});
+    check(entering, {black, black, black, black, green, red, red, black});
+    check(leaving, {black, black, black, black, black, black, black, green});
+    check(-1, {red, black, black, black, black, black, black, black});
+}
+
 GPU_TEST(SceneWorkload, RepeatedViewsKeepTheirOwnRevisionAndPainterOrderAsLayersChange)
 {
     constexpr fungl::Pixel red{.r = 255};

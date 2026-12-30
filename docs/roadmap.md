@@ -4,15 +4,15 @@
 with `--target sceneeditor`. Drag the sticker with one finger, add another
 to pinch and rotate, then lift either finger and keep dragging.
 
-**Next game investigation** — Prototype [per-view culling](multi-view-scene-benchmark.md#what-to-investigate-next).
-Measure whether skipping offscreen pages saves enough completed frame time
-to cover bounds updates and extra draws on both scene sizes.
+**Next game checks** — Try [Scene Editor gestures](#controls-and-animation)
+on a physical touchscreen and check gamepad and audio behavior in
+[Meteor Courier](../example/README.md#meteor-courier).
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Hardware checks and per-view culling | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
+| [2. Game readiness](#2-game-readiness) | Hardware and browser checks | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -306,6 +306,11 @@ the pinned `emsdk` submodule.
   edit added 139.9 µs per completed frame on Direct3D 12 and 120.8 µs on
   Vulkan. Both backends preserved painter order and showed the edited
   tile on the first frame back.
+- [x] **[Per-view culling](multi-view-scene-benchmark.md#per-view-culling).**
+  On the large scene the opt-in prototype saved 136.4 µs per completed
+  frame on Direct3D 12 and 93.7 µs on Vulkan for a visible tile edit.
+  The first frame took about 3 ms longer. Both backends passed pixel
+  checks for painter order and pages moving between cameras.
 
 ## 3. Application readiness
 
@@ -346,7 +351,9 @@ text exactly once. Canceling leaves the document unchanged.
 - [ ] Use a proportional font and exercise selection, undo, redo, open, save
   and unsaved changes in the example. Keep document history and editing
   commands in the application.
-  Recheck the [large-document benchmark](../example/README.md#repeatable-benchmark).
+  Rerun the [large-document benchmark](../example/README.md#repeatable-benchmark)
+  after these changes and compare it with the
+  [100,000-line baseline](../example/README.md#large-document-baseline).
 - [ ] Let [Text Editor](../example/texteditor/main.cpp) sleep while idle using
   [Pixel Painter's timed wait](../example/pixelpainter/main.cpp). Wake for
   caret blinking, queued edits, redraw and close. Keep its benchmark mode

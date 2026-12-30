@@ -1,5 +1,10 @@
 # One scene, two views
 
+On the 2048 × 2048 scene, [per-view culling](#per-view-culling) saved
+**136.4 µs per completed frame on Direct3D 12** and **93.7 µs on Vulkan**
+when a visible tile moved. The first frame cost an extra 3.32 ms and
+3.15 ms respectively. The experiment is opt-in.
+
 With [eight times as much geometry](#offscreen-geometry) and identical
 visible pixels, moving a tile outside both views added **139.9 µs per
 completed frame on Direct3D 12** and **120.8 µs on Vulkan**. Both scenes
@@ -441,13 +446,109 @@ order. Camera pans showed the smallest increase on both backends. The
 large scene still took longer at the median in all three runs and in
 both execution orders for every case.
 
-## What to investigate next
+## Per-view culling
 
-**Per-view culling.** Prototype skipping contiguous runs of pages whose
-bounds lie outside a camera. Keep the remaining pages in painter order.
-Measure the cost of maintaining bounds and issuing extra draws against
-the completed frame time saved on both scene sizes. Reuse the return
-test to catch stale bounds or vertices after an offscreen edit.
+The [prototype](../src/PageCulling.cpp) caches a bounding box for each
+128-triangle page alongside the shared vertex buffer. A fresh upload
+builds all boxes. Later uploads refresh the changed pages, including
+those outside both views. Each camera tests the boxes against its own
+scissor rectangle and draws contiguous runs of visible pages in painter
+order. A partially visible page stays in the draw.
+
+This experiment targets untextured retained geometry with a single
+axis-aligned transform and an explicit clip per submission. It requires
+positive scales and a one-to-one mapping between target units and pixels.
+The [renderer](../src/TriangleRenderer.cpp) falls back to the full draw
+for nested view schedules, fitted layouts and other unsupported cases.
+The default build leaves the prototype off.
+
+At rest, the full renderer draws twice, submitting 131,072 triangles
+across the two views of the control or 1,048,576 for the large scene.
+Culling submits 40,960 triangles for either scene. The left camera sees
+256 consecutive pages. The zoomed camera sees eight rows of eight pages,
+each separated from the next by offscreen tiles. That takes nine draws
+in total. Panning one unit reveals the first column of the next panel,
+so the draw count alternates between 24 and nine.
+
+### Reproduce the comparison
+
+Use the [Windows Release setup](#run-the-benchmark). Save both executables
+beside the same runtime DLLs. The following commands leave the build
+directory configured with the default renderer.
+
+```powershell
+$dir = 'build/windows-release/test'
+foreach ($mode in 'ON', 'OFF') {
+    cmake --preset windows-release "-DBUILD_ENABLE_PAGE_CULLING=$mode"
+    if ($LASTEXITCODE -ne 0) { throw "Configure failed for $mode" }
+    cmake --build --preset windows-release --target fungl-scene-benchmark fungl-tests
+    if ($LASTEXITCODE -ne 0) { throw "Build failed for $mode" }
+    Copy-Item "$dir/fungl-scene-benchmark.exe" "$dir/scene-$mode.exe"
+}
+foreach ($round in 1..4) {
+    $drivers = if ($round -le 2) { 'direct3d12', 'vulkan' } else { 'vulkan', 'direct3d12' }
+    $modes = if ($round -in 1, 4) { 'OFF', 'ON' } else { 'ON', 'OFF' }
+    foreach ($driver in $drivers) {
+        $env:SDL_GPU_DRIVER = $driver
+        foreach ($mode in $modes) {
+            & "$dir/scene-$mode.exe" --offscreen --csv > "build/$driver-$round-$mode.csv"
+            if ($LASTEXITCODE -ne 0) { throw "Benchmark failed for $driver, $round, $mode" }
+        }
+    }
+}
+```
+
+### Culling results
+
+Both builds used the same [two scene sizes](#offscreen-geometry), Radeon
+RX 9070 XT and [Windows drivers](#windows-results). Match rows by driver,
+round, block, panel count and case. Each comparison has 32 pairs. The
+tables give median completed time in µs per frame, including bounds
+updates, visibility tests, draw submission and the final GPU wait per
+block. **Saved** is the median of full minus culled time within pairs.
+**Wins** counts pairs where culling was faster.
+
+#### Control, 1024 × 512
+
+| Case | D3D12 full | Culled | Saved | Wins | Vulkan full | Culled | Saved | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 5,378.8 | 5,272.4 | +33.7 | 17 | 6,412.5 | 6,569.6 | -170.7 | 13 |
+| Still | 534.5 | 459.7 | +75.6 | 28 | 96.3 | 48.7 | +45.8 | 30 |
+| Pan | 280.1 | 281.5 | -1.3 | 14 | 58.0 | 91.0 | +10.0 | 23 |
+| Center | 69.8 | 64.1 | +10.7 | 26 | 65.7 | 61.5 | +5.1 | 26 |
+| Hidden | 49.4 | 44.9 | +5.6 | 30 | 57.3 | 45.4 | +12.5 | 31 |
+| Return | 201.6 | 195.1 | +8.4 | 23 | 50.1 | 37.9 | +12.7 | 30 |
+
+#### Large scene, 2048 × 2048
+
+| Case | D3D12 full | Culled | Saved | Wins | Vulkan full | Culled | Saved | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 29,948.0 | 33,348.8 | -3,322.2 | 1 | 30,197.5 | 33,388.8 | -3,149.9 | 1 |
+| Still | 539.7 | 459.6 | +80.4 | 32 | 172.2 | 45.4 | +127.9 | 32 |
+| Pan | 294.2 | 214.6 | +70.5 | 23 | 118.9 | 40.3 | +76.3 | 32 |
+| Center | 284.3 | 165.7 | +136.4 | 32 | 316.5 | 235.4 | +93.7 | 32 |
+| Hidden | 185.3 | 87.8 | +100.5 | 31 | 170.2 | 133.6 | +38.5 | 29 |
+| Return | 224.9 | 113.8 | +109.1 | 31 | 101.2 | 77.4 | +23.4 | 32 |
+
+Culling saved time at the median in all five warm cases on the large
+scene. A visible edit finished sooner in all 32 pairs on each backend.
+The first frame, which builds bounds for 4,096 pages, took longer in
+31 of 32 pairs on each. Every upload count and byte count matched the
+full renderer across all 768 pairs. Culling changes which ranges the GPU
+draws after the upload.
+
+The control showed smaller savings for edits and inconsistent results
+for camera motion. In particular, Vulkan pan times shifted between rounds.
+The median paired saving was positive even though the two separate
+medians favored the full renderer. The sign also changed with build
+order. On the large scene, the Direct3D 12 pan saving ranged from
+−6.1 to +146.4 µs across the four round medians.
+
+For a long-lived scene with many offscreen tiles, the savings on repeated
+frames can outweigh the initial cost. These scenes group nearby cells on
+the same page. With scattered geometry a page can span most of the view
+even when few of its triangles are visible. This comparison does not
+establish a general benefit for those layouts.
 
 ## Correctness checks
 
@@ -475,6 +576,10 @@ blue foreground. Moving the cell reveals green under blue. A hidden edit
 leaves the current image unchanged and becomes visible when the cameras
 move. On the first frame back, both panes must match the result of editing
 the home tile in full view, pixel for pixel.
+
+Another test starts with two full pages and a partial last page outside
+both cameras. It moves the geometry through fixed 1× and 2× views, checking
+each pixel as cells enter, leave and reappear at the clipped edges.
 
 Run the checks with the matching unit and GPU presets after building
 `fungl-tests` and `fungl-allocation-tests`, filtering with

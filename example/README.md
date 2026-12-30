@@ -261,6 +261,27 @@ same in-memory document. The window closes automatically and the terminal
 reports the median and 95th percentile for each operation. Keep the window
 size the same when comparing runs.
 
+#### Large-document baseline
+
+At revision `0d235a3`, pasting 1,000 lines took the most CPU time on both
+backends. With VSync, median times including display stayed near 4.16 ms
+for every operation. Use CPU time to compare editing costs across revisions.
+
+These Windows Release runs used a Ryzen 9 9950X3D and Radeon RX 9070 XT.
+To repeat them, run `texteditor.exe --benchmark` without a file in the
+default 1280 × 720 window. Alternate `$env:SDL_GPU_DRIVER` between
+`'direct3d12'` and `'vulkan'` for three runs each. Each run starts with
+100,000 generated lines. The table shows **median / p95 in ms per frame**,
+taking the median of each reported statistic across the three runs.
+
+| Operation | D3D12 CPU | D3D12 incl. display | Vulkan CPU | Vulkan incl. display |
+| --- | ---: | ---: | ---: | ---: |
+| Type | 0.045 / 0.068 | 4.158 / 4.293 | 0.062 / 0.067 | 4.168 / 4.299 |
+| Backspace | 0.062 / 0.067 | 4.160 / 4.292 | 0.062 / 0.067 | 4.162 / 4.308 |
+| Delete | 0.053 / 0.060 | 4.152 / 4.289 | 0.059 / 0.063 | 4.152 / 4.335 |
+| Paste 1,000 lines | 0.340 / 0.569 | 4.160 / 4.320 | 0.470 / 0.579 | 4.146 / 4.330 |
+| Scroll up three lines | 0.083 / 0.112 | 4.153 / 4.317 | 0.106 / 0.112 | 4.155 / 4.305 |
+
 ## Build and run
 
 Set up the [build tools](../README.md#building) for your platform, then run
