@@ -1108,11 +1108,10 @@ These questions came from the original prototype review.
    fragment budget, it tries painter order before rejecting the frame.
    Recheck the 1 MiB buffer, 32 KiB binding and 256-byte alignment on SDL
    backend changes.
-7. **Two views of one list.** Each submission keeps its own GPU buffer. The
-   [multi-view benchmark](multi-view-scene-benchmark.md) measured zero vertex
-   uploads for warm or camera-only frames and two copies of each changed
-   range for two views. Compare sharing with the current implementation
-   on more backends before changing the cache.
+7. **Two views of one list.** Submissions of the same snapshot now
+   [share a vertex buffer](multi-view-scene-benchmark.md#shared-vertex-uploads)
+   on each target. The [per-view culling experiment](multi-view-scene-benchmark.md#per-view-culling)
+   keeps that shared upload and tests visibility separately for each camera.
 8. **Pointer mapping.** Call `window.viewMapping()` while the scene's scope is
    active and check the result. The returned [`ViewMapping`](../src/ViewMapping.ixx)
    provides `toLocal(point, currentWindowSize)`, which accounts for the window fit,

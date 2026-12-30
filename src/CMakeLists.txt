@@ -43,6 +43,11 @@ if(BUILD_ENABLE_TESTS AND NOT BUILD_SHARED_LIBS AND NOT EMSCRIPTEN)
     target_compile_definitions(fungl PRIVATE FUNGL_RENDER_STATS)
 endif()
 
+if(BUILD_ENABLE_PAGE_CULLING)
+    target_sources(fungl PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES PageCulling.cpp)
+    set_property(SOURCE TriangleRenderer.cpp APPEND PROPERTY COMPILE_DEFINITIONS FUNGL_PAGE_CULLING)
+endif()
+
 find_program(SLANGC_EXECUTABLE NAMES slangc REQUIRED)
 include(fungl_shader)
 

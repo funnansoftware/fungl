@@ -1901,7 +1901,9 @@ A clear-only frame skips the upload and draw.
 The [multi-view benchmark](docs/multi-view-scene-benchmark.md) measures one
 scene drawn through one or two cameras. Build `fungl-scene-benchmark` with
 a native static Release test preset to compare frame times, draw calls and
-vertex uploads for camera motion and nested edits.
+vertex uploads for camera motion and nested edits. The
+[per-view culling experiment](docs/multi-view-scene-benchmark.md#per-view-culling)
+uses `--offscreen` with and without `-DBUILD_ENABLE_PAGE_CULLING=ON`.
 
 When a window is minimized or hidden, or no frame reaches the screen, `RenderWindow::display()`
 waits so a render loop does not spin. It makes each `display()` of that window

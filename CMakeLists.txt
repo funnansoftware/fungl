@@ -4,6 +4,7 @@ option(BUILD_SHARED_LIBS "Build shared libraries instead of static libraries" OF
 option(BUILD_ENABLE_EXAMPLES "Build fungl examples" ON)
 option(BUILD_ENABLE_TESTS "Build fungl tests" OFF)
 option(BUILD_ENABLE_COVERAGE "Instrument fungl and its tests for LLVM coverage" OFF)
+option(BUILD_ENABLE_PAGE_CULLING "Enable experimental per-view culling of retained geometry" OFF)
 
 if(BUILD_ENABLE_TESTS)
     list(APPEND VCPKG_MANIFEST_FEATURES tests)
