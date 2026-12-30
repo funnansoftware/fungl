@@ -239,7 +239,12 @@ GPU_TEST(SceneAllocation, CameraSubmissionsRecoverFromFailureAndReuseStorage)
     };
     move(2);
     move(3);
-    EXPECT_EQ(test::CountAllocations([&] { move(4); }), 0UZ);
+
+    // A frame swap constructs containers.
+    if (!test::NewContainersAllocate())
+    {
+        EXPECT_EQ(test::CountAllocations([&] { move(4); }), 0UZ);
+    }
 
     // Three live revisions force a fresh allocation. Detaching the last
     // override from inside its handler must leave the pending draws intact.

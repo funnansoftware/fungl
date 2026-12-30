@@ -1027,8 +1027,9 @@ They run through the ordinary CTest presets in native static builds.
 - [Scene allocation tests](../test/SceneAllocation.test.cpp) fail each observed
   allocation during a first insertion and a 100-leaf reparent, check the tree
   and list, then retry. They also interrupt view cache creation to attach a camera
-  or clear a plain list. MSVC Debug builds skip the insertion case because checked
-  containers allocate in `noexcept` constructors.
+  or clear a plain list. MSVC Debug builds skip the insertion case and the check
+  that a camera edit reuses its storage, because checked containers allocate in
+  `noexcept` constructors.
 - [Scene rendering tests](../test/SceneRendering.test.cpp) compare offscreen
   pixels with a hand-placed flat list on the same backend. They check painter
   order, retained revisions, multiple views and redraw after a rejected frame.
