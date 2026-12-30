@@ -13,9 +13,13 @@ namespace test
         std::size_t passes{};
         std::size_t uploads{};
         std::size_t textureBinds{};
+        // Textures created for text.
+        std::size_t textTextures{};
     };
 
     extern "C++" [[nodiscard]] auto LastRenderStats(const fungl::Window& window) noexcept -> RenderStats;
+    // Bytes in the staging buffers for large and small uploads of text.
+    extern "C++" [[nodiscard]] auto StagingBytes(const fungl::Window& window) noexcept -> std::array<std::size_t, 2>;
 
     // Shaders are checked against the format captured when the window was created.
     extern "C++" [[nodiscard]] auto KeepsSwapchainFormat(const fungl::Window& window) noexcept -> bool;
@@ -40,6 +44,10 @@ namespace test
     extern "C++" inline constexpr fungl::Size CaptureSize{.width = 256, .height = 128};
     extern "C++" [[nodiscard]] auto CaptureFrame(const fungl::Window& window, fungl::Size windowSize = CaptureSize, fungl::Size pixels = CaptureSize)
         -> std::expected<fungl::Image, fungl::Error>;
+    // Expires once nothing keeps the texture's GPU memory alive.
+    extern "C++" [[nodiscard]] auto ObserveTexture(const fungl::Texture& texture) -> std::weak_ptr<const void>;
+    // Bytes in the staging buffers for large and small updates.
+    extern "C++" [[nodiscard]] auto StagingBytes(const fungl::Texture& texture) -> std::array<std::size_t, 2>;
     extern "C++" [[nodiscard]] auto ResolveMapping(fungl::Size windowSize, std::optional<fungl::Size> logicalSize,
                                                    std::initializer_list<fungl::RenderState> states = {}) noexcept -> fungl::ViewMapping;
     extern "C++" [[nodiscard]] auto PresentWait(std::chrono::nanoseconds elapsed, float refreshRate) noexcept -> std::chrono::nanoseconds;

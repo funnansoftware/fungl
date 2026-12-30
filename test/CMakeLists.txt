@@ -36,7 +36,7 @@ else()
         find_package(directx-dxc CONFIG REQUIRED)
         target_compile_definitions(fungl-test-effect PRIVATE FUNGL_HAS_DXIL)
     endif()
-    foreach(stage IN ITEMS fragment textured mask)
+    foreach(stage IN ITEMS fragment textured mirror mask)
         if(APPLE)
             fungl_shader(${stage}EffectMsl metal ${effect} -entry ${stage}Main)
         else()
@@ -98,12 +98,13 @@ else()
         # Frame readback uses a private test bridge, never exported from the DLL.
         target_sources(fungl PRIVATE support/WindowTestAccess.cpp)
         target_sources(fungl-tests PRIVATE BlendModeRendering.test.cpp RenderTextureRendering.test.cpp SceneRendering.test.cpp
-            ShaderRendering.test.cpp TextureRendering.test.cpp ViewMapping.test.cpp WindowPresentation.test.cpp)
+            ShaderRendering.test.cpp TextRendering.test.cpp TextureRendering.test.cpp ViewMapping.test.cpp WindowPresentation.test.cpp)
 
         # Replacing operator new in an executable does not intercept allocations
         # in a DLL. Keep the one-shot allocator out of the ordinary test process.
         add_executable(fungl-allocation-tests
             InputStateAllocation.test.cpp
+            RenderTextureAllocation.test.cpp
             SceneAllocation.test.cpp
             ShaderAllocation.test.cpp
             WindowAllocation.test.cpp
@@ -225,3 +226,11 @@ gtest_discover_tests(${discovery_target}
     DISCOVERY_TIMEOUT ${discovery_timeout}
     PROPERTIES TIMEOUT 30
 )
+
+# Editing a file that a shader includes must compile the shader again.
+add_test(NAME UNIT_Shader.RebuildsWhenAnIncludedFileChanges
+    COMMAND "${CMAKE_COMMAND}" "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/shader-rebuild" "-DMODULE_DIR=${PROJECT_SOURCE_DIR}/cmake"
+            "-DSLANGC_EXECUTABLE=${SLANGC_EXECUTABLE}" "-DGENERATOR=${CMAKE_GENERATOR}" "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/fungl_shader.test.cmake"
+)
+set_tests_properties(UNIT_Shader.RebuildsWhenAnIncludedFileChanges PROPERTIES TIMEOUT 30)

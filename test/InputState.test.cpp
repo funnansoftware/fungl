@@ -385,6 +385,60 @@ UNIT_TEST(InputState, SharedControlsStayHeldUntilTheLastDeviceReleasesThem)
     EXPECT_TRUE(input.released(MouseButton::Right));
 }
 
+UNIT_TEST(InputState, HeldMouseButtonReleasesWhenRelativeModeChangesItsDevice)
+{
+    using enum EventMouse::Type;
+    constexpr std::uint32_t outside = 0;
+
+    for (const auto& [press, release] : {std::pair{outside, First}, std::pair{First, outside}})
+    {
+        fungl::InputState input;
+        input.handleEvent(EventMouse{.type = ButtonPressed, .device = press, .button = MouseButton::Right});
+        input.beginFrame();
+        input.handleEvent(EventMouse{.type = ButtonReleased, .device = release, .button = MouseButton::Right});
+        EXPECT_FALSE(input.held(MouseButton::Right));
+        EXPECT_TRUE(input.released(MouseButton::Right));
+
+        input.beginFrame();
+        input.handleEvent(EventMouse{.type = ButtonPressed, .device = outside, .button = MouseButton::Right});
+        EXPECT_TRUE(input.pressed(MouseButton::Right));
+    }
+}
+
+UNIT_TEST(InputState, EveryReleaseEndsOneHoldOfItsButton)
+{
+    using enum EventMouse::Type;
+    constexpr std::uint32_t touchMouse = 0xFFFFFFFF;
+
+    // SDL ends one hold and reports device 0 when a release matches no press. That can also be the hold of a finger.
+    for (const auto device : {First, touchMouse})
+    {
+        SCOPED_TRACE(device);
+        fungl::InputState input;
+        input.handleEvent(EventMouse{.type = ButtonPressed, .device = device, .button = MouseButton::Right});
+        input.handleEvent(EventMouse{.type = ButtonPressed, .device = device, .button = MouseButton::Left});
+        input.handleEvent(EventMouse{.type = ButtonPressed, .device = Second, .button = MouseButton::Left});
+        input.handleEvent(EventMouse{.type = ButtonReleased, .device = 0, .button = MouseButton::Left});
+        EXPECT_TRUE(input.held(MouseButton::Left));
+        input.handleEvent(EventMouse{.type = ButtonReleased, .device = 0, .button = MouseButton::Left});
+        EXPECT_FALSE(input.held(MouseButton::Left));
+        EXPECT_TRUE(input.released(MouseButton::Left));
+        EXPECT_TRUE(input.held(MouseButton::Right));
+    }
+}
+
+UNIT_TEST(InputState, KeyReleasesWhenAnotherKeyboardReportsTheRelease)
+{
+    // SDL keeps one state per key, so the second keyboard's press is a repeat and its release is the only one.
+    fungl::InputState input;
+    input.handleEvent(EventKeyboard{.device = First, .key = Key::W});
+    input.handleEvent(EventKeyboard{.device = Second, .key = Key::W, .repeat = true});
+    input.beginFrame();
+    input.handleEvent(EventKeyboard{.device = Second, .type = EventKeyboard::Type::Released, .key = Key::W});
+    EXPECT_FALSE(input.held(Key::W));
+    EXPECT_TRUE(input.released(Key::W));
+}
+
 UNIT_TEST(InputState, GamepadIdsSurviveFocusLossAndRemappingUntilDisconnect)
 {
     using enum EventGamepad::Type;
@@ -758,6 +812,25 @@ UNIT_TEST(InputState, RestoringHeldControlsSkipsTransitionsAndAcceptsReleasesFro
     EXPECT_FALSE(input.held(MouseButton::Left));
     input.handleEvent(EventKeyboard{.device = Second, .key = Key::Space});
     EXPECT_TRUE(input.pressed(Key::Space));
+}
+
+UNIT_TEST(InputState, AnotherReleaseEndsOnlyTheRestoredHold)
+{
+    fungl::InputState snapshot;
+    snapshot.handleEvent(EventKeyboard{.key = Key::W});
+    snapshot.handleEvent(EventMouse{.type = EventMouse::Type::ButtonPressed, .button = MouseButton::Left});
+    fungl::InputState input;
+    input.restoreHeld(snapshot);
+    input.handleEvent(EventKeyboard{.device = Second, .key = Key::W});
+    input.handleEvent(EventMouse{.type = EventMouse::Type::ButtonPressed, .device = Second, .button = MouseButton::Left});
+    input.handleEvent(EventKeyboard{.device = First, .type = EventKeyboard::Type::Released, .key = Key::W});
+    input.handleEvent(EventMouse{.type = EventMouse::Type::ButtonReleased, .device = First, .button = MouseButton::Left});
+    EXPECT_TRUE(input.held(Key::W));
+    EXPECT_TRUE(input.held(MouseButton::Left));
+    input.handleEvent(EventKeyboard{.device = Second, .type = EventKeyboard::Type::Released, .key = Key::W});
+    input.handleEvent(EventMouse{.type = EventMouse::Type::ButtonReleased, .device = Second, .button = MouseButton::Left});
+    EXPECT_FALSE(input.held(Key::W));
+    EXPECT_FALSE(input.held(MouseButton::Left));
 }
 
 UNIT_TEST(InputState, RestoringUsesConnectedDevicesAndTheirOwnDeadZones)

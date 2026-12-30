@@ -233,7 +233,7 @@ the pinned `emsdk` submodule.
 
 - [x] **[Partial texture updates](https://github.com/funnansoftware/fungl/pull/35).** [Texture::update](../src/Texture.ixx)
   accepts a rectangle in a same-sized image. [Uploads](../src/TextureUpload.cpp)
-  preserve surrounding texels and refresh the right-edge padding on clamped textures.
+  preserve surrounding texels.
   [Pixel Painter](../example/pixelpainter/Painter.cpp) combines edits across
   events. Tests cover [strokes, clear and undo](../test/Painter.test.cpp),
   [invalid regions](../test/Texture.test.cpp), [shared sprites, odd row widths
@@ -432,10 +432,9 @@ text exactly once. Canceling leaves the document unchanged.
   and runs [playback](../test/Effects.test.cpp) and [ship PNG loading](../test/AssetLoader.test.cpp)
   tests. The [ship rendering checks](../test/Ship.test.cpp) also passed
   locally on Direct3D 12 and Vulkan with the DLLs.
-- [ ] Investigate the [camera submission allocation check](../test/SceneAllocation.test.cpp)
-  on MSVC Debug. It counted six allocations instead of zero on Direct3D 12,
-  including on [`main` at `ac10b58`](https://github.com/funnansoftware/fungl/commit/ac10b58c9e2b82bd1ea3417abfcce8efed03941d).
-  The same check passed in Release on both backends.
+- [x] Fix the [camera submission allocation check](../test/SceneAllocation.test.cpp)
+  on MSVC Debug. The six allocations that it counted belong to MSVC's debug
+  iterators, so it now counts only where a new vector allocates nothing.
 - [ ] Manually check Windows live resize, two windows, a physical gamepad, touch and IME.
   Linux CI already runs window and rendering tests under Xvfb with software Vulkan.
 - [x] Build Pixel Painter for WebAssembly and run the Release unit suite in

@@ -46,6 +46,15 @@ float4 texturedMain(Interpolants input) : SV_Target0
 }
 
 [shader("fragment")]
+float4 mirrorMain(Interpolants input) : SV_Target0
+{
+    uint width;
+    uint height;
+    sourceTexture.GetDimensions(width, height);
+    return tint * input.color * sampleTexels(float2(width - input.texCoord.x, input.texCoord.y));
+}
+
+[shader("fragment")]
 float4 maskMain(Interpolants input) : SV_Target0
 {
     return tint * input.color * float4(1.0, 1.0, 1.0, sampleTexels(input.texCoord).r);

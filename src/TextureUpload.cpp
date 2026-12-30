@@ -12,7 +12,6 @@ import :sdl_deleter;
 import :sdl_error;
 import :size;
 import :texture_rect;
-import :texture_wrap;
 
 namespace fungl::detail
 {
@@ -71,18 +70,12 @@ namespace fungl::detail
         Size size;
         TextureRect region;
         std::span<const T> pixels;
-        TextureWrap wrap{TextureWrap::Clamp};
 
         [[nodiscard]] auto width() const noexcept -> Uint32
         {
-            // A repeating sampler would include padding in every tile. Only clamped
-            // textures have padding, refreshed by uploads that reach the right edge.
-            if (wrap == TextureWrap::Clamp && region.x == size.width - region.width)
-            {
-                return AlignedWidth<T>(static_cast<Uint32>(size.width)) - static_cast<Uint32>(region.x);
-            }
-
-            return static_cast<Uint32>(region.width);
+            // Shaders can read the width of an image, so it stays exact. Text masks are uploaded whole and fill their transfer rows.
+            const auto texels = static_cast<Uint32>(region.width);
+            return std::same_as<T, std::uint8_t> ? AlignedWidth<T>(texels) : texels;
         }
 
         [[nodiscard]] auto pitch() const noexcept -> Uint32
@@ -110,26 +103,14 @@ namespace fungl::detail
                 const auto source = pixels.subspan(start + (y * stride), static_cast<std::size_t>(region.width));
                 const auto row = buffer.subspan(y * pitchBytes, rowBytes);
                 std::memcpy(std::data(row), std::data(source), source.size_bytes());
-
-                if constexpr (std::same_as<T, Pixel>)
-                {
-                    // Repeat the last pixel so linear filtering never blends the edge with stale padding.
-                    for (auto x = source.size_bytes(); x < rowBytes; x += sizeof(T))
-                    {
-                        std::memcpy(std::data(row.subspan(x, sizeof(T))), &source.back(), sizeof(T));
-                    }
-                }
-                else
-                {
-                    std::ranges::fill(row.subspan(source.size_bytes()), Uint8{});
-                }
+                // Only a text mask has padding. Linear filtering blends its edge with no coverage.
+                std::ranges::fill(row.subspan(source.size_bytes()), Uint8{});
             }
         }
     };
 
-    template <typename T>
     [[nodiscard]] extern auto CopyPixels(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, SDL_GPUTransferBuffer* transfer,
-                                         SDL_GPUTexture* texture, const TextureUpload<T>& upload, bool reuseTransfer, ErrorCode code)
+                                         SDL_GPUTexture* texture, const TextureUpload<Pixel>& upload, bool reuseTransfer, ErrorCode code)
         -> std::expected<void, Error>
     {
         auto* mapped = static_cast<Uint8*>(SDL_MapGPUTransferBuffer(device, transfer, reuseTransfer));
@@ -163,7 +144,7 @@ namespace fungl::detail
 #ifdef __EMSCRIPTEN__
         // SDL adds a byte to its temporary buffer for unaligned rows. At full height the padded rows
         // alone can reach WebGPU's 256 MiB limit. Copy the two halves from the same transfer buffer.
-        if (height == MaxTextureDimension && destination.w % TextureWidthAlignment<T> != 0)
+        if (height == MaxTextureDimension && destination.w % TextureWidthAlignment<Pixel> != 0)
         {
             auto rows = source;
             auto half = destination;
@@ -196,10 +177,8 @@ namespace fungl::detail
         return transfer;
     }
 
-    template <typename T>
-        requires(std::same_as<T, Pixel> || std::same_as<T, std::uint8_t>)
-    [[nodiscard]] extern auto UploadTexture(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, Size size, std::span<const T> pixels,
-                                            ErrorCode code, TextureWrap wrap = TextureWrap::Clamp) -> std::expected<GPUTexture, Error>
+    [[nodiscard]] extern auto UploadTexture(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, Size size, std::span<const Pixel> pixels,
+                                            ErrorCode code) -> std::expected<GPUTexture, Error>
     {
         if (auto valid = ValidateTextureSize(size, code); !valid)
         {
@@ -208,13 +187,13 @@ namespace fungl::detail
 
         if (std::size(pixels) != static_cast<std::size_t>(size.width) * static_cast<std::size_t>(size.height))
         {
-            return std::unexpected{Error{.code = code, .message = "Pixel data does not match the texture dimensions and format"}};
+            return std::unexpected{Error{.code = code, .message = "Pixel data does not match the texture dimensions"}};
         }
 
-        const TextureUpload<T> upload{.size = size, .region = {.width = size.width, .height = size.height}, .pixels = pixels, .wrap = wrap};
+        const TextureUpload<Pixel> upload{.size = size, .region = {.width = size.width, .height = size.height}, .pixels = pixels};
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
-        info.format = std::same_as<T, Pixel> ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+        info.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
         info.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
         info.width = upload.width();
         info.height = static_cast<Uint32>(size.height);

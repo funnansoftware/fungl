@@ -51,6 +51,14 @@ namespace fungl
             return SDL_WaitEventTimeout(&event, static_cast<Sint32>(timeout->count()));
         }
 
+        // SDL_IsGamepad() remembers a controller that is gone, so look for it among the current ones.
+        [[nodiscard]] auto IsConnected(SDL_JoystickID device) -> bool
+        {
+            int count{};
+            const std::unique_ptr<SDL_JoystickID, detail::SDLDeleter<SDL_free>> devices{SDL_GetGamepads(&count)};
+            return devices && std::ranges::contains(std::span{devices.get(), static_cast<std::size_t>(count)}, device);
+        }
+
         [[nodiscard]] auto WindowStateType(Uint32 type) noexcept -> std::optional<EventWindow::Type>
         {
             using enum EventWindow::Type;
@@ -125,7 +133,7 @@ namespace fungl
                 auto error = detail::SDLError(ErrorCode::GamepadOpenFailed, "SDL_OpenGamepad");
 
                 // A controller can disappear before its connection event is polled.
-                if (!SDL_IsGamepad(event.device))
+                if (!IsConnected(event.device))
                 {
                     return {};
                 }

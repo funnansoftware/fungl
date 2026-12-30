@@ -90,6 +90,8 @@ the drawing loop.
 Match the interpolants in [Triangle.slang](../src/Triangle.slang).
 A custom `sprite` shader samples slot 0 with the texture's own filter and wrap.
 Divide texel coordinates by the texture dimensions for normalized sampling.
+Copy `leaveTexelEdge` from Triangle.slang to keep nearest filtering from tearing
+where pixel centers meet texel edges.
 Uploaded images use straight alpha. A `RenderTexture` stores premultiplied
 RGB. For ordinary alpha compositing, divide the sampled RGB by its alpha
 when positive and use zero RGB otherwise. Apply the tint and return straight

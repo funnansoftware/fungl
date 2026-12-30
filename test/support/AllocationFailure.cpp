@@ -41,6 +41,11 @@ namespace test
         return probe.attempts;
     }
 
+    auto NewContainersAllocate() -> bool
+    {
+        return CountAllocations([] { std::ignore = std::vector<int>{}; }) != 0;
+    }
+
     auto ThrowsBadAlloc(const std::function<void()>& operation, std::size_t failAt, const std::function<void()>& handler) -> bool
     {
         const Probe probe{failAt, handler};

@@ -11,8 +11,9 @@ function(fungl_shader name format)
     add_custom_command(
         OUTPUT "${header}"
         COMMAND "${SLANGC_EXECUTABLE}" "${source}" -target ${format} ${shader_UNPARSED_ARGUMENTS}
-                -source-embed-style u8 -source-embed-name ${name} -o "${header}"
+                -source-embed-style u8 -source-embed-name ${name} -depfile "${header}.d" -o "${header}"
         DEPENDS "${source}" "${SLANGC_EXECUTABLE}"
+        DEPFILE "${header}.d"
         VERBATIM
     )
     target_sources(${shader_TARGET} PRIVATE "${header}")

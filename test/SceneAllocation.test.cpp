@@ -169,9 +169,7 @@ namespace
 
 UNIT_TEST(SceneAllocation, FailedInsertionLeavesNoOrphanEntryAndCanRetry)
 {
-    // MSVC's debug iterators allocate a proxy in the noexcept default constructor
-    // of a container. Failing that allocation terminates instead of throwing.
-    if (test::CountAllocations([] { std::ignore = std::vector<int>{}; }) != 0)
+    if (test::NewContainersAllocate())
     {
         GTEST_SKIP() << "Containers allocate in noexcept constructors";
     }
@@ -241,7 +239,12 @@ GPU_TEST(SceneAllocation, CameraSubmissionsRecoverFromFailureAndReuseStorage)
     };
     move(2);
     move(3);
-    EXPECT_EQ(test::CountAllocations([&] { move(4); }), 0UZ);
+
+    // A frame swap constructs containers.
+    if (!test::NewContainersAllocate())
+    {
+        EXPECT_EQ(test::CountAllocations([&] { move(4); }), 0UZ);
+    }
 
     // Three live revisions force a fresh allocation. Detaching the last
     // override from inside its handler must leave the pending draws intact.

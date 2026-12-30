@@ -210,4 +210,26 @@ GPU_TEST(RenderTexture, RejectsSamplingItsOwnOutputAndRecovers)
     ASSERT_FALSE(earlier);
     EXPECT_EQ(earlier.error().code, fungl::ErrorCode::TextRenderingFailed);
 }
+
+GPU_TEST(RenderTexture, AlternatingTargetsSampleEachOthersLatestFrame)
+{
+    // Each pass copies the other target and adds one column. A pass that ran too early would lose columns.
+    constexpr fungl::Size size{.width = 64, .height = 2};
+    auto shown = fungl::RenderTexture::create(size);
+    auto next = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(shown && next);
+
+    for (const auto column : std::views::iota(0, size.width))
+    {
+        next->draw(fungl::Sprite{.texture = shown->texture()});
+        next->draw(fungl::Rectangle{.position = {.x = static_cast<float>(column)}, .size = {.width = 1, .height = size.height}});
+        ASSERT_TRUE(next->display());
+        std::swap(*shown, *next);
+    }
+
+    const auto last = shown->capture();
+    ASSERT_TRUE(last) << last.error().message;
+    constexpr fungl::Pixel white{.r = 255, .g = 255, .b = 255};
+    EXPECT_TRUE(std::ranges::all_of(last->pixels(), [white](fungl::Pixel pixel) { return pixel == white; }));
+}
 #endif

@@ -462,10 +462,12 @@ and emulated events. Each poll or wait resets both deltas, as does losing
 focus. The last position persists.
 
 Keyboards share one set of keys and mice share one set of buttons,
-including emulated mouse buttons. A control stays held until the last
-known device releases it. Gamepad queries take a device ID from `gamepads()`
-or `EventGamepad::device`. Each axis keeps its last reported value.
-Unknown controls and missing devices return false or zero.
+including emulated mouse buttons. A control stays held until every device
+has released it. SDL can report a release under another ID than its press,
+for example when relative mouse mode changes, so a release that matches no
+press ends another device's hold. Gamepad queries take a device ID from
+`gamepads()` or `EventGamepad::device`. Each axis keeps its last reported
+value. Unknown controls and missing devices return false or zero.
 
 For each controller, `gamepadAxesActive(device)` and
 `gamepadAxesChanged(device)` return read-only spans of
@@ -956,6 +958,12 @@ the microphone ends its callback and discards unread samples. A reported
 disconnect or conversion failure closes the input on the next read and
 returns `AudioCaptureFailed`. Reading a closed microphone returns
 `InvalidOperation`. Playback on an `AudioDevice` can continue throughout.
+
+A microphone opened with `create()` moves to the new default input if its own
+disappears, and closes once no input is left. `create()` also returns
+`AudioCaptureFailed` then. Some audio drivers, such as ALSA on Linux, do not
+report a new default, so a lost input stays silent while another one exists.
+Choose one from `Microphone::devices()` in that case.
 See [Push to Talk](example/pushtotalk/PushToTalk.cpp) for a live meter,
 simultaneous test tone and replay on release.
 
@@ -2143,7 +2151,8 @@ The native executable also accepts `--gtest_filter=UNIT_*` or `--gtest_filter=GP
 
 Native static builds include a separate `fungl-allocation-tests` executable.
 CTest runs it with the same unit and GPU filters. It checks scene rollback,
-window lifetime and draw-list growth with a one-shot allocation failure.
+window lifetime, draw-list growth and the frame after a failed `display()`
+with a one-shot allocation failure.
 The static GPU suite [compares rendered pixels](test/SceneRendering.test.cpp)
 against equivalent flat geometry on the same backend. It checks fitted roots,
 nested clips, texture runs and retained scenes at multiple pixel densities.

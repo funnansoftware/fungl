@@ -6,6 +6,7 @@ module fungl;
 
 import std;
 import :context;
+import :draw_list;
 import :frame;
 import :image;
 import :render_snapshot;
@@ -14,8 +15,11 @@ import :render_state;
 import :renderer;
 import :resolved_state;
 import :sdl_error;
+import :sprite;
 import :surface;
 import :texture_download;
+import :texture_resource;
+import :texture_run;
 import :texture_upload;
 import :view_mapping;
 import :view_schedule;
@@ -36,7 +40,13 @@ namespace fungl::detail
                     .fragmentPushes = stats.fragmentPushes,
                     .passes = stats.passes,
                     .uploads = stats.uploads,
-                    .textureBinds = stats.textureBinds};
+                    .textureBinds = stats.textureBinds,
+                    .textTextures = stats.textTextures};
+        }
+
+        [[nodiscard]] static auto stagingBytes(const Window& window) noexcept -> std::array<std::size_t, 2>
+        {
+            return window.surface_->renderer.textures_.stagingBytes();
         }
 
         [[nodiscard]] static auto keepsSwapchainFormat(const Window& window) noexcept -> bool
@@ -156,11 +166,27 @@ namespace fungl::detail
     };
 }
 
+namespace
+{
+    // A texture shares its resource only with sprites, so take it from one that was recorded.
+    [[nodiscard]] auto Resource(const fungl::Texture& texture) -> std::shared_ptr<const fungl::detail::TextureResource>
+    {
+        fungl::DrawList list;
+        list.draw(fungl::Sprite{.texture = texture});
+        return std::get<std::shared_ptr<const fungl::detail::TextureResource>>(fungl::detail::TextureRuns(list).front().source);
+    }
+}
+
 namespace test
 {
     extern "C++" auto LastRenderStats(const fungl::Window& window) noexcept -> RenderStats
     {
         return fungl::detail::WindowTestAccess::lastRenderStats(window);
+    }
+
+    extern "C++" auto StagingBytes(const fungl::Window& window) noexcept -> std::array<std::size_t, 2>
+    {
+        return fungl::detail::WindowTestAccess::stagingBytes(window);
     }
 
     extern "C++" auto KeepsSwapchainFormat(const fungl::Window& window) noexcept -> bool
@@ -192,6 +218,16 @@ namespace test
         -> std::expected<fungl::Image, fungl::Error>
     {
         return fungl::detail::WindowTestAccess::captureFrame(window, windowSize, pixels);
+    }
+
+    extern "C++" auto ObserveTexture(const fungl::Texture& texture) -> std::weak_ptr<const void>
+    {
+        return Resource(texture);
+    }
+
+    extern "C++" auto StagingBytes(const fungl::Texture& texture) -> std::array<std::size_t, 2>
+    {
+        return Resource(texture)->staging.sizes();
     }
 
     extern "C++" auto ResolveMapping(fungl::Size windowSize, std::optional<fungl::Size> logicalSize,

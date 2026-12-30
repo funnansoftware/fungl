@@ -146,3 +146,59 @@ GPU_TEST(RenderTextureRendering, CompositesTranslucentShapesWithoutApplyingAlpha
     ExpectPixel(*image, size.width + leftX, centerY, quarterRedOverBlue, rounding);
     SaveOnFailure(*image, "render-texture-alpha.png");
 }
+
+GPU_TEST(RenderTextureRendering, ReleasesTheTexturesOfAFrameOnceItIsDisplayed)
+{
+    constexpr fungl::Size size{.width = 4, .height = 4};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    std::weak_ptr<const void> resource;
+
+    {
+        const auto image = fungl::Image::create(size, Red);
+        ASSERT_TRUE(image) << image.error().message;
+        const auto texture = fungl::Texture::create(*image);
+        ASSERT_TRUE(texture) << texture.error().message;
+        resource = test::ObserveTexture(*texture);
+        target->draw(fungl::Sprite{.texture = *texture});
+    }
+
+    EXPECT_FALSE(resource.expired());
+    const auto displayed = target->display();
+    ASSERT_TRUE(displayed) << displayed.error().message;
+    EXPECT_TRUE(resource.expired());
+    const auto frame = target->capture();
+    ASSERT_TRUE(frame) << frame.error().message;
+    EXPECT_TRUE(std::ranges::all_of(frame->pixels(), [](fungl::Pixel pixel) { return pixel == Red; }));
+}
+
+GPU_TEST(RenderTextureRendering, ReleasesTheTexturesOfAListWithTheList)
+{
+    constexpr fungl::Size size{.width = 4, .height = 4};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    std::weak_ptr<const void> resource;
+
+    {
+        const auto image = fungl::Image::create(size, Red);
+        ASSERT_TRUE(image) << image.error().message;
+        const auto texture = fungl::Texture::create(*image);
+        ASSERT_TRUE(texture) << texture.error().message;
+        resource = test::ObserveTexture(*texture);
+        fungl::RenderList list;
+        std::ignore = list.add(fungl::Sprite{.texture = *texture});
+
+        // The second frame draws the unchanged list from the same buffer.
+        for (int i = 0; i < 2; ++i)
+        {
+            target->draw(list);
+            const auto displayed = target->display();
+            ASSERT_TRUE(displayed) << displayed.error().message;
+        }
+    }
+
+    EXPECT_TRUE(resource.expired());
+    const auto frame = target->capture();
+    ASSERT_TRUE(frame) << frame.error().message;
+    EXPECT_TRUE(std::ranges::all_of(frame->pixels(), [](fungl::Pixel pixel) { return pixel == Red; }));
+}
