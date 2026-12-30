@@ -3,6 +3,10 @@ module fungl.scene;
 import std;
 import fungl;
 
+#ifdef FUNGL_SCENE_BATCH_TESTS
+#include "SceneBatch.h"
+#endif
+
 namespace fungl::scene
 {
     namespace
@@ -435,11 +439,8 @@ namespace fungl::scene
             }
         }
 
-        // Stage in parent-first order. The scratch array is also the work queue,
-        // so deep trees need no recursion. Copy a parent before the queue grows.
-        [[nodiscard]] auto stage(std::size_t index, std::size_t parent, const Transform2D& local, bool visible, bool startsViewport) -> bool
+        [[nodiscard]] auto stageRoot(std::size_t index, std::size_t parent, const Transform2D& local, bool visible, bool startsViewport) -> bool
         {
-            changes.clear();
             const auto world = parent == End || startsViewport ? local : nodes[parent].world * local;
 
             if (!Finite(world))
@@ -448,7 +449,13 @@ namespace fungl::scene
             }
 
             changes.push_back({.index = index, .world = world, .effective = visible && (parent == End || nodes[parent].effective)});
+            return true;
+        }
 
+        // The scratch array starts with disjoint roots and doubles as a parent-first
+        // work queue. Copy each parent before growing it, even for very deep trees.
+        [[nodiscard]] auto stageDescendants(const auto& local) -> bool
+        {
             for (std::size_t i = 0; i < std::size(changes); ++i)
             {
                 const auto change = changes[i];
@@ -456,7 +463,8 @@ namespace fungl::scene
                 for (auto child = nodes[change.index].first; child != End; child = nodes[child].next)
                 {
                     const auto& node = nodes[child];
-                    const auto composed = node.viewport ? node.local : change.world * node.local;
+                    const auto& transform = local(child);
+                    const auto composed = node.viewport ? transform : change.world * transform;
 
                     if (!Finite(composed))
                     {
@@ -469,6 +477,95 @@ namespace fungl::scene
 
             return true;
         }
+
+        [[nodiscard]] auto stage(std::size_t index, std::size_t parent, const Transform2D& local, bool visible, bool startsViewport) -> bool
+        {
+            changes.clear();
+            return stageRoot(index, parent, local, visible, startsViewport)
+                   && stageDescendants([this](std::size_t child) -> const Transform2D& { return nodes[child].local; });
+        }
+
+#ifdef FUNGL_SCENE_BATCH_TESTS
+        // Slot to final edit. Reset on entry so a failed attempt cannot affect a retry.
+        std::vector<std::size_t> pending;
+
+        [[nodiscard]] auto hasEditedAncestor(std::size_t index) const noexcept -> bool
+        {
+            for (auto parent = nodes[index].parent; parent != End; parent = nodes[parent].parent)
+            {
+                if (pending[parent] != End)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        [[nodiscard]] auto stageBatch(std::span<const test::TransformEdit> edits) -> bool
+        {
+            changes.clear();
+
+            // Resolve the final pose, independent of the order of parent and child edits.
+            for (auto&& [i, edit] : std::views::zip(std::views::iota(0UZ), edits))
+            {
+                const auto index = edit.id.slot_;
+
+                if (pending[index] != i || hasEditedAncestor(index))
+                {
+                    continue;
+                }
+
+                const auto& node = nodes[index];
+
+                if (!stageRoot(index, node.parent, edit.local, node.visible, node.viewport.has_value()))
+                {
+                    return false;
+                }
+            }
+
+            return stageDescendants([&](std::size_t child) -> const Transform2D&
+                                    { return pending[child] == End ? nodes[child].local : edits[pending[child]].local; });
+        }
+
+        [[nodiscard]] auto setTransforms(Scene& scene, std::span<const test::TransformEdit> edits) -> std::expected<void, Error>
+        {
+            pending.assign(std::size(nodes), End);
+
+            for (auto&& [i, edit] : std::views::zip(std::views::iota(0UZ), edits))
+            {
+                if (!scene.contains(edit.id))
+                {
+                    return InvalidNode("setTransforms");
+                }
+
+                if (!Finite(edit.local))
+                {
+                    return std::unexpected{
+                        Error{.code = ErrorCode::InvalidTransform, .message = "Scene::setTransforms requires finite local transforms"}};
+                }
+
+                const auto index = edit.id.slot_;
+                pending[index] = nodes[index].local == edit.local ? End : i;
+            }
+
+            if (!stageBatch(edits))
+            {
+                return std::unexpected{
+                    Error{.code = ErrorCode::InvalidTransform, .message = "Scene::setTransforms requires finite world transforms"}};
+            }
+
+            // No allocation or callbacks after validation. A changed local still
+            // matters when a singular parent leaves the world matrix unchanged.
+            for (const auto& edit : edits)
+            {
+                nodes[edit.id.slot_].local = edit.local;
+            }
+
+            commit(scene.items_);
+            return {};
+        }
+#endif
 
         [[nodiscard]] auto edit(RenderList& list, std::string_view operation, std::size_t index, std::size_t parent, Transform2D local, bool visible)
             -> std::expected<void, Error>
@@ -1125,3 +1222,34 @@ namespace fungl::scene
         return items_;
     }
 }
+
+#ifdef FUNGL_SCENE_BATCH_TESTS
+namespace fungl::detail
+{
+    struct SceneTestAccess
+    {
+        [[nodiscard]] static auto setTransforms(scene::Scene& tree, std::span<const test::TransformEdit> edits) -> std::expected<void, Error>
+        {
+            if (std::empty(edits))
+            {
+                return {};
+            }
+
+            if (!tree.state_)
+            {
+                return scene::InvalidNode("setTransforms");
+            }
+
+            return tree.state_->setTransforms(tree, edits);
+        }
+    };
+}
+
+namespace test
+{
+    extern "C++" auto SetTransforms(fungl::scene::Scene& scene, std::span<const TransformEdit> edits) -> std::expected<void, fungl::Error>
+    {
+        return fungl::detail::SceneTestAccess::setTransforms(scene, edits);
+    }
+}
+#endif

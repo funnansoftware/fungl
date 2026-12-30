@@ -9,7 +9,8 @@ With two views, moving four nested groups per tile instead of applying the
 same motion once per tile added **711.5 µs per completed frame on Direct3D 12**
 and **713.6 µs on Vulkan**. The [Metal run](#metal-results) on a different
 machine measured 331 µs. On each backend, both paths produced identical
-pixels and uploaded 6 MiB per frame.
+pixels and uploaded 6 MiB per frame. The [batch prototype](#batched-transform-prototype)
+keeps all 1,024 local edits and resolves their overlapping subtrees once.
 
 ## Run the benchmark
 
@@ -43,9 +44,12 @@ foreach ($run in 1..3) {
 }
 ```
 
-The default output gives medians. `--csv` writes the 112 individual
+The default output gives medians. `--csv` writes the 128 individual
 block results to standard output, including the actual driver. Each row
-reports per-frame means. Pair rows by case and block within a run.
+reports per-frame means. Pair rows by case and block within a run to
+compare view counts. To compare two edit paths, match the backend, run,
+view count and block. The original Metal and Windows tables predate
+the eighth case.
 
 ## What changes between frames
 
@@ -68,6 +72,7 @@ the displaced pose and the original pose, with all edits before either draw.
 | `corner` | Move one tile outside the zoomed pane by one unit |
 | `groups` | Move the outer group of each tile by four units, 256 edits |
 | `nested` | Move each of the four groups in each tile by one unit, 1,024 edits |
+| `batched` | Prepare the same 1,024 local transforms in the same order and apply them in one call |
 
 The [runner](../test/benchmark/main.cpp) alternates which view count goes
 first across eight paired blocks. Each half of a pair creates a scene and
@@ -144,12 +149,47 @@ in sign across blocks. For example, the two-view still case had run
 medians of 566–663 µs on Direct3D 12 and 257–298 µs on Vulkan. There is
 no consistent evidence that adding a view speeds up these cases.
 
+## Batched transform prototype
+
+The [private test helper](../test/support/SceneBatch.h) applies the same
+1,024 local transforms as `nested` in one call. It stages each affected
+subtree once and publishes only the final pose. Each rectangle therefore
+receives one world transform update instead of four. The [scene design
+notes](scene-graph.md#scene-storage-and-edits) cover validation and rollback.
+
+We ran all eight cases together on the Windows machine above. The table
+uses **only these new runs**, with three runs per backend and 24 blocks
+per view count. Times are median microseconds per frame. Edit includes
+filling the reusable batch buffer. Completed includes the final GPU wait.
+Saved is the median of `nested` minus `batched` within each matching block.
+
+| Backend | Views | Nested edit | Batched edit | Nested completed | Batched completed | Saved per frame |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Direct3D 12 | 1 | 1,034.3 | 308.7 | 1,399.4 | 677.4 | 722.1 |
+| Direct3D 12 | 2 | 1,057.0 | 315.3 | 1,533.8 | 838.5 | 736.3 |
+| Vulkan | 1 | 1,046.5 | 315.8 | 1,361.4 | 640.7 | 734.7 |
+| Vulkan | 2 | 1,053.0 | 317.5 | 1,452.5 | 730.7 | 710.7 |
+
+Batching reduced both edit time and completed frame time in every pair.
+Both paths issued one draw and uploaded 3 MiB per view. In the two-view
+case, batching saved 742.8 µs of edit time on Direct3D 12 and 732.1 µs
+on Vulkan. The two panes matched the single outer-group motion pixel for
+pixel on each backend.
+
+When one outer transform already expresses the motion, `groups` remains
+the cheaper way to edit this scene. The batch took an extra 25.1 µs of
+edit time on Direct3D 12 and 29.3 µs on Vulkan in the two-view comparison.
+The prototype clears a lookup table sized to the scene's slots and checks
+each changed node's ancestors. These dense runs leave the cost of sparse
+or disjoint edits open. The prototype is available only in native static
+test builds.
+
 ## What to investigate next
 
 1. **Repeated edits.** Where the final pose is known, apply it once.
    [Scene edits](../src/scene/Scene.cpp) currently revisit descendants
-   after each parent change. A batch prototype would be worth testing
-   for applications that need independent edits at several levels.
+   after each parent change. Compare the batch with ordinary edits as the
+   fraction of moving nodes and the overlap between their subtrees vary.
 2. **Shared uploads.** A second view adds a full copy of every changed
    range. A shared buffer could save 3 MiB per dense frame here. The
    measured time also includes a second draw and different pixel coverage,
@@ -159,11 +199,17 @@ no consistent evidence that adding a view speeds up these cases.
    geometry before adding visibility tracking. Keep painter order and
    validate a returning tile when the camera moves.
 
+## Correctness checks
+
 The [scene regression](../test/SceneRendering.test.cpp) compares two
 overlapping layers with a flat reference through camera motion and nested
 edits. The [workload tests](../test/SceneWorkload.test.cpp) check page
-sizes, visible panes, restoration and identical final pixels for the two
-dense motions. Run them with the matching GPU preset after building
+sizes, visible panes, restoration and identical final pixels for all three
+dense motions. They also repeat the same pose and require zero uploads.
+The [batch tests](../test/SceneBatch.test.cpp) cover invalid input, overflow,
+allocation failure, retries and edits that cancel each other out.
+
+Run the checks with the matching unit and GPU presets after building
 `fungl-tests` and `fungl-allocation-tests`, filtering with
-`-R 'GPU_(Scene\.TwoViewsReuse|SceneWorkload\.)'`. All three tests passed
-on both Direct3D 12 and Vulkan.
+`-R 'UNIT_SceneBatch\.'` and
+`-R 'GPU_(Scene\.TwoViewsReuse|SceneWorkload\.|SceneBatch\.)'`, respectively.

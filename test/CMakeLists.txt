@@ -102,6 +102,9 @@ else()
 
         # Collect timings on demand, outside the pass/fail test suite.
         if(NOT CMAKE_CROSSCOMPILING)
+            # Keep the transform batch prototype in the native static test build.
+            target_compile_definitions(fungl_scene PRIVATE FUNGL_SCENE_BATCH_TESTS)
+            target_include_directories(fungl_scene PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/support")
             add_executable(fungl-scene-benchmark benchmark/main.cpp benchmark/SceneWorkload.cpp)
             target_link_libraries(fungl-scene-benchmark PRIVATE fungl::scene)
             target_include_directories(fungl-scene-benchmark PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
@@ -117,6 +120,9 @@ else()
             WindowAllocation.test.cpp
         )
         target_link_libraries(fungl-allocation-tests PRIVATE fungl::scene fungl-test-effect)
+        if(TARGET fungl-scene-benchmark)
+            target_sources(fungl-allocation-tests PRIVATE SceneBatch.test.cpp)
+        endif()
         set(allocation_targets fungl-allocation-tests)
 
         if(APPLE)

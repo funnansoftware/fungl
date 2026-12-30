@@ -4,9 +4,9 @@
 with `--target sceneeditor`. Drag the sticker with one finger, add another
 to pinch and rotate, then lift either finger and keep dragging.
 
-**Next game investigation** — The [multi-view results](multi-view-scene-benchmark.md#windows-results)
-favor testing batched scene edits first. Compare a prototype with the
-existing nested edits and check that both views still produce the same pixels.
+**Next game investigation** — Try the [transform batch prototype](multi-view-scene-benchmark.md#batched-transform-prototype)
+with sparse edits and independent branches. Measure where ordinary edits
+are cheaper before considering a public API.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
@@ -285,8 +285,12 @@ the pinned `emsdk` submodule.
   paired block. The [pixel tests](../test/SceneRendering.test.cpp)
   check painter order and the [workload tests](../test/SceneWorkload.test.cpp)
   check sparse updates and equivalent motion. Add shader inputs only
-  for a demonstrated effect beyond the
-  [current shader API](shaders.md).
+  for a demonstrated effect beyond the [current shader API](shaders.md).
+- [x] **[Batched transform prototype](multi-view-scene-benchmark.md#batched-transform-prototype).**
+  Native static test builds can apply all 1,024 nested edits in one call.
+  [Batch tests](../test/SceneBatch.test.cpp) check validation, failure
+  recovery and retention of unchanged geometry. The two-view workload
+  checks the moved and restored pixels against ordinary edits.
 
 ## 3. Application readiness
 

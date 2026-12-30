@@ -62,7 +62,7 @@ GPU_TEST(SceneWorkload, SparseEditsUploadOneTilePerCopyAndReachOnlyTheVisiblePan
     }
 }
 
-GPU_TEST(SceneWorkload, GroupAndNestedEditsProduceTheSameMotion)
+GPU_TEST(SceneWorkload, GroupNestedAndBatchedEditsProduceTheSameMotion)
 {
     auto world = SceneWorkload::create();
     auto target = fungl::RenderTexture::create(SceneWorkload::Extent);
@@ -71,10 +71,31 @@ GPU_TEST(SceneWorkload, GroupAndNestedEditsProduceTheSameMotion)
     const auto groups = Frame(*world, *target, Motion::Groups, 0);
     ASSERT_TRUE(initial && groups);
     EXPECT_FALSE(std::ranges::equal(initial->pixels(), groups->pixels()));
-    const auto restored = Frame(*world, *target, Motion::Groups, 1);
-    ASSERT_TRUE(restored);
-    EXPECT_TRUE(std::ranges::equal(initial->pixels(), restored->pixels()));
-    const auto nested = Frame(*world, *target, Motion::Nested, 0);
-    ASSERT_TRUE(nested);
-    EXPECT_TRUE(std::ranges::equal(groups->pixels(), nested->pixels()));
+    const auto full = test::LastRenderStats(*target);
+    ASSERT_GT(full.uploadBytes, 0UZ);
+    const auto reset = Frame(*world, *target, Motion::Groups, 1);
+    ASSERT_TRUE(reset);
+    EXPECT_TRUE(std::ranges::equal(initial->pixels(), reset->pixels()));
+
+    for (const auto motion : {Motion::Nested, Motion::Batched})
+    {
+        SCOPED_TRACE(motion == Motion::Nested ? "nested" : "batched");
+        const auto moved = Frame(*world, *target, motion, 0);
+        ASSERT_TRUE(moved);
+        EXPECT_TRUE(std::ranges::equal(groups->pixels(), moved->pixels()));
+        const auto stats = test::LastRenderStats(*target);
+        EXPECT_EQ(stats.draws, 2UZ);
+        EXPECT_EQ(stats.uploads, full.uploads);
+        EXPECT_EQ(stats.uploadBytes, full.uploadBytes);
+
+        // Writing the same local transforms again must leave the retained geometry reusable.
+        const auto repeated = Frame(*world, *target, motion, 0);
+        ASSERT_TRUE(repeated);
+        EXPECT_TRUE(std::ranges::equal(groups->pixels(), repeated->pixels()));
+        EXPECT_EQ(test::LastRenderStats(*target).uploads, 0UZ);
+
+        const auto restored = Frame(*world, *target, motion, 1);
+        ASSERT_TRUE(restored);
+        EXPECT_TRUE(std::ranges::equal(initial->pixels(), restored->pixels()));
+    }
 }

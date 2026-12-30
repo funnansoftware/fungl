@@ -3,6 +3,7 @@
 auto SceneWorkload::create() -> std::expected<SceneWorkload, fungl::Error>
 {
     SceneWorkload world;
+    world.edits_.reserve(Tiles * Tiles * Depth);
     constexpr std::size_t cells = 8;
     constexpr auto pitch = Pane / (Tiles * cells);
     constexpr fungl::Size size{.width = pitch - 1, .height = pitch - 1};
@@ -60,7 +61,20 @@ auto SceneWorkload::edit(Motion motion, std::size_t frame) -> std::expected<void
         return scene_.setTransform(tile.front(), {.tx = step});
     }
 
-    // Both workloads produce the same picture. Nested edits visit each tile's leaves four times.
+    // Include preparation in the timing. Submit the same local transforms in the same order as Nested.
+    if (motion == Motion::Batched)
+    {
+        edits_.clear();
+
+        for (const auto group : groups_ | std::views::join)
+        {
+            edits_.push_back({.id = group, .local = {.tx = step}});
+        }
+
+        return test::SetTransforms(scene_, edits_);
+    }
+
+    // All three dense motions produce the same picture. Nested visits each tile's leaves four times.
     const auto levels = motion == Motion::Nested ? Depth : 1UZ;
     const float distance = motion == Motion::Nested ? step : step * Depth;
 

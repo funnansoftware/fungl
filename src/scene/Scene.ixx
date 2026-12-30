@@ -6,6 +6,11 @@ import :node_id;
 import :node_info;
 import :pick;
 
+namespace fungl::detail
+{
+    struct SceneTestAccess;
+}
+
 export namespace fungl::scene
 {
     class Scene
@@ -74,6 +79,7 @@ export namespace fungl::scene
         [[nodiscard]] auto renderList() const noexcept -> const RenderList&;
 
     private:
+        friend struct detail::SceneTestAccess;
         struct State;
 
         [[nodiscard]] auto checkGroup(NodeId group, std::string_view operation) const -> std::expected<void, Error>;

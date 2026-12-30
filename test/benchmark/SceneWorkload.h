@@ -1,5 +1,7 @@
 #pragma once
 
+#include "support/SceneBatch.h"
+
 import std;
 import fungl;
 import fungl.scene;
@@ -17,7 +19,8 @@ public:
         Center,
         Corner,
         Groups,
-        Nested
+        Nested,
+        Batched
     };
 
     [[nodiscard]] static auto create() -> std::expected<SceneWorkload, fungl::Error>;
@@ -33,5 +36,6 @@ private:
 
     fungl::scene::Scene scene_;
     std::array<Chain, Tiles * Tiles> groups_;
+    std::vector<test::TransformEdit> edits_;
     float pan_{};
 };

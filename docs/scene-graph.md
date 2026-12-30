@@ -713,9 +713,15 @@ effective visibility changes can still cause the [renderer](hybrid-retained-rend
 to repack the entire list on the next draw. Scenes without view overrides
 skip view resolution entirely.
 
-Keep staging and validation together so a future batch can resolve overlapping subtrees
-once. Any batch should return one fallible result and retain the old local values until
-the whole batch succeeds.
+The [transform batch prototype](multi-view-scene-benchmark.md#batched-transform-prototype)
+uses the same staging and commit steps. In native static test builds,
+[`test::SetTransforms`](../test/support/SceneBatch.h) checks every ID and local
+matrix, then uses the last local value for each node. It stages the highest
+changed nodes and walks their descendants once. Only the final world transforms
+must be finite, so a child edit can prevent overflow from a parent edit in the
+same batch. Until all checks and scratch allocations succeed, the scene and
+retained list keep their previous values. The public API still resolves each
+edit immediately.
 
 Pass the original concrete `Drawable` straight to
 [`RenderList::add` or `update`](../src/RenderList.ixx). This preserves compact captures
