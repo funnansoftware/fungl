@@ -81,6 +81,8 @@ namespace fungl
         std::vector<Entry> entries;
         detail::RenderSlots slots;
         std::shared_ptr<detail::RenderSnapshot> current;
+        EdgeMode edges{EdgeMode::Hard};
+        bool inheritsCurveEdges{};
         // Page storage from the last discarded layout. No frame or window refers to this snapshot.
         std::shared_ptr<detail::RenderSnapshot> recycled;
         std::vector<std::size_t> dirty;
@@ -168,6 +170,7 @@ namespace fungl
         {
             auto result = recycled ? std::exchange(recycled, {}) : std::make_shared<detail::RenderSnapshot>();
             auto layout = std::make_shared<detail::RenderSnapshot::Layout>();
+            inheritsCurveEdges = false;
             dirty.clear();
             dirty.reserve(std::size(entries));
             slots.inOrder(
@@ -183,7 +186,14 @@ namespace fungl
                         // Remember the order relative to the first geometry error.
                         entry.afterError = !layout->status;
                         entry.offset = layout->count;
-                        layout->append(entry.geometry);
+                        inheritsCurveEdges |= entry.geometry.inheritsCurveEdges();
+
+                        if (edges == EdgeMode::Smooth)
+                        {
+                            entry.geometry.prepareSmooth();
+                        }
+
+                        layout->append(entry.geometry.selected(edges));
                     }
                 });
 
@@ -226,7 +236,7 @@ namespace fungl
             for (const auto position : dirty)
             {
                 const auto& entry = entries[position];
-                current->prepare(entry.offset, entry.geometry.count());
+                current->prepare(entry.offset, entry.geometry.selected(edges).count());
             }
         }
 
@@ -239,7 +249,8 @@ namespace fungl
             for (const auto position : positions)
             {
                 const auto& entry = entries[position];
-                const auto count = entry.geometry.count();
+                const auto& geometry = entry.geometry.selected(edges);
+                const auto count = geometry.count();
                 std::size_t first = 0;
 
                 while (first < count)
@@ -248,14 +259,21 @@ namespace fungl
                     const auto pageOffset = offset % pageSize;
                     const auto length = std::min(count - first, pageSize - pageOffset);
                     const auto destination = std::span{*result.pages[offset / pageSize]}.subspan(pageOffset, length);
-                    entry.geometry.write(destination, first, entry.transform);
+                    geometry.write(destination, first, entry.transform);
                     first += length;
                 }
             }
         }
 
-        [[nodiscard]] auto snapshot() -> std::shared_ptr<const detail::RenderSnapshot>
+        [[nodiscard]] auto snapshot(EdgeMode mode) -> std::shared_ptr<const detail::RenderSnapshot>
         {
+            if (edges != mode && inheritsCurveEdges)
+            {
+                invalidateLayout();
+            }
+
+            edges = mode;
+
             if (current && std::empty(dirty))
             {
                 return current;
@@ -373,7 +391,7 @@ namespace fungl
     {
         // At subnormal radii a skipped edge can join opposite signed zeros.
         // Preserve both original endpoints in that case.
-        if (object.outline.visible() || object.radius < std::numeric_limits<float>::min())
+        if (object.edges == EdgeMode::Smooth || object.outline.visible() || object.radius < std::numeric_limits<float>::min())
         {
             return capture<Circle>(object);
         }
@@ -384,6 +402,8 @@ namespace fungl
 
         if (segments > 0)
         {
+            fan.inheritedRadius = object.edges ? 0 : object.radius;
+
             if (state_)
             {
                 fan.contour = std::exchange(state_->spareContour, {});
@@ -451,16 +471,25 @@ namespace fungl
             return result;
         }
 
+        const auto edges = state_->edges;
+
+        if (state_->current && state_->entries[position].visible && edges == EdgeMode::Smooth)
+        {
+            geometry.prepareSmooth();
+        }
+
         auto& entry = state_->entries[position];
 
         // Replacing a failed capture can fix a layout even when both captures are empty.
-        if (state_->current && entry.visible && (!state_->current->layout->status || !entry.geometry.sameLayout(geometry)))
+        if (state_->current && entry.visible
+            && (!state_->current->layout->status || !entry.geometry.selected(edges).sameLayout(geometry.selected(edges))))
         {
             state_->invalidateLayout();
         }
         else
         {
             state_->markDirty(position);
+            state_->inheritsCurveEdges |= entry.visible && geometry.inheritsCurveEdges();
         }
 
         static_assert(std::is_nothrow_move_assignable_v<detail::RenderGeometry>);
@@ -754,7 +783,8 @@ namespace fungl
                 }
 
                 const auto& entry = state_->entries[position];
-                ordering.add(entry.offset, entry.geometry.count(), entry.geometry.materials(), candidate.beginsRun);
+                const auto& geometry = entry.geometry.selected(base.edges);
+                ordering.add(entry.offset, geometry.count(), geometry.materials(), candidate.beginsRun);
             }
 
             ordering.apply(schedule, layout->count, layout->materials);
@@ -765,8 +795,8 @@ namespace fungl
         return plan.schedule;
     }
 
-    auto RenderList::snapshot() const -> std::shared_ptr<const detail::RenderSnapshot>
+    auto RenderList::snapshot(EdgeMode edges) const -> std::shared_ptr<const detail::RenderSnapshot>
     {
-        return state_ ? state_->snapshot() : nullptr;
+        return state_ ? state_->snapshot(edges) : nullptr;
     }
 }

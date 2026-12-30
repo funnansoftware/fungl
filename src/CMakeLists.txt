@@ -82,6 +82,7 @@ endif()
 target_sources(${PROJECT_NAME} PUBLIC
     FILE_SET cxx_modules TYPE CXX_MODULES FILES
         AnimationMode.ixx
+        Arc.ixx
         AssetLoader.ixx
         BlendMode.ixx
         Bounds.ixx

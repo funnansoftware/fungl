@@ -36,12 +36,27 @@ UNIT_TEST_F(Ellipse, FillsAClosedCurveWithIndependentRadii)
     }
 }
 
+UNIT_TEST_F(Ellipse, SmoothFillAndOutlineShareOneQuadAtTheOuterBounds)
+{
+    constexpr fungl::Ellipse ellipse{
+        .center = {.x = 2.25F, .y = -4}, .radiusX = 20, .radiusY = 5.5F, .outline = {.thickness = 0.5F}, .edges = fungl::EdgeMode::Smooth};
+    list_.draw(ellipse);
+    ASSERT_EQ(std::size(list_.triangles()), 2U);
+
+    for (const auto& vertex : list_.triangles() | std::views::join)
+    {
+        EXPECT_FLOAT_EQ(std::abs(vertex.x - ellipse.center.x), ellipse.radiusX);
+        EXPECT_FLOAT_EQ(std::abs(vertex.y - ellipse.center.y), ellipse.radiusY);
+    }
+}
+
 UNIT_TEST_F(Ellipse, IgnoresInvalidDimensionsAndCoordinates)
 {
     constexpr float validRadius = 5;
     list_.draw(fungl::Ellipse{.radiusX = validRadius, .radiusY = 0});
     list_.draw(fungl::Ellipse{.radiusX = -1, .radiusY = validRadius});
     list_.draw(fungl::Ellipse{.radiusX = validRadius, .radiusY = std::numeric_limits<float>::infinity()});
+    list_.draw(fungl::Ellipse{.radiusX = validRadius, .radiusY = 0, .edges = fungl::EdgeMode::Smooth});
     list_.draw(fungl::Ellipse{.center = {.x = std::numeric_limits<float>::quiet_NaN(), .y = 0}, .radiusX = validRadius, .radiusY = validRadius});
     EXPECT_TRUE(std::empty(list_.triangles()));
 }

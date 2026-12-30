@@ -20,7 +20,7 @@ GPU_TEST(Shader, LimitsParameterBlocksToThePortableUniformRange)
     EXPECT_EQ(oversized.error().code, fungl::ErrorCode::ShaderCreationFailed);
 }
 
-GPU_TEST(Shader, CustomFillAcceptsHardLinesAndRejectsAnalyticCoverage)
+GPU_TEST(Shader, CustomFillAcceptsHardMeshesAndRejectsAnalyticCoverage)
 {
     constexpr fungl::Size size{.width = 8, .height = 2};
     auto target = fungl::RenderTexture::create(size);
@@ -51,6 +51,18 @@ GPU_TEST(Shader, CustomFillAcceptsHardLinesAndRejectsAnalyticCoverage)
     std::ignore = retained.add(line);
     check(line);
     check(retained);
+
+    constexpr fungl::Circle circle{.radius = 16};
+    retained.clear();
+    std::ignore = retained.add(circle);
+    check(circle);
+    check(retained);
+
+    constexpr fungl::Arc arc{.radius = 4, .sweepAngle = 90};
+    target->draw(arc, {.shader = *binding});
+    const auto rejected = target->display();
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code, fungl::ErrorCode::IncompatibleShader);
 }
 
 GPU_TEST(Shader, SceneBindingSurvivesClosingTheWindowThatCreatedIt)

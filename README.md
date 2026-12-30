@@ -1202,8 +1202,10 @@ immediately, so you can reuse or change a shape before presenting it.
   flat ends by default. Its `thickness` defaults to 1 and is centered on the segment.
 - `Circle` fills the area around `center` up to `radius`.
 - `Ellipse` uses `center` and separate horizontal and vertical radii
-  (`radiusX` and `radiusY`). Both curved shapes use more segments as the
-  radius grows, up to 1,024 around the perimeter.
+  (`radiusX` and `radiusY`). With hard edges, both shapes use more segments
+  as the radius grows, up to 1,024 around the perimeter.
+- [`Arc`](#smooth-circles-ellipses-and-arcs) draws a circular stroke from
+  `startAngle` through a signed `sweepAngle` in degrees.
 - `Rectangle` takes a top-left position, an integer `Size` and a fill color.
   Set `radius` in window units to round all four corners. The radius
   defaults to zero and is capped at half the shorter side. Negative and
@@ -1244,12 +1246,13 @@ window->draw(fungl::Line{
 });
 ```
 
-The renderer checks the line's `edges` first, then the draw state, then
+For lines, circles, ellipses and arcs the renderer checks the shape's
+`edges` first, then the draw state, then
 the nearest enclosing scope with an explicit setting. With no setting,
 edges are hard. You can also use
 `window->draw(line, {.edges = fungl::EdgeMode::Smooth})`. A `RenderList` or
 scene resolves inherited edges on each draw, so two views can render the
-same capture differently. Other shapes keep their existing edges.
+same capture differently.
 
 - `StrokeUnits::Local` scales the stroke and caps with the geometry.
   `StrokeUnits::Pixels` measures thickness in physical target pixels after
@@ -1263,6 +1266,41 @@ same capture differently. Other shapes keep their existing edges.
 - Smooth edges, round caps and pixel widths use the built-in shape shader.
   See [custom shader compatibility](docs/shaders.md#fragment-shaders) and
   the [line benchmark](docs/instrument-antialiasing.md#smooth-lines).
+
+### Smooth circles, ellipses and arcs
+
+Set `edges` on a shape, a draw or a whole instrument. A smooth circle or
+ellipse uses one quad regardless of zoom. Its fill and inward outline share
+the covered area of each pixel, even when both colors are translucent.
+
+```cpp
+const fungl::RenderScope smooth{*window, {.edges = fungl::EdgeMode::Smooth}};
+constexpr fungl::Point center{240, 180};
+window->draw(fungl::Circle{
+    .center = center, .radius = 140, .color = {0, 0.1f, 0.08f},
+    .outline = {.color = {0, 1, 0.6f, 0.6f}, .thickness = 0.75f},
+});
+window->draw(fungl::Ellipse{
+    .center = {278.5f, 152}, .radiusX = 12, .radiusY = 5,
+    .color = {0, 1, 0.6f, 0.4f},
+});
+window->draw(fungl::Arc{
+    .center = center, .radius = 118, .startAngle = -120, .sweepAngle = 60,
+    .thickness = 1.5f, .color = {0, 1, 0.6f},
+    .cap = fungl::LineCap::Round, .units = fungl::StrokeUnits::Pixels,
+});
+```
+
+Zero degrees points right. Positive sweeps turn clockwise and negative
+sweeps turn counterclockwise. A sweep of at least one turn in either
+direction draws one closed ring without caps. A zero sweep, nonpositive
+radius or nonpositive thickness draws nothing.
+
+An arc is centered on its radius. It uses the same thickness, cap and
+unit defaults as a line. Use a full-turn arc for a ring that stays one
+physical pixel wide as the camera zooms. Arc geometry and scene bounds
+use the enclosing square for the whole ring, including room for the caps.
+All arcs and smooth curves use the [built-in shader](docs/shaders.md#fragment-shaders).
 
 ### Outlines
 

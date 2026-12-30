@@ -196,7 +196,7 @@ namespace fungl
         }
         else if constexpr (std::same_as<T, Circle>)
         {
-            if (!object.outline.visible())
+            if (!object.outline.visible() && object.edges != EdgeMode::Smooth)
             {
                 emitProjected(list, Ellipse{object.center, object.radius, object.radius, object.color, {}}, transform);
                 return;
@@ -204,7 +204,7 @@ namespace fungl
         }
         else if constexpr (std::same_as<T, Ellipse>)
         {
-            if (!object.outline.visible())
+            if (!object.outline.visible() && object.edges != EdgeMode::Smooth)
             {
                 const int segments = object.segmentCount();
 
@@ -319,7 +319,7 @@ namespace fungl
             return;
         }
 
-        auto snapshot = list.snapshot();
+        auto snapshot = list.snapshot(state.edges);
         auto views = list.schedule(state);
         surface->pending.append(std::move(snapshot), state.transform, state.clip, std::move(views));
     }

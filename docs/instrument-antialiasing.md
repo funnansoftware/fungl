@@ -1,7 +1,9 @@
 # Anti-aliasing for cockpit instruments
 
-[Smooth lines](#smooth-lines) now use analytic coverage in the built-in
-renderer. The original panel comparison below also includes prototype rings.
+[Smooth lines](#smooth-lines), [circles, ellipses and arcs](../README.md#smooth-circles-ellipses-and-arcs)
+now use analytic coverage in the built-in renderer. The original panel
+comparison below measured prototype rings. The [curve rendering tests](../test/CurveRendering.test.cpp)
+exercise the public shapes separately.
 
 **The analytic prototype gave the best image quality on this panel.**
 It produced the smallest image and motion errors at all three sizes on
@@ -10,9 +12,8 @@ on Direct3D 12 and 29.88 µs on Vulkan** per completed frame. The existing
 shape path took 48.26 and 49.09 µs. Those figures include recording and
 submitting the strokes. They exclude the game simulation, text and presentation.
 
-The [roadmap](roadmap.md#instrument-rendering-and-layout) keeps the next step
-small. Test partial arcs, different stroke widths, translucent crossings and
-joins under zoom before choosing a general vector API. Keep coverage fringes
+The [roadmap](roadmap.md#instrument-rendering-and-layout) calls for checking
+Metal and WebGPU before choosing a default. Keep coverage fringes
 as a candidate for arbitrary paths, where a closed-form distance may be harder
 to compute. A 4× multisampled target is also useful for existing triangle
 geometry that has no shape-specific shader.
