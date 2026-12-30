@@ -177,55 +177,87 @@ GPU_TEST_F(EditorInput, CandidatePlacementFollowsTheVisibleCompositionAndFocus)
 
 namespace
 {
-    auto ExpectPreview(const fungl::Image& composing, const fungl::Image& selected, const fungl::Image& committed, fungl::Size window) -> void
+    constexpr int First = 112;
+    constexpr int Cell = 12;
+    constexpr int AboveText = 70;
+    constexpr int Underline = 89;
+    constexpr int Last = First + (3 * Cell);
+    constexpr int Middle = First + Cell + (Cell / 2);
+
+    auto ExpectMatchingText(const fungl::Image& composing, const fungl::Image& committed, const auto& pixel) -> void
     {
-        constexpr int first = 112;
-        constexpr int cell = 12;
         constexpr int inset = 72;
         constexpr int bottom = 86;
-        constexpr int aboveText = 70;
-        constexpr int underline = 89;
-        constexpr int caret = first + (2 * cell);
-        constexpr int last = first + (3 * cell);
-        constexpr int middle = first + cell + (cell / 2);
-        ASSERT_TRUE(window.width >= last && window.height > underline);
-
-        const auto pixel = [&](const fungl::Image& image, int x, int y)
-        { return image.getPixel(x * image.size().width / window.width, y * image.size().height / window.height).value(); };
+        constexpr int caret = First + (2 * Cell);
 
         // Compare the glyph and displaced suffix, skipping the blinking caret.
         const auto matches = [&](int row)
         {
             const auto same = [&](int column) { return pixel(composing, column, row) == pixel(committed, column, row); };
-            return std::ranges::all_of(std::views::iota(first, caret - 2), same) && std::ranges::all_of(std::views::iota(caret, last), same);
+            return std::ranges::all_of(std::views::iota(First, caret - 2), same) && std::ranges::all_of(std::views::iota(caret, Last), same);
         };
         EXPECT_TRUE(std::ranges::all_of(std::views::iota(inset, bottom), matches));
-        EXPECT_NE(pixel(composing, middle, underline), pixel(committed, middle, underline));
-        EXPECT_NE(pixel(selected, middle, aboveText), pixel(composing, middle, aboveText));
+        const auto background = pixel(composing, Middle, AboveText);
+        const auto hasInk = [&](int row)
+        {
+            return std::ranges::any_of(std::views::iota(First + Cell, caret - 2),
+                                       [&](int column) { return pixel(composing, column, row) != background; });
+        };
+        EXPECT_TRUE(std::ranges::any_of(std::views::iota(inset, bottom), hasInk));
+    }
+
+    auto ExpectPreview(const fungl::Image& composing, const fungl::Image& selected, const fungl::Image& committed, fungl::Size window) -> void
+    {
+        ASSERT_TRUE(window.width >= Last && window.height > Underline);
+        const auto pixel = [&](const fungl::Image& image, int x, int y)
+        { return image.getPixel(x * image.size().width / window.width, y * image.size().height / window.height).value(); };
+
+        ExpectMatchingText(composing, committed, pixel);
+        EXPECT_NE(pixel(composing, Middle, Underline), pixel(committed, Middle, Underline));
+        EXPECT_NE(pixel(selected, Middle, AboveText), pixel(composing, Middle, AboveText));
+        EXPECT_EQ(pixel(selected, Middle + Cell, AboveText), pixel(composing, Middle + Cell, AboveText));
+        EXPECT_EQ(pixel(composing, Middle + Cell, Underline), pixel(committed, Middle + Cell, Underline));
+    }
+
+    auto CheckPreview(const std::filesystem::path& font, const fungl::EventTextEditing& selection, std::string_view reference) -> void
+    {
+        auto window = fungl::Window::create({.enableScreenshots = true});
+        ASSERT_TRUE(window);
+        const auto size = window->size();
+        ASSERT_TRUE(size);
+        View view{"sample"};
+        ASSERT_TRUE(view.loadFont(font));
+        Document document{"AZ"};
+        document.right();
+        const auto frame = [&] { return view.redraw(*window, document).and_then([&] { return window->capture(); }); };
+        view.compose(document, selection);
+        const auto selected = frame();
+        view.compose(document, {.text = selection.text});
+        const auto composing = frame();
+        EXPECT_EQ(document.line({}, std::string_view::npos), "AZ");
+        view.compose(document, {});
+        document.insert(reference);
+        view.reveal(document);
+        const auto committed = frame();
+        ASSERT_TRUE(selected && composing && committed);
+        ExpectPreview(*composing, *selected, *committed, *size);
     }
 }
 
 GPU_TEST(EditorComposition, DisplaysThePreviewInlineBeforeInsertingItOnce)
 {
-    auto window = fungl::Window::create({.enableScreenshots = true});
-    ASSERT_TRUE(window);
-    const auto size = window->size();
-    ASSERT_TRUE(size);
-    View view{"sample"};
-    ASSERT_TRUE(view.loadFont(test::FontPath()));
-    Document document{"AZ"};
-    document.right();
-    const auto frame = [&] { return view.redraw(*window, document).and_then([&] { return window->capture(); }); };
     constexpr auto text = "\xC3\xA9";
-    view.compose(document, {.text = text, .start = 0, .length = 1});
-    const auto selected = frame();
-    view.compose(document, {.text = text, .start = 1});
-    const auto composing = frame();
-    EXPECT_EQ(document.line({}, std::string_view::npos), "AZ");
-    view.compose(document, {});
-    document.insert(text);
-    view.reveal(document);
-    const auto committed = frame();
-    ASSERT_TRUE(selected && composing && committed);
-    ExpectPreview(*composing, *selected, *committed, *size);
+    CheckPreview(test::FontPath(), {.text = text, .start = 0, .length = 1}, text);
+}
+
+GPU_TEST(EditorComposition, SelectingOnlyTheJoinerHighlightsOneBitmapCellForTheWholeEmoji)
+{
+    constexpr auto emoji = "\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x92\xBB";
+    CheckPreview({}, {.text = emoji, .start = 1, .length = 1}, "?");
+}
+
+GPU_TEST(EditorComposition, SelectingTheCombiningAccentHighlightsOneCellWithALoadedFont)
+{
+    constexpr auto accent = "e\xCC\x81";
+    CheckPreview(test::FontPath(), {.text = accent, .start = 1, .length = 1}, accent);
 }

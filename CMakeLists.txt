@@ -6,6 +6,10 @@ option(BUILD_ENABLE_TESTS "Build fungl tests" OFF)
 option(BUILD_ENABLE_COVERAGE "Instrument fungl and its tests for LLVM coverage" OFF)
 option(BUILD_ENABLE_PAGE_CULLING "Enable experimental per-view culling of retained geometry" OFF)
 
+if(BUILD_ENABLE_EXAMPLES)
+    list(APPEND VCPKG_MANIFEST_FEATURES examples)
+endif()
+
 if(BUILD_ENABLE_TESTS)
     list(APPEND VCPKG_MANIFEST_FEATURES tests)
 endif()
@@ -30,6 +34,7 @@ add_subdirectory(src/scene EXCLUDE_FROM_ALL)
 include(fungl_stage_runtime)
 
 if(BUILD_ENABLE_EXAMPLES)
+    find_package(utf8proc CONFIG REQUIRED)
     add_subdirectory(example)
 endif()
 

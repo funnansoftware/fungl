@@ -1623,8 +1623,9 @@ Keep a label across frames and change its owning `std::string` with assignment,
 latest contents. Moving, scaling or recoloring a label reuses the same glyphs.
 For a large document, put the visible text in the drawable. Loaded fonts reuse
 unchanged lines across edits and scrolling.
-The [Text Editor example](example/README.md#text-editor) measures editing and
-drawing time on a 100,000-line sample or a file of your choice.
+The [Text Editor example](example/README.md#text-editor) moves and deletes
+one grapheme cluster at a time. It measures editing and drawing time on a
+100,000-line sample or a file of your choice.
 
 ### Loading a font
 
@@ -2051,9 +2052,10 @@ open an SDL assertion dialog. Set the environment variable `SDL_LOGGING=gpu=warn
 to see warnings too, including one if the layers are missing. Measure performance
 in a Release build.
 
-The default build includes all [examples](example/README.md). To skip
-them, add `-DBUILD_ENABLE_EXAMPLES=OFF` when configuring a preset. You can
-build the examples with or without tests.
+The default build includes all [examples](example/README.md) and installs
+`utf8proc` for Text Editor through vcpkg. To skip the examples and this
+dependency, add `-DBUILD_ENABLE_EXAMPLES=OFF` when configuring a preset.
+You can build the examples with or without tests.
 
 The `fungl` target builds a static library by default. Set `BUILD_SHARED_LIBS=ON`
 when configuring a native build to select shared libraries. Both variants

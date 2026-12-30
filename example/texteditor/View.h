@@ -38,6 +38,12 @@ private:
         double offset;
     };
 
+    struct Glyph
+    {
+        std::size_t column;
+        std::string_view text;
+    };
+
     std::string name_;
     fungl::Size size_{};
     std::size_t top_{};
@@ -53,6 +59,7 @@ private:
     bool areaDirty_{true};
     std::optional<fungl::Viewport> lastCaret_;
     std::optional<fungl::Text> glyph_;
+    std::vector<Glyph> glyphs_;
     std::vector<fungl::Text> lines_;
     std::vector<fungl::Text> numbers_;
     fungl::Text title_;
@@ -69,7 +76,8 @@ private:
     [[nodiscard]] auto lastTop(const Document& document) const -> std::size_t;
     [[nodiscard]] auto thumb(const Document& document) const -> Thumb;
     [[nodiscard]] auto updateTextInputArea(fungl::Window& window, const std::optional<fungl::Viewport>& caret) -> std::expected<void, fungl::Error>;
-    [[nodiscard]] auto drawComposition(fungl::Window& window, const Document& document, int y, fungl::Text& line) const
+    auto appendCells(fungl::Text& line, std::string_view text) -> void;
+    [[nodiscard]] auto drawComposition(fungl::Window& window, const Document& document, int y, fungl::Text& line)
         -> std::expected<void, fungl::Error>;
     auto drawLine(fungl::Window& window, fungl::Text& line, int y) -> void;
     auto drawBars(fungl::Window& window, const Document& document) -> void;

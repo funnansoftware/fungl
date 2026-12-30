@@ -1,6 +1,7 @@
 #include "View.h"
 
 #include "Document.h"
+#include "Grapheme.h"
 
 namespace
 {
@@ -85,9 +86,30 @@ auto View::compose(const Document& document, const fungl::EventTextEditing& upda
     // Keep the preview on a single line without changing the committed document.
     preedit_ = update.text;
     std::ranges::replace_if(preedit_, [](unsigned char byte) { return byte < ' '; }, ' ');
-    preeditWidth_ = Document::width(preedit_);
-    cursor_ = std::min(update.start.value_or(preeditWidth_), preeditWidth_);
-    selected_ = update.start ? std::min(update.length, preeditWidth_ - cursor_) : 0;
+    // IME offsets count code points. Round a cursor forward and expand a selection to whole cells.
+    const auto start = update.start.value_or(std::string_view::npos);
+    const auto end = start + std::min(update.length, std::string_view::npos - start);
+    std::string_view remaining = preedit_;
+    std::size_t index{};
+    cursor_ = 0;
+    selected_ = 0;
+
+    while (index < end && !std::empty(remaining))
+    {
+        index += TakeGrapheme(remaining).codePoints;
+
+        if (index <= start || update.length == 0)
+        {
+            ++cursor_;
+        }
+        else
+        {
+            ++selected_;
+        }
+    }
+
+    preeditWidth_ = cursor_ + selected_ + Document::width(remaining);
+
     // Cancelling while reading another page should not jump back to the caret.
     if (composing() || (document.caret().row >= top_ && document.caret().row - top_ < page()))
     {
@@ -392,7 +414,36 @@ auto View::drawBars(fungl::Window& window, const Document& document) -> void
     Label(window, timing_, std::max(edge, timingX), statusY, Mint);
 }
 
-auto View::drawComposition(fungl::Window& window, const Document& document, int y, fungl::Text& line) const -> std::expected<void, fungl::Error>
+auto View::appendCells(fungl::Text& line, std::string_view text) -> void
+{
+    if (IsPlainAscii(text))
+    {
+        line.text += text;
+        return;
+    }
+
+    // Give the bitmap layout one character per cell, even when a font draws the cluster separately.
+    while (!std::empty(text))
+    {
+        const auto cluster = TakeGrapheme(text).text;
+
+        if (IsPlainAscii(cluster))
+        {
+            line.text += cluster;
+        }
+        else if (glyph_ && std::size(cluster) > 1)
+        {
+            glyphs_.push_back({.column = std::size(line.text), .text = cluster});
+            line.text += ' ';
+        }
+        else
+        {
+            line.text += '?';
+        }
+    }
+}
+
+auto View::drawComposition(fungl::Window& window, const Document& document, int y, fungl::Text& line) -> std::expected<void, fungl::Error>
 {
     const auto [row, column] = document.caret();
     const auto start = std::max(left_, column);
@@ -402,15 +453,15 @@ auto View::drawComposition(fungl::Window& window, const Document& document, int 
     {
         // The preview can be entirely outside a narrow viewport.
         const auto first = column >= left_ ? left_ : left_ - preeditWidth_;
-        line.text = document.line({.row = row, .column = first}, columns_);
+        appendCells(line, document.line({.row = row, .column = first}, columns_));
         return {};
     }
 
     std::string_view preview{preedit_};
     preview.remove_prefix(std::size(Document::prefix(preview, start - column)));
-    line.text = document.line({.row = row, .column = left_}, start - left_);
-    line.text += Document::prefix(preview, end - start);
-    line.text += document.line(document.caret(), left_ + columns_ - end);
+    appendCells(line, document.line({.row = row, .column = left_}, start - left_));
+    appendCells(line, Document::prefix(preview, end - start));
+    appendCells(line, document.line(document.caret(), left_ + columns_ - end));
     line.position = Point(Origin, y + TextInset);
     line.scale = Scale;
     const auto layout = line.layout();
@@ -439,31 +490,13 @@ auto View::drawLine(fungl::Window& window, fungl::Text& line, int y) -> void
 {
     if (glyph_)
     {
-        // Keep ASCII in the bitmap run. Draw each non-ASCII glyph at its fixed grid position.
-        std::string_view remaining{line.text};
-        std::size_t cell{};
-
-        while (!std::empty(remaining))
+        for (const auto& [column, text] : glyphs_)
         {
-            const auto next = Document::prefix(remaining, 1);
-            remaining.remove_prefix(std::size(next));
-
-            if (std::size(next) == 1)
-            {
-                line.text[cell] = next.front();
-            }
-            else
-            {
-                glyph_->text = next;
-                glyph_->position = Point(Origin + (static_cast<int>(cell) * Cell), y);
-                window.draw(*glyph_);
-                line.text[cell] = ' ';
-            }
-
-            ++cell;
+            // A font may draw several glyphs for one cluster. Keep them inside their cell.
+            const auto position = Point(Origin + (static_cast<int>(column) * Cell), y);
+            glyph_->text = text;
+            window.draw(*glyph_, {.viewport = fungl::Viewport{.position = position, .size = {.width = Cell, .height = Pitch - TextInset}}});
         }
-
-        line.text.resize(cell);
     }
 
     Label(window, line, Origin, y, Ink);
@@ -505,6 +538,8 @@ auto View::draw(fungl::Window& window, const Document& document) -> std::expecte
 
         number.text = std::to_string(row + 1);
         Label(window, number, Right(Gutter - Margin, number), y + TextInset, active ? Mint : Muted);
+        line.text.clear();
+        glyphs_.clear();
 
         if (active && composing())
         {
@@ -515,7 +550,7 @@ auto View::draw(fungl::Window& window, const Document& document) -> std::expecte
         }
         else
         {
-            line.text = document.line({.row = row, .column = left_}, columns_);
+            appendCells(line, document.line({.row = row, .column = left_}, columns_));
         }
 
         drawLine(window, line, y + TextInset);

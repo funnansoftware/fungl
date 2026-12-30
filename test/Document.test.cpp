@@ -58,6 +58,93 @@ UNIT_TEST(Document, ClipsNavigatesAndDeletesWholeUtf8CodePoints)
     EXPECT_EQ(document.caret().column, 1U);
 }
 
+UNIT_TEST(Document, ClipsNavigatesAndDeletesWholeGraphemeClusters)
+{
+    constexpr std::string_view accent{"e\xCC\x81"};
+    // Woman, medium skin tone, zero-width joiner and laptop.
+    constexpr std::string_view technologist{"\xF0\x9F\x91\xA9\xF0\x9F\x8F\xBD\xE2\x80\x8D\xF0\x9F\x92\xBB"};
+    const auto text = std::format("a{}{}!", accent, technologist);
+    Document document{text};
+    EXPECT_EQ(Document::width(text), 4U);
+    EXPECT_EQ(Document::prefix(text, 2), "ae\xCC\x81");
+    EXPECT_EQ(document.line({.row = 0, .column = 2}, 1), technologist);
+
+    document.moveTo({.row = 0, .column = 1});
+    document.right();
+    document.right();
+    EXPECT_EQ(document.caret().column, 3U);
+    document.left();
+    document.erase();
+    EXPECT_EQ(document.line({}, 4), "ae\xCC\x81!");
+    document.backspace();
+    EXPECT_EQ(document.line({}, 4), "a!");
+}
+
+UNIT_TEST(Document, InsertingACombiningMarkExtendsThePreviousCharacter)
+{
+    Document document{"e!"};
+    document.right();
+    document.insert("\xCC\x81");
+    EXPECT_EQ(document.caret().column, 1U);
+    EXPECT_EQ(document.line({}, 1), "e\xCC\x81");
+    document.backspace();
+    EXPECT_EQ(document.line({}, 2), "!");
+    EXPECT_EQ(document.caret().column, 0U);
+}
+
+UNIT_TEST(Document, SlicesInactiveLinesAtTheSameBoundariesAsTheCaret)
+{
+    // The Devanagari consonant conjunct ksha follows a decomposed accented e.
+    constexpr std::string_view conjunct{"\xE0\xA4\x95\xE0\xA5\x8D\xE0\xA4\xB7"};
+    Document document{std::format("abc\ne\xCC\x81{}!", conjunct)};
+    constexpr Document::Position second{.row = 1, .column = 1};
+    EXPECT_EQ(document.line({.row = 1}, 1), "e\xCC\x81");
+    EXPECT_EQ(document.line(second, 1), conjunct);
+    document.moveTo(second);
+    EXPECT_EQ(document.line(document.caret(), 1), conjunct);
+    document.right();
+    document.backspace();
+    EXPECT_EQ(document.line({.row = 1}, 2), "e\xCC\x81!");
+}
+
+UNIT_TEST(Document, MalformedBytesRemainEditableBesideACluster)
+{
+    Document document{
+        "\xFF"
+        "e\xCC\x81\xC3"};
+    document.erase();
+    document.right();
+    document.erase();
+    EXPECT_EQ(document.line({}, std::string_view::npos), "e\xCC\x81");
+    EXPECT_EQ(document.caret().column, 1U);
+}
+
+UNIT_TEST(Document, DeletingASeparatorRegroupsRegionalIndicatorsInPairs)
+{
+    // Removing the dash from U-SCA pairs the indicators into the US and Canadian flags.
+    Document document{"\xF0\x9F\x87\xBA-\xF0\x9F\x87\xB8\xF0\x9F\x87\xA8\xF0\x9F\x87\xA6"};
+    constexpr std::string_view unitedStates{"\xF0\x9F\x87\xBA\xF0\x9F\x87\xB8"};
+    constexpr std::string_view canada{"\xF0\x9F\x87\xA8\xF0\x9F\x87\xA6"};
+    document.right();
+    document.erase();
+    EXPECT_EQ(document.caret().column, 1U);
+    EXPECT_EQ(document.line({}, 1), unitedStates);
+    EXPECT_EQ(document.line({.row = 0, .column = 1}, 1), canada);
+    document.erase();
+    EXPECT_EQ(document.line({}, 2), unitedStates);
+}
+
+UNIT_TEST(Document, JoiningLinesKeepsTheCaretAfterTheNewCluster)
+{
+    Document document{"e\n\xCC\x81!"};
+    document.moveTo({.row = 1, .column = 0});
+    document.backspace();
+    ASSERT_EQ(document.lineCount(), 1U);
+    EXPECT_EQ(document.caret().column, 1U);
+    document.insert("x");
+    EXPECT_EQ(document.line({}, 4), "e\xCC\x81x!");
+}
+
 UNIT_TEST(Document, CrossesAndJoinsLinesInEitherDirection)
 {
     Document document{"one\r\n\rtwo\n"};
