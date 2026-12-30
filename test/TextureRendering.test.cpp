@@ -610,3 +610,40 @@ GPU_TEST(TextureRendering, RepeatedLinearCopiesKeepEveryPixel)
     ASSERT_TRUE(last) << last.error().message;
     EXPECT_TRUE(std::ranges::equal(last->pixels(), image->pixels()));
 }
+
+GPU_TEST(TextureRendering, SmallUpdatesDoNotUseTheLargeStagingBuffer)
+{
+    auto image = fungl::Image::create(Canvas, Red);
+    ASSERT_TRUE(image) << image.error().message;
+    auto texture = fungl::Texture::create(*image);
+    ASSERT_TRUE(texture) << texture.error().message;
+    ASSERT_TRUE(texture->update(*image));
+    const auto whole = test::StagingBytes(*texture).front();
+    EXPECT_GE(whole, image->pixels().size_bytes());
+
+    // An update that needs a quarter of the large buffer still uses it.
+    ASSERT_TRUE(texture->update(*image, {.width = Canvas.width, .height = (Canvas.height + 3) / 4}));
+    EXPECT_EQ(test::StagingBytes(*texture), (std::array{whole, 0UZ}));
+
+    // SDL keeps a copy of a staging buffer for every update in flight, so one texel must not use a buffer for the whole image.
+    ASSERT_TRUE(image->setPixel(Corner.x, Corner.y, White));
+    ASSERT_TRUE(texture->update(*image, Corner));
+    constexpr auto transferRow = 256UZ;
+    const auto [large, little] = test::StagingBytes(*texture);
+    EXPECT_EQ(large, whole);
+    EXPECT_GT(little, 0U);
+    EXPECT_LE(little, transferRow);
+
+    // Updates through either buffer apply in order.
+    std::ranges::fill(image->pixels(), Green);
+    ASSERT_TRUE(texture->update(*image));
+    image->pixels().front() = Blue;
+    ASSERT_TRUE(texture->update(*image, {.width = 1, .height = 1}));
+    auto target = fungl::RenderTexture::create(Canvas);
+    ASSERT_TRUE(target) << target.error().message;
+    target->draw(fungl::Sprite{.texture = *texture});
+    ASSERT_TRUE(target->display());
+    const auto frame = target->capture();
+    ASSERT_TRUE(frame) << frame.error().message;
+    EXPECT_TRUE(std::ranges::equal(frame->pixels(), image->pixels()));
+}

@@ -102,19 +102,11 @@ namespace fungl
         constexpr auto code = ErrorCode::TextureUpdateFailed;
         auto* device = resource_->device.get();
         const detail::TextureUpload<Pixel> upload{.size = image.size(), .region = region, .pixels = image.pixels()};
-        const auto bytes = upload.bytes();
+        const auto staging = resource_->staging.get(device, upload.bytes(), code);
 
-        if (bytes > resource_->transferBytes)
+        if (!staging)
         {
-            auto transfer = detail::CreateTextureTransfer(device, bytes, code);
-
-            if (!transfer)
-            {
-                return std::unexpected{std::move(transfer.error())};
-            }
-
-            resource_->transfer = std::move(*transfer);
-            resource_->transferBytes = bytes;
+            return std::unexpected{staging.error()};
         }
 
         std::unique_ptr<SDL_GPUCommandBuffer, detail::SDLDeleter<SDL_CancelGPUCommandBuffer>> commands{SDL_AcquireGPUCommandBuffer(device)};
@@ -124,8 +116,7 @@ namespace fungl
             return detail::SDLError(code, "SDL_AcquireGPUCommandBuffer");
         }
 
-        if (auto copied = detail::CopyPixels(device, commands.get(), resource_->transfer.get(), resource_->texture.get(), upload, true, code);
-            !copied)
+        if (auto copied = detail::CopyPixels(device, commands.get(), *staging, resource_->texture.get(), upload, true, code); !copied)
         {
             return std::unexpected{std::move(copied.error())};
         }

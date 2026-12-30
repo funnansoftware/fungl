@@ -8,6 +8,7 @@ import std;
 import :error;
 import :gpu_deleter;
 import :size;
+import :staging_buffers;
 import :texture;
 import :texture_run;
 import :texture_upload;
@@ -34,9 +35,7 @@ namespace fungl::detail
         TextureOptions options;
         // Render targets store premultiplied color.
         bool renderTarget{};
-        // Grow only when a larger update needs more staging space.
-        GPUTransfer transfer;
-        Uint32 transferBytes{};
+        StagingBuffers staging;
     };
 
     // The renderer and retained ordering must agree on when a built-in sprite switches pipelines.
