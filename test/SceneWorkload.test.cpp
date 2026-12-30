@@ -6,8 +6,9 @@
 namespace
 {
     using Motion = SceneWorkload::Motion;
+    using Sweep = SceneWorkload::Sweep;
 
-    [[nodiscard]] auto Frame(SceneWorkload& world, fungl::RenderTexture& target, Motion motion, std::size_t frame)
+    [[nodiscard]] auto Frame(SceneWorkload& world, fungl::RenderTexture& target, auto motion, std::size_t frame)
         -> std::expected<fungl::Image, fungl::Error>
     {
         if (auto edit = world.edit(motion, frame); !edit)
@@ -17,6 +18,35 @@ namespace
 
         world.draw(target, 2);
         return target.display().and_then([&] { return target.capture(); });
+    }
+
+    auto ExpectMovedTiles(const fungl::Image& initial, const fungl::Image& moved, std::span<const std::size_t> expected) -> void
+    {
+        ASSERT_EQ(initial.size(), SceneWorkload::Extent);
+        ASSERT_EQ(moved.size(), SceneWorkload::Extent);
+        // Sample the center of each tile in the left pane. Moving one cell swaps its color.
+        constexpr auto columns = 16UZ;
+        constexpr auto width = SceneWorkload::Pane / columns;
+
+        for (const auto tile : std::views::iota(0UZ, columns * columns))
+        {
+            const auto x = ((tile % columns) * width) + (width / 2);
+            const auto y = ((tile / columns) * width) + (width / 2);
+            const auto index = (y * SceneWorkload::Extent.width) + x;
+            EXPECT_EQ(initial.pixels()[index] != moved.pixels()[index], std::ranges::contains(expected, tile)) << tile;
+        }
+    }
+
+    auto ExpectSweep(SceneWorkload& world, fungl::RenderTexture& target, const fungl::Image& initial, const fungl::Image& reference, Sweep sweep)
+        -> void
+    {
+        SCOPED_TRACE(std::format("{} tiles, {} levels, batched={}", sweep.tiles, sweep.levels, sweep.batched));
+        const auto moved = Frame(world, target, sweep, 0);
+        ASSERT_TRUE(moved);
+        EXPECT_TRUE(std::ranges::equal(reference.pixels(), moved->pixels()));
+        const auto restored = Frame(world, target, sweep, 1);
+        ASSERT_TRUE(restored);
+        EXPECT_TRUE(std::ranges::equal(initial.pixels(), restored->pixels()));
     }
 }
 
@@ -89,6 +119,32 @@ GPU_TEST(SceneWorkload, GroupNestedAndBatchedEditsProduceTheSameMotion)
         const auto restored = Frame(*world, *target, motion, 1);
         ASSERT_TRUE(restored);
         EXPECT_TRUE(std::ranges::equal(initial->pixels(), restored->pixels()));
+    }
+}
+
+GPU_TEST(SceneWorkload, SweepMovesOnlySelectedTilesAndRestoresBothPanes)
+{
+    auto world = SceneWorkload::create();
+    auto target = fungl::RenderTexture::create(SceneWorkload::Extent);
+    ASSERT_TRUE(world && target);
+    const auto initial = Frame(*world, *target, Motion::Still, 0);
+    ASSERT_TRUE(initial);
+    constexpr std::array selected{136UZ, 37UZ, 194UZ};
+
+    for (const auto count : {1UZ, std::size(selected)})
+    {
+        const Sweep outer{.tiles = count, .levels = 1, .batched = false};
+        const auto reference = Frame(*world, *target, outer, 0);
+        ASSERT_TRUE(reference);
+        ExpectMovedTiles(*initial, *reference, std::span{selected}.first(count));
+        ASSERT_TRUE(world->edit(outer, 1));
+        ExpectSweep(*world, *target, *initial, *reference, {.tiles = count, .levels = 1, .batched = true});
+
+        for (const auto levels : {2UZ, 4UZ})
+        {
+            ExpectSweep(*world, *target, *initial, *reference, {.tiles = count, .levels = levels, .batched = false});
+            ExpectSweep(*world, *target, *initial, *reference, {.tiles = count, .levels = levels, .batched = true});
+        }
     }
 }
 

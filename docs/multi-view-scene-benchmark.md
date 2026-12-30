@@ -12,6 +12,10 @@ machine measured 331 µs. On each backend, both paths produced identical
 pixels and uploaded 6 MiB per frame. [Batching the transforms](#batched-transforms)
 keeps all 1,024 local edits and resolves their overlapping subtrees once.
 
+For [sparse motion](#sparse-and-independent-branches), overlap mattered
+more than the edit count. Four edits on separate branches were cheaper
+individually. Four edits along one chain were cheaper in a batch.
+
 ## Run the benchmark
 
 Use a native static Release build with tests enabled. The benchmark uses
@@ -50,6 +54,21 @@ reports per-frame means. Pair rows by case and block within a run to
 compare view counts. To compare two edit paths, match the backend, run,
 view count and block. The original Metal and Windows tables predate
 the eighth case.
+
+For the [sparse and independent branch comparison](#sparse-and-independent-branches),
+add `--edits`. This mode holds the view count at two. It prints medians by
+default or 480 rows per run with `--edits --csv`. After the same Windows build,
+collect the paired samples with the following commands.
+
+```powershell
+foreach ($run in 1..3) {
+    foreach ($driver in 'direct3d12', 'vulkan') {
+        $env:SDL_GPU_DRIVER = $driver
+        .\build\windows-release\test\fungl-scene-benchmark.exe --edits --csv > "build/edits-$driver-$run.csv"
+        if ($LASTEXITCODE -ne 0) { throw "Edit benchmark failed for $driver on run $run" }
+    }
+}
+```
 
 ## What changes between frames
 
@@ -180,20 +199,93 @@ When one outer transform already expresses the motion, `groups` remains
 the cheaper way to edit this scene. The batch took an extra 26.0 µs of
 edit time on Direct3D 12 and 23.5 µs on Vulkan in the two-view comparison.
 Each batch clears a lookup table sized to the scene's slots and checks
-each changed node's ancestors. These dense runs leave the cost of sparse
-or disjoint edits open.
+each changed node's ancestors. The next experiment measures how much
+overlap it takes to offset that work.
+
+## Sparse and independent branches
+
+**Use individual edits for independent branches when CPU time is the
+priority.** On this scene they took less median edit time at every tested
+tile count, even when all 256 tiles moved. With two levels moving per
+tile, batching broke even at one tile and saved CPU time from two tiles
+onward. With four levels it saved time even on one tile.
+
+The [edit workload](../test/benchmark/SceneWorkload.cpp) keeps the scene
+and both views fixed. It moves between 1 and 256 tiles, each containing
+64 rectangles. Starting at the center tile (index 136), it steps by 157
+modulo 256. This scatters the edits and visits every tile once at full
+coverage. The earlier dense benchmark visits tiles in row order.
+
+Each selected tile moves four pixels to the right and back. **One level**
+moves just the outer group of each tile. These edits have disjoint subtrees.
+**Two levels** move the outer group and its child by two pixels each.
+**Four levels** move each group by one pixel. The final image is the same
+at all three depths. Within a pair, both methods apply the same local
+values to the same nodes in the same order.
+
+Each run uses one scene and target. For every tile count and depth,
+the two methods alternate going first over eight paired blocks. Each
+method gets 32 warmup frames followed by 64 measured frames, ending at
+the initial pose. Edit time includes filling the reusable batch buffer.
+The CSV records execution order in `order`. Match rows by backend, run,
+tile count, levels and block. Subtract `batched` from `individual` in each
+pair before taking the median across three runs.
+
+### Edit time
+
+The table gives the **median CPU edit time saved by batching** in µs per
+frame on the [Windows machine](#windows-results). Each column counts edited
+levels per tile. Positive values favor batching. Negative values favor
+individual calls. Each cell contains 24 pairs.
+
+| Tiles | D3D12, 1 level | D3D12, 2 | D3D12, 4 | Vulkan, 1 level | Vulkan, 2 | Vulkan, 4 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | −0.84 | 0.00 | +1.84 | −0.82 | +0.03 | +1.83 |
+| 2 | −0.78 | +0.84 | +4.32 | −0.77 | +1.00 | +4.66 |
+| 3 | −0.83 | +1.84 | +6.80 | −0.82 | +2.09 | +7.35 |
+| 4 | −0.97 | +2.43 | +9.18 | −0.84 | +2.77 | +10.13 |
+| 5 | −1.10 | +3.85 | +11.66 | −1.00 | +3.50 | +12.09 |
+| 6 | −1.36 | +4.05 | +15.11 | −1.07 | +5.54 | +15.11 |
+| 8 | −1.31 | +6.12 | +19.22 | −1.35 | +6.29 | +19.80 |
+| 16 | −1.52 | +18.22 | +41.98 | −1.41 | +13.11 | +42.12 |
+| 64 | −5.28 | +63.15 | +180.27 | −4.49 | +55.41 | +178.42 |
+| 256 | −16.00 | +248.50 | +721.37 | −29.45 | +228.98 | +731.50 |
+
+The closest case was a single parent and child. Batching won 12 of 24
+pairs on Direct3D 12 and 13 on Vulkan. The sign changed with execution
+order. For two parent-child pairs, batching won 23 and 20 pairs respectively.
+For one four-level chain it won all 24 on both backends. Except for the
+single parent and child, the median favored the same method in all three
+runs and in both execution orders.
+
+These counts depend on the size of the scene and its subtrees. Here each
+extra moving ancestor means another visit to 64 leaves with individual
+edits. Independent edits have no repeated visits to save. A batch still
+provides [all-or-nothing updates](scene-graph.md#batched-transforms)
+when the application needs that guarantee.
+
+### Completed frame time
+
+Sparse CPU savings did not consistently shorten the whole frame. For
+64 tiles with four levels moving, batching saved about 180 µs of editing
+on both backends. It finished the frame sooner in just 13 of 24 pairs on
+Direct3D 12 and 12 on Vulkan. At 256 tiles and four levels it finished
+sooner in every pair, saving a median 749.2 µs and 743.8 µs respectively.
+Completed time includes overlapping CPU and GPU work and the final wait.
+
+Draws, upload counts and vertex bytes matched within all 1,440 pairs.
+One tile took two 12 KiB copies. The 64 scattered tiles took 62 copies
+totaling 3,194,880 bytes across both views because the renderer
+[combines nearby ranges](../src/VertexBuffer.cpp). All 256 tiles took
+two copies totaling 6 MiB.
 
 ## What to investigate next
 
-1. **Repeated edits.** Individual [`setTransform` calls](../src/scene/Scene.cpp)
-   revisit descendants after each parent change. Compare the batch with
-   ordinary edits as the fraction of moving nodes and the overlap between
-   their subtrees vary.
-2. **Shared uploads.** A second view adds a full copy of every changed
+1. **Shared uploads.** A second view adds a full copy of every changed
    range. A shared buffer could save 3 MiB per dense frame here. The
    measured time also includes a second draw and different pixel coverage,
    so it cannot predict the speedup from sharing alone.
-3. **Culling.** The corner edit changed only the left image but still
+2. **Culling.** The corner edit changed only the left image but still
    uploaded a page to each view. Test a scene with much more offscreen
    geometry before adding visibility tracking. Keep painter order and
    validate a returning tile when the camera moves.
@@ -203,7 +295,10 @@ or disjoint edits open.
 The [scene regression](../test/SceneRendering.test.cpp) compares two
 overlapping layers with a flat reference through camera motion and nested
 edits. The [workload tests](../test/SceneWorkload.test.cpp) check page sizes
-and visible panes for sparse edits. For dense motion, they compare pixels
+and visible panes for sparse edits. For one and three scattered tiles they
+check which tile centers change and compare both panes pixel for pixel
+against the single-level motion at every depth, including the return to
+the initial pose. For dense motion, they compare pixels
 from `RenderTexture::capture()` after moving, repeating and restoring a pose.
 They also check that opposing edits cancel until the parent moves again.
 The [scene tests](../test/Scene.test.cpp) use node queries to check the final

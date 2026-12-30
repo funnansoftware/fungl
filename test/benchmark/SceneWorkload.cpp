@@ -56,8 +56,7 @@ auto SceneWorkload::edit(Motion motion, std::size_t frame) -> std::expected<void
 
     if (motion == Motion::Center || motion == Motion::Corner)
     {
-        constexpr auto center = ((Tiles / 2) * Tiles) + (Tiles / 2);
-        const auto& tile = motion == Motion::Center ? groups_[center] : groups_.front();
+        const auto& tile = motion == Motion::Center ? groups_[CenterTile] : groups_.front();
         return scene_.setTransform(tile.front(), {.tx = step});
     }
 
@@ -87,6 +86,48 @@ auto SceneWorkload::edit(Motion motion, std::size_t frame) -> std::expected<void
                 return moved;
             }
         }
+    }
+
+    return {};
+}
+
+auto SceneWorkload::edit(Sweep sweep, std::size_t frame) -> std::expected<void, fungl::Error>
+{
+    if (sweep.tiles == 0 || sweep.tiles > std::size(groups_) || sweep.levels == 0 || sweep.levels > Depth)
+    {
+        return std::unexpected{fungl::Error{.code = fungl::ErrorCode::InvalidOperation, .message = "Scene sweep exceeds the tile or group range"}};
+    }
+
+    // A stride coprime to the tile count scatters each prefix without revisiting a tile.
+    constexpr auto stride = 157UZ;
+    static_assert(std::gcd(stride, Tiles * Tiles) == 1);
+    const float distance = frame % 2 == 0 ? static_cast<float>(Depth) / static_cast<float>(sweep.levels) : 0.0F;
+
+    if (sweep.batched)
+    {
+        edits_.clear();
+    }
+
+    for (const auto i : std::views::iota(0UZ, sweep.tiles))
+    {
+        const auto& tile = groups_[(CenterTile + (i * stride)) % std::size(groups_)];
+
+        for (const auto group : std::span{tile}.first(sweep.levels))
+        {
+            if (sweep.batched)
+            {
+                edits_.push_back({.id = group, .local = {.tx = distance}});
+            }
+            else if (auto moved = scene_.setTransform(group, {.tx = distance}); !moved)
+            {
+                return moved;
+            }
+        }
+    }
+
+    if (sweep.batched)
+    {
+        return scene_.setTransforms(edits_);
     }
 
     return {};
