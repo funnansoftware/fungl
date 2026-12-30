@@ -6,6 +6,8 @@ import std;
 import fungl;
 import fungl.audio;
 
+#include "support/TestFont.h"
+
 namespace
 {
     using fungl::audio::AudioDevice;
@@ -30,7 +32,28 @@ namespace
         auto TearDown() -> void override
         {
             SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
+            SDL_ResetHint(SDL_HINT_AUDIO_DISK_INPUT_FILE);
             EXPECT_EQ(SDL_WasInit(SDL_INIT_AUDIO), 0U);
+        }
+
+        // SDL's disk driver has one input, which plays this file. Not every SDL build includes the driver.
+        [[nodiscard]] static auto recordFrom(const std::filesystem::path& file) -> bool
+        {
+            constexpr std::string_view disk{"disk"};
+            const auto drivers = std::views::iota(0, SDL_GetNumAudioDrivers()) | std::views::transform(SDL_GetAudioDriver);
+            const auto name = file.u8string();
+            const std::string utf8{std::begin(name), std::end(name)};
+            return std::ranges::contains(drivers, disk) && SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, std::data(disk), SDL_HINT_OVERRIDE)
+                   && SDL_SetHintWithPriority(SDL_HINT_AUDIO_DISK_INPUT_FILE, utf8.c_str(), SDL_HINT_OVERRIDE);
+        }
+
+        // A stereo request makes SDL reopen the input. Without its file, SDL has to report the input as disconnected.
+        [[nodiscard]] static auto loseInput() -> bool
+        {
+            constexpr SDL_AudioSpec stereo{.format = SDL_AUDIO_F32, .channels = 2, .freq = Input::SampleRate};
+            const bool lost = recordFrom("fungl-missing-input") && SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_RECORDING, &stereo) == 0;
+            SDL_PumpEvents();
+            return lost;
         }
     };
 }
@@ -119,4 +142,56 @@ UNIT_TEST_F(Microphone, CaptureAndPlaybackCanCloseIndependently)
 
     EXPECT_TRUE(input->isOpen());
     EXPECT_TRUE(input->read(samples));
+}
+
+UNIT_TEST_F(Microphone, ReportsTheLossOfTheOnlyInput)
+{
+    if (!recordFrom(test::FontPath()))
+    {
+        GTEST_SKIP() << "SDL was built without its disk driver";
+    }
+
+    auto input = Input::create();
+    ASSERT_TRUE(input) << input.error().message;
+    ASSERT_TRUE(loseInput());
+    std::array<float, BlockSize> samples{};
+    const auto lost = input->read(samples);
+    ASSERT_FALSE(lost);
+    EXPECT_EQ(lost.error().code, fungl::ErrorCode::AudioCaptureFailed);
+    EXPECT_FALSE(input->isOpen());
+}
+
+UNIT_TEST_F(Microphone, OpensOnlyWhileAnInputIsConnected)
+{
+    if (!recordFrom(test::FontPath()))
+    {
+        GTEST_SKIP() << "SDL was built without its disk driver";
+    }
+
+    auto input = Input::create();
+    ASSERT_TRUE(input) << input.error().message;
+    ASSERT_TRUE(loseInput());
+
+    // SDL would still open its silent stand-in here.
+    const auto missing = Input::create();
+    ASSERT_FALSE(missing);
+    EXPECT_EQ(missing.error().code, fungl::ErrorCode::AudioCaptureFailed);
+
+    // SDL looks for inputs again once the last capture is closed.
+    input->close();
+    EXPECT_TRUE(recordFrom(test::FontPath()) && Input::create());
+}
+
+UNIT_TEST_F(Microphone, KeepsRecordingWhenAnotherInputDisappears)
+{
+    auto input = Input::create();
+    ASSERT_TRUE(input) << input.error().message;
+    SDL_Event removed{};
+    removed.adevice.type = SDL_EVENT_AUDIO_DEVICE_REMOVED;
+    removed.adevice.recording = true;
+    ASSERT_TRUE(SDL_PushEvent(&removed)) << SDL_GetError();
+    SDL_FlushEvent(SDL_EVENT_AUDIO_DEVICE_REMOVED);
+    std::array<float, BlockSize> samples{};
+    EXPECT_TRUE(input->read(samples));
+    EXPECT_TRUE(input->isOpen());
 }

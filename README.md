@@ -957,6 +957,12 @@ the microphone ends its callback and discards unread samples. A reported
 disconnect or conversion failure closes the input on the next read and
 returns `AudioCaptureFailed`. Reading a closed microphone returns
 `InvalidOperation`. Playback on an `AudioDevice` can continue throughout.
+
+A microphone opened with `create()` moves to the new default input if its own
+disappears, and closes once no input is left. `create()` also returns
+`AudioCaptureFailed` then. Some audio drivers, such as ALSA on Linux, do not
+report a new default, so a lost input stays silent while another one exists.
+Choose one from `Microphone::devices()` in that case.
 See [Push to Talk](example/pushtotalk/PushToTalk.cpp) for a live meter,
 simultaneous test tone and replay on release.
 

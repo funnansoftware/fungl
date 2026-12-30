@@ -19,6 +19,14 @@ extern "C++" namespace fungl::audio
         {
             return std::unexpected{Error{.code = ErrorCode::AudioCaptureFailed, .message = std::format("{} failed: {}", operation, SDL_GetError())}};
         }
+
+        // SDL keeps a lost default input open as a silent stand-in. Ask which inputs are really left.
+        [[nodiscard]] auto HasInput() noexcept -> bool
+        {
+            int count{};
+            SDL_free(SDL_GetAudioRecordingDevices(&count));
+            return count > 0;
+        }
     }
 
     struct RecordingDevice::Session
@@ -96,6 +104,7 @@ extern "C++" namespace fungl::audio
         SDL_AudioDeviceID logical{};
         SDL_AudioDeviceID selected{};
         std::atomic<bool> removed{false};
+        std::atomic<bool> inputLost{false};
         bool watching{};
         bool failed{};
 
@@ -135,6 +144,12 @@ extern "C++" namespace fungl::audio
                 if (event->adevice.which == state.logical || event->adevice.which == state.selected)
                 {
                     state.removed.store(true);
+                }
+                else if (state.selected == SDL_AUDIO_DEVICE_DEFAULT_RECORDING)
+                {
+                    // SDL reports only the physical device here. It moves the stream to the new default input if
+                    // the driver names one. Some drivers, such as ALSA, do not.
+                    state.inputLost.store(true);
                 }
             }
 
@@ -223,6 +238,11 @@ extern "C++" namespace fungl::audio
             return std::unexpected{std::move(session.error())};
         }
 
+        if (!HasInput())
+        {
+            return std::unexpected{Error{.code = ErrorCode::AudioCaptureFailed, .message = "No recording device is connected"}};
+        }
+
         return create(RecordingDevice{std::move(*session), SDL_AUDIO_DEVICE_DEFAULT_RECORDING, {}});
     }
 
@@ -286,7 +306,7 @@ extern "C++" namespace fungl::audio
         }
 #endif
 
-        if (state_->removed.load())
+        if (state_->removed.load() || (state_->inputLost.exchange(false) && !HasInput()))
         {
             close();
             return std::unexpected{Error{.code = ErrorCode::AudioCaptureFailed, .message = "Recording device disconnected"}};
