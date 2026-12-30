@@ -1,8 +1,10 @@
 module fungl;
 
 import std;
+import :bounds;
 import :clip_rect;
 import :point;
+import :render_state;
 import :resolved_state;
 import :size;
 import :transform_2d;
@@ -100,12 +102,43 @@ namespace fungl::detail
         return Point{.x = static_cast<float>(x), .y = static_cast<float>(y)};
     }
 
+    auto RootMapping::toWindow(Bounds bounds, const std::optional<ClipRect>& clip) const noexcept -> Bounds
+    {
+        if (!Positive(window_) || !Positive(extent_) || bounds.empty() || (clip && !IsFinite(*clip)))
+        {
+            return {};
+        }
+
+        // Clip before fitting. Even a finite offscreen coordinate can overflow when scaled.
+        const double width = extent_.width;
+        const double height = extent_.height;
+        const auto pane = clip.value_or(ClipRect{.right = width, .bottom = height});
+        const auto left = std::max<double>({0, pane.left, bounds.left});
+        const auto top = std::max<double>({0, pane.top, bounds.top});
+        const auto right = std::min<double>({width, pane.right, bounds.right});
+        const auto bottom = std::min<double>({height, pane.bottom, bounds.bottom});
+
+        if (right <= left || bottom <= top)
+        {
+            return {};
+        }
+
+        const auto horizontal = [&](double x) { return static_cast<float>(((x * numerator_) + x_) / denominator_); };
+        const auto vertical = [&](double y) { return static_cast<float>(((y * numerator_) + y_) / denominator_); };
+        const Bounds result{.left = horizontal(left), .top = vertical(top), .right = horizontal(right), .bottom = vertical(bottom)};
+        return result.empty() ? Bounds{} : result;
+    }
+
     auto MakeViewMapping(const ResolvedState& state, std::optional<Size> logicalSize) noexcept -> ViewMapping
     {
-        ViewMapping result;
-        result.extent_ = state.extent;
+        ViewMapping result{state.extent};
         result.logicalSize_ = logicalSize;
         result.clip_ = state.clip;
+        result.x_ = state.x;
+        result.y_ = state.y;
+        result.view_ = state.view;
+        result.model_ = state.model;
+        result.transform_ = state.transform;
         result.inverse_ = state.transform.inverse();
         return result;
     }
@@ -113,6 +146,41 @@ namespace fungl::detail
 
 namespace fungl
 {
+    ViewMapping::ViewMapping(Size windowSize, std::optional<Size> logicalSize) noexcept
+        : extent_{logicalSize.value_or(windowSize)}, logicalSize_{logicalSize}, inverse_{Transform2D{}}
+    {
+    }
+
+    auto ViewMapping::nested(RenderState state) const noexcept -> ViewMapping
+    {
+        // Keep the factors separate so a replacement camera preserves the model.
+        const detail::ResolvedState parent{
+            .transform = transform_, .clip = clip_, .extent = extent_, .x = x_, .y = y_, .view = view_, .model = model_, .shader = {}};
+        return detail::MakeViewMapping(detail::ResolveState(parent, std::move(state)), logicalSize_);
+    }
+
+    auto ViewMapping::toWindow(Bounds box, Size currentWindowSize, Transform2D transform) const noexcept -> Bounds
+    {
+        if (box.empty() || !inverse_ || !transform.inverse())
+        {
+            return {};
+        }
+
+        const auto project = [&](float x, float y) { return transform_.apply(transform.apply({.x = x, .y = y})); };
+        const std::array corners{project(box.left, box.top), project(box.right, box.top), project(box.right, box.bottom),
+                                 project(box.left, box.bottom)};
+
+        if (!std::ranges::all_of(corners, [](Point point) { return std::isfinite(point.x) && std::isfinite(point.y); }))
+        {
+            return {};
+        }
+
+        const auto [left, right] = std::ranges::minmax(corners, {}, &Point::x);
+        const auto [top, bottom] = std::ranges::minmax(corners, {}, &Point::y);
+        return detail::RootMapping{currentWindowSize, logicalSize_}.toWindow({.left = left.x, .top = top.y, .right = right.x, .bottom = bottom.y},
+                                                                             clip_);
+    }
+
     auto ViewMapping::toLocal(Point point, Size currentWindowSize) const noexcept -> std::optional<Point>
     {
         const auto root = detail::RootMapping{currentWindowSize, logicalSize_}.toRoot(point, clip_);

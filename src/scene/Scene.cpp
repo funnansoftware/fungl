@@ -42,6 +42,25 @@ namespace fungl::scene
                    && std::isfinite(matrix.tx) && std::isfinite(matrix.ty);
         }
 
+        auto Include(Bounds& result, Bounds box) noexcept -> void
+        {
+            if (box.empty())
+            {
+                return;
+            }
+
+            if (result.empty())
+            {
+                result = box;
+                return;
+            }
+
+            result.left = std::min(result.left, box.left);
+            result.top = std::min(result.top, box.top);
+            result.right = std::max(result.right, box.right);
+            result.bottom = std::max(result.bottom, box.bottom);
+        }
+
         // During commit the scene owns every entry, all matrices are validated
         // and there are no callbacks. A rejected list edit is an internal bug.
         auto CheckEntry(const std::expected<void, Error>& result) noexcept -> void
@@ -241,6 +260,77 @@ namespace fungl::scene
             }
 
             return id(index);
+        }
+
+        using SceneViews::localBounds;
+
+        // Node::world already includes every model transform up to the nearest viewport.
+        // Only camera and viewport overrides need to be replayed for a query.
+        [[nodiscard]] auto parentView(std::size_t index, ViewMapping view) const -> ViewMapping
+        {
+            std::vector<std::size_t> ancestors;
+
+            for (auto parent = nodes[index].parent; parent != End; parent = nodes[parent].parent)
+            {
+                if (nodes[parent].viewport || nodes[parent].camera)
+                {
+                    ancestors.push_back(parent);
+                }
+            }
+
+            for (const auto parent : ancestors | std::views::reverse)
+            {
+                view = view.nested({.viewport = nodes[parent].viewport, .camera = nodes[parent].camera});
+            }
+
+            return view;
+        }
+
+        // Walk backwards in painter order without recursion, saving a view only at a boundary.
+        auto visitLeaves(std::size_t start, ViewMapping view, const auto& visit) const -> void
+        {
+            std::vector<std::pair<std::size_t, ViewMapping>> parents;
+            auto current = start;
+
+            for (;;)
+            {
+                const auto& node = nodes[current];
+
+                if (node.effective && node.last != End)
+                {
+                    if (node.viewport || node.camera)
+                    {
+                        parents.emplace_back(current, view);
+                        view = view.nested({.viewport = node.viewport, .camera = node.camera});
+                    }
+
+                    current = node.last;
+                    continue;
+                }
+
+                if (node.effective && node.entry && visit(current, *node.entry, view))
+                {
+                    return;
+                }
+
+                while (current != start && nodes[current].previous == End)
+                {
+                    current = nodes[current].parent;
+
+                    if (!std::empty(parents) && parents.back().first == current)
+                    {
+                        view = parents.back().second;
+                        parents.pop_back();
+                    }
+                }
+
+                if (current == start)
+                {
+                    return;
+                }
+
+                current = nodes[current].previous;
+            }
         }
 
         auto link(std::size_t index, std::size_t parent, std::size_t before) noexcept -> void
@@ -926,6 +1016,93 @@ namespace fungl::scene
         }
 
         return children;
+    }
+
+    auto Scene::localBounds(NodeId leaf) const -> std::expected<Bounds, Error>
+    {
+        if (!contains(leaf))
+        {
+            return InvalidNode("localBounds");
+        }
+
+        const auto& node = state_->nodes[leaf.slot_];
+
+        if (!node.entry)
+        {
+            return InvalidOperation("localBounds", "requires a leaf");
+        }
+
+        return State::localBounds(items_, *node.entry);
+    }
+
+    auto Scene::bounds(NodeId id, Size windowSize, const ViewMapping& view) const -> std::expected<Bounds, Error>
+    {
+        if (!contains(id))
+        {
+            return InvalidNode("bounds");
+        }
+
+        Bounds result;
+        const auto includeLeaf = [&](std::size_t index, RenderId entry, const ViewMapping& mapping)
+        {
+            const auto box = State::localBounds(items_, entry);
+            Include(result, mapping.toWindow(box, windowSize, state_->nodes[index].world));
+            return false;
+        };
+        state_->visitLeaves(id.slot_, state_->parentView(id.slot_, view), includeLeaf);
+        return result;
+    }
+
+    auto Scene::pick(Point position, Size windowSize, const ViewMapping& view, const std::function<bool(NodeId, Point)>& accepts) const
+        -> std::optional<Pick>
+    {
+        if (empty())
+        {
+            return std::nullopt;
+        }
+
+        std::optional<Pick> result;
+        std::vector<Pick> candidates;
+        const auto testLeaf = [&](std::size_t index, RenderId entry, const ViewMapping& mapping)
+        {
+            const auto point = mapping.toLocal(position, windowSize);
+            const auto inverse = state_->nodes[index].world.inverse();
+
+            if (!point || !inverse)
+            {
+                return false;
+            }
+
+            const auto local = inverse->apply(*point);
+
+            if (!State::localBounds(items_, entry).contains(local))
+            {
+                return false;
+            }
+
+            const Pick hit{.id = state_->id(index), .local = local};
+
+            if (accepts)
+            {
+                candidates.push_back(hit);
+                return false;
+            }
+
+            result = hit;
+            return true;
+        };
+        state_->visitLeaves(State::Root, view, testLeaf);
+
+        // Run application code outside the traversal so edits cannot invalidate links or references.
+        for (const auto& candidate : candidates)
+        {
+            if (contains(candidate.id) && accepts(candidate.id, candidate.local) && contains(candidate.id))
+            {
+                return candidate;
+            }
+        }
+
+        return result;
     }
 
     auto Scene::contains(NodeId id) const noexcept -> bool

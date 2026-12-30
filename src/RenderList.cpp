@@ -283,6 +283,12 @@ namespace fungl
         }
     };
 
+    auto detail::SceneViews::localBounds(const RenderList& list, RenderId id) noexcept -> Bounds
+    {
+        const auto position = list.find(id);
+        return position == detail::RenderSlots::End ? Bounds{} : list.state_->entries[position].geometry.localBounds();
+    }
+
     auto detail::SceneViews::attach(RenderList& list, std::shared_ptr<const SceneViews> views) noexcept -> void
     {
         if (auto* state = list.state_.get())

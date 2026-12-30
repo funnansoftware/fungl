@@ -1,8 +1,10 @@
 export module fungl:view_mapping;
 
 import std;
+import :bounds;
 import :clip_rect;
 import :point;
+import :render_state;
 export import :resolved_state;
 import :size;
 import :transform_2d;
@@ -25,6 +27,7 @@ namespace fungl::detail
         [[nodiscard]] auto transform() const noexcept -> Transform2D;
         [[nodiscard]] auto scissor(std::optional<ClipRect> clip, Size pixels) const noexcept -> std::array<int, 4>;
         [[nodiscard]] auto toRoot(Point point, const std::optional<ClipRect>& clip) const noexcept -> std::optional<Point>;
+        [[nodiscard]] auto toWindow(Bounds bounds, const std::optional<ClipRect>& clip) const noexcept -> Bounds;
 
     private:
         Size window_{};
@@ -43,6 +46,9 @@ export namespace fungl
     class ViewMapping
     {
     public:
+        // A root view for queries that do not need an open render target.
+        explicit ViewMapping(Size windowSize, std::optional<Size> logicalSize = std::nullopt) noexcept;
+
         // The original logical extent, even if a parent clips part of this viewport.
         [[nodiscard]] auto size() const noexcept -> Size
         {
@@ -52,13 +58,22 @@ export namespace fungl
         // Map a pointer in window units through the recorded placement and camera.
         [[nodiscard]] auto toLocal(Point point, Size currentWindowSize) const noexcept -> std::optional<Point>;
 
+        // Follow the same placement, viewport and camera rules as a nested RenderScope.
+        [[nodiscard]] auto nested(RenderState state) const noexcept -> ViewMapping;
+        // Enclose the transformed corners in window units and clip to the visible view.
+        [[nodiscard]] auto toWindow(Bounds box, Size currentWindowSize, Transform2D transform = {}) const noexcept -> Bounds;
+
     private:
         friend auto detail::MakeViewMapping(const detail::ResolvedState& state, std::optional<Size> logicalSize) noexcept -> ViewMapping;
 
-        ViewMapping() = default;
         Size extent_{};
         std::optional<Size> logicalSize_;
         std::optional<detail::ClipRect> clip_;
+        double x_{};
+        double y_{};
+        Transform2D view_;
+        Transform2D model_;
+        Transform2D transform_;
         std::optional<Transform2D> inverse_;
     };
 }

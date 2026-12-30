@@ -2,6 +2,7 @@ export module fungl:scene_views;
 
 import std;
 import :blend_mode;
+import :bounds;
 import :camera;
 import :render_id;
 import :render_list;
@@ -56,6 +57,7 @@ export namespace fungl::detail
             std::vector<Candidate> candidates;
         };
 
+        [[nodiscard]] static auto localBounds(const RenderList& list, RenderId id) noexcept -> Bounds;
         static auto attach(RenderList& list, std::shared_ptr<const SceneViews> views) noexcept -> void;
         static auto update(RenderList& list, std::size_t slot, std::optional<Viewport> viewport, std::optional<Camera> camera,
                            const std::optional<ShaderBinding>& shader, std::optional<BlendMode> blend) noexcept -> void;

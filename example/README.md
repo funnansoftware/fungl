@@ -43,6 +43,26 @@ exports go to the working directory as `pixel-painter.png` for artwork and
 to the filename. The terminal shows the path. In a browser, export starts
 a PNG download.
 
+## [Scene Editor](sceneeditor/main.cpp)
+
+Arrange two landscape postcards and a round sticker. The mint frame
+shows the selected sprite's visible bounds in window units. Try clicking
+inside the frame just outside the sticker. If a postcard lies underneath,
+you'll select it through the transparent corner.
+
+| Control | Action |
+| --- | --- |
+| Left click and drag | Select the top item and move it from the point you grabbed |
+| Click empty space | Clear the selection |
+| **R** | Rotate the selection clockwise by 15 degrees |
+| **F** | Bring the selection to the front |
+| **H** | Hide the selection |
+| **A** | Show all items |
+
+Drag a card to the edge of the board to see the frame stop at the clip.
+Resizing the window or switching away ends the drag. The example draws
+its own [artwork](sceneeditor/Artwork.cpp) and keeps edits in memory.
+
 ## [Meteor Courier](meteorcourier/main.cpp)
 
 Collect five blue crystals, then steer into the green docking gate near the
@@ -253,6 +273,7 @@ cmake --build --preset windows-debug
 .\build\windows-debug\example\fireworks.exe
 .\build\windows-debug\example\fallingsand.exe
 .\build\windows-debug\example\pixelpainter.exe
+.\build\windows-debug\example\sceneeditor.exe
 .\build\windows-debug\example\meteorcourier.exe
 .\build\windows-debug\example\pushtotalk.exe
 .\build\windows-debug\example\texteditor.exe
@@ -270,6 +291,7 @@ cmake --build --preset linux-gcc-debug
 ./build/linux-gcc-debug/example/fireworks
 ./build/linux-gcc-debug/example/fallingsand
 ./build/linux-gcc-debug/example/pixelpainter
+./build/linux-gcc-debug/example/sceneeditor
 ./build/linux-gcc-debug/example/meteorcourier
 ./build/linux-gcc-debug/example/pushtotalk
 ./build/linux-gcc-debug/example/texteditor
@@ -290,6 +312,7 @@ Open [Bouncing Ball](http://127.0.0.1:8136/bouncingball.html),
 [Fireworks](http://127.0.0.1:8136/fireworks.html),
 [Falling Sand](http://127.0.0.1:8136/fallingsand.html),
 [Pixel Painter](http://127.0.0.1:8136/pixelpainter.html),
+[Scene Editor](http://127.0.0.1:8136/sceneeditor.html),
 [Meteor Courier](http://127.0.0.1:8136/meteorcourier.html),
 [Push to Talk](http://127.0.0.1:8136/pushtotalk.html) or
 [Text Editor](http://127.0.0.1:8136/texteditor.html) in a WebGPU-capable browser.
@@ -331,6 +354,11 @@ Press Ctrl+C in the terminal to stop the server.
   **V** draws the same source rectangle onto a transparent render texture
   and [captures the displayed frame](../README.md#capturing-a-render-texture).
   **S** reads the original image directly. Both use [the same PNG writer](pixelpainter/exportPng.cpp).
+- **Scene Editor** [picks sprites](sceneeditor/SceneEditor.cpp) in reverse
+  painter order. A custom circle test lets clicks pass through the sticker's
+  corners. The [board](sceneeditor/main.cpp) uses the same viewport and
+  camera for drawing and pointer mapping. The frame uses
+  [scene bounds](../README.md#scene-picking-and-bounds) after clipping.
 - **Meteor Courier** [maps keyboard and gamepad input](meteorcourier/Controls.cpp)
   to [actions](meteorcourier/Actions.h) once per poll. The [simulation](meteorcourier/Simulation.cpp)
   runs at 120 Hz with up to six steps per frame. Launch and pause commands
