@@ -219,3 +219,11 @@ gtest_discover_tests(${discovery_target}
     DISCOVERY_TIMEOUT ${discovery_timeout}
     PROPERTIES TIMEOUT 30
 )
+
+# Editing a file that a shader includes must compile the shader again.
+add_test(NAME UNIT_Shader.RebuildsWhenAnIncludedFileChanges
+    COMMAND "${CMAKE_COMMAND}" "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/shader-rebuild" "-DMODULE_DIR=${PROJECT_SOURCE_DIR}/cmake"
+            "-DSLANGC_EXECUTABLE=${SLANGC_EXECUTABLE}" "-DGENERATOR=${CMAKE_GENERATOR}" "-DMAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/fungl_shader.test.cmake"
+)
+set_tests_properties(UNIT_Shader.RebuildsWhenAnIncludedFileChanges PROPERTIES TIMEOUT 30)
