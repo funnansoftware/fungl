@@ -5,25 +5,32 @@ now use analytic coverage in the built-in renderer. The original panel
 comparison below measured prototype rings. The [curve rendering tests](../test/CurveRendering.test.cpp)
 exercise the public shapes separately.
 
-**The analytic prototype gave the best image quality on this panel.**
-It produced the smallest image and motion errors at all three sizes on
-both tested backends. At 4K, this entire offscreen panel took **32.08 µs
-on Direct3D 12 and 29.88 µs on Vulkan** per completed frame. The existing
-shape path took 48.26 and 49.09 µs. Those figures include recording and
-submitting the strokes. They exclude the game simulation, text and presentation.
+**The analytic prototype had the lowest image and motion errors at all
+three sizes on all four backends.** On the Apple M4 at 4K it reduced
+completed frame time from 186.85 to **153.70 µs on Metal** and from 204.10
+to **178.45 µs on WebGPU**. On the Radeon RX 9070 XT the corresponding
+times fell from 48.26 to **32.08 µs on Direct3D 12** and from 49.09 to
+**29.88 µs on Vulkan**. These measurements include recording and submitting
+the strokes. They exclude game simulation, text and presentation.
 
-The [roadmap](roadmap.md#instrument-rendering-and-layout) calls for checking
-Metal and WebGPU before choosing a default. Keep coverage fringes
-as a candidate for arbitrary paths, where a closed-form distance may be harder
-to compute. A 4× multisampled target is also useful for existing triangle
-geometry that has no shape-specific shader.
+The [default edge mode](roadmap.md#instrument-rendering-and-layout) remains
+an open decision. Coverage fringes are still a candidate for arbitrary
+paths, where a closed-form distance may be harder to compute. A 4×
+multisampled target is also useful for existing triangle geometry that
+has no shape-specific shader.
 
 ## Completed frame time
 
+Values are **median microseconds per completed frame** over 32 blocks.
+Lower is better. Compare methods within a column. The two machines have
+different GPUs and toolchains, and the WebGPU timings include WebAssembly,
+Asyncify and browser scheduling.
+
+### Direct3D 12 and Vulkan
+
 Windows 11 build 26300, AMD Ryzen 9 9950X3D, Radeon RX 9070 XT, MSVC
 `windows-release` static build. SDL reported D3D12 driver 32.0.32031.5009
-and Vulkan driver 26.12.1 (LLPC). Values are **median microseconds per frame**
-over 32 blocks. Lower is better.
+and Vulkan driver 26.12.1 (LLPC).
 
 | Path | D3D12 1080p | D3D12 1440p | D3D12 4K | Vulkan 1080p | Vulkan 1440p | Vulkan 4K |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -36,6 +43,29 @@ over 32 blocks. Lower is better.
 | Coverage fringe | 110.48 | 120.44 | 141.80 | 103.89 | 113.57 | 129.05 |
 | Analytic coverage | 30.81 | 28.70 | 32.08 | 31.57 | 29.54 | 29.88 |
 
+### Metal and WebGPU
+
+Both backends ran on the same Apple M4 with macOS 26.5.1 using fungl
+[`be12cda`](https://github.com/funnansoftware/fungl/commit/be12cdaf057ea90b960f3255db258b122cebf054).
+Metal used the static Release build with Clang 22.1.8. WebGPU used
+Emscripten 6.0.9 and headless Chrome 159.0.8154.113. Chrome reported the
+Apple `metal-3` hardware adapter. The WebGPU measurements include the
+[SDL idle-wait fix](#webgpu-idle-waits).
+
+| Path | Metal 1080p | Metal 1440p | Metal 4K | WebGPU 1080p | WebGPU 1440p | WebGPU 4K |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Current renderer | 88.63 | 94.37 | 186.85 | 139.60 | 153.78 | 204.10 |
+| 4× MSAA | 90.79 | 134.17 | 286.03 | 140.34 | 153.68 | 291.17 |
+| 2×2 SSAA | 290.71 | 505.95 | 1144.48 | 299.58 | 507.49 | 1109.05 |
+| Fine rings | 91.14 | 93.94 | 162.54 | 216.85 | 237.68 | 284.49 |
+| Fine rings + 4× MSAA | 92.16 | 97.10 | 179.96 | 217.55 | 235.48 | 273.39 |
+| Fine rings + 2×2 SSAA | 263.10 | 461.36 | 1033.28 | 269.62 | 467.33 | 1005.86 |
+| Coverage fringe | 123.43 | 138.41 | 187.10 | 482.81 | 539.40 | 645.82 |
+| Analytic coverage | 85.70 | 87.45 | 153.70 | 117.70 | 117.90 | 178.45 |
+
+At 4K, analytic coverage reduced frame time by 17.7% on Metal and 12.6%
+on WebGPU relative to the current renderer.
+
 The [measurement summary](instrument-antialiasing.csv) includes the individual
 run medians, median absolute deviation (MAD) across block means and quality
 metrics for each backend. The stock 2×2 supersampling path varied most on
@@ -46,8 +76,10 @@ differences, especially between analytic coverage and the stock renderer at
 ## Image quality and motion
 
 Each cell gives **image RMS error / motion RMS error** in RGB channel units
-on a 0–255 scale. Lower is better. The two backends agreed to the precision
-shown. This does not imply identical pixels.
+on a 0–255 scale. Lower is better. Direct3D 12 and Vulkan agreed to the
+precision shown in the first table. This does not imply identical pixels.
+
+**Direct3D 12 and Vulkan**
 
 | Path | 1920 × 1080 | 2560 × 1440 | 3840 × 2160 |
 | --- | ---: | ---: | ---: |
@@ -60,18 +92,36 @@ shown. This does not imply identical pixels.
 | Coverage fringe | 4.125 / 3.395 | 4.128 / 3.358 | 3.924 / 3.308 |
 | Analytic coverage | 1.772 / 1.811 | 2.112 / 1.707 | 1.753 / 1.765 |
 
+**Metal and WebGPU**
+
+The table shows Metal. WebGPU matched every motion score to three decimal
+places and differed by at most 0.003 in image RMS. For example, 4× MSAA at
+1440p scored 24.708 on WebGPU. The [CSV](instrument-antialiasing.csv) gives
+both sets of scores.
+
+| Path | 1920 × 1080 | 2560 × 1440 | 3840 × 2160 |
+| --- | ---: | ---: | ---: |
+| Current renderer | 47.245 / 36.285 | 45.594 / 37.223 | 47.478 / 37.416 |
+| 4× MSAA | 24.622 / 13.101 | 24.705 / 13.025 | 25.463 / 14.507 |
+| 2×2 SSAA | 25.486 / 15.071 | 25.448 / 14.685 | 26.069 / 16.051 |
+| Fine rings | 41.491 / 35.975 | 39.861 / 36.909 | 40.873 / 36.190 |
+| Fine rings + 4× MSAA | 13.803 / 12.525 | 14.126 / 12.242 | 13.691 / 12.078 |
+| Fine rings + 2×2 SSAA | 14.103 / 14.503 | 14.468 / 14.025 | 13.871 / 13.597 |
+| Coverage fringe | 4.121 / 3.395 | 4.123 / 3.355 | 3.921 / 3.306 |
+| Analytic coverage | 1.770 / 1.812 | 2.111 / 1.708 | 1.748 / 1.760 |
+
 Two effects are easy to confuse when looking at a ring.
 
 - **Curve approximation.** The stock [circle mesh](../src/Graphics.ixx)
   uses four times the ceiling of the square root of the outer radius for
   this workload. At 421 pixels that gives 84 sides and about 0.29 pixels of
   inward error halfway along a chord. MSAA smooths those straight edges.
-  With finer rings, 4K MSAA image error fell from 25.454 to 13.679.
+  On Windows, finer rings reduced 4K MSAA image error from 25.454 to 13.679.
 - **Pixel coverage.** Even with fine rings, a single center sample can turn
-  a thin moving line fully on or off. At 4K the fine mesh alone had motion
-  error 36.190. A fringe brought that down to 3.308, and analytic coverage
-  to 1.765. Inspect the moving sweep, small circles and sloping pitch lines
-  when judging stability.
+  a thin moving line fully on or off. At 4K on Windows the fine mesh alone
+  had motion error 36.190. A fringe brought that down to 3.308 and analytic
+  coverage to 1.765. Inspect the moving sweep, small circles and sloping
+  pitch lines when judging stability.
 
 ## What the benchmark draws
 
@@ -115,8 +165,9 @@ color targets about 759 MiB before driver overhead.
   frames including a single `waitIdle()` at the end. Divide wall time by 192.
   This measures sustained CPU and GPU throughput with overlapping work.
 - Rotate the starting method in each of 16 blocks per run. Each method
-  occupies each position twice. Run Direct3D 12, Vulkan, Vulkan, Direct3D 12
-  sequentially and pool the 32 block means for each backend and case.
+  occupies each position twice. On Windows run Direct3D 12, Vulkan, Vulkan,
+  Direct3D 12 in sequence. On macOS run Metal, WebGPU, WebGPU, Metal.
+  Pool the 32 block means for each backend and case.
 - Capture adjacent frames starting at 0, 48, 96 and 144 outside timing.
   The [CPU reference](../test/benchmark/aa/Quality.cpp) samples ideal
   rectangles and circular bands at an 8×8 grid of subpixel centers, blends
@@ -130,6 +181,22 @@ color targets about 759 MiB before driver overhead.
   or mismatched images fail. The repeat runs gave identical per-pair
   metrics at the four decimal places printed. Motion error is a proxy for
   shimmer over four transitions. A longer animation still needs visual review.
+
+### WebGPU idle waits
+
+The pinned SDL WebGPU driver normally retires completed submissions when
+it acquires a swapchain texture. This offscreen panel never acquires one.
+Each `waitIdle()` revisited all earlier submissions and yielded to the
+browser once per fence, even when the fence had already signaled. The
+same 1080p hard-line case took **6.91 ms** per frame in the first block
+and **40.96 ms** in the second. The CSVs exclude those diagnostic timings.
+
+The [Emscripten overlay patch](../cmake/ports/sdl3/fix-emscripten-webgpu-idle.patch)
+checks the full set of fences before yielding and retires completed
+submissions at idle. All reported WebGPU timings use this fix. All 132
+quality records matched a separate run on unmodified SDL to four decimal places.
+All 72 saved PNGs, including references and difference images, matched
+byte for byte.
 
 ## Smooth lines
 
@@ -159,7 +226,7 @@ The hardware, drivers, frame counts and quality protocol match the full panel.
 Each line-only run rotates three methods over 18 blocks. The [summary](instrument-lines.csv)
 pools two runs per backend. Times are median **µs per completed frame** across
 36 blocks. The last two columns give RMS error in RGB channel units from
-0 to 255. Both backends agree to the precision shown.
+0 to 255. Direct3D 12 and Vulkan agree to the precision shown.
 
 | Size | Method | Direct3D 12 | Vulkan | Image error | Motion error |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -173,8 +240,27 @@ pools two runs per backend. Times are median **µs per completed frame** across
 | 4K | Prototype | 33.89 | 29.72 | 1.813 | 2.401 |
 | 4K | Smooth | 35.85 | 30.13 | 1.802 | 2.386 |
 
+The error columns below show Metal. WebGPU agreed to three decimal places
+except for 1440p hard-line motion error, which was 50.518 on WebGPU.
+
+| Size | Method | Metal | WebGPU | Image error | Motion error |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1080p | Hard | 85.46 | 108.62 | 45.789 | 49.638 |
+| 1080p | Prototype | 86.05 | 100.30 | 1.832 | 2.502 |
+| 1080p | Smooth | 86.25 | 110.36 | 1.828 | 2.493 |
+| 1440p | Hard | 86.47 | 107.01 | 42.132 | 50.517 |
+| 1440p | Prototype | 86.03 | 96.04 | 2.519 | 2.318 |
+| 1440p | Smooth | 87.45 | 108.24 | 2.484 | 2.314 |
+| 4K | Hard | 155.20 | 170.27 | 44.614 | 48.771 |
+| 4K | Prototype | 153.39 | 160.42 | 1.808 | 2.392 |
+| 4K | Smooth | 154.15 | 171.25 | 1.799 | 2.384 |
+
 At 4K, smooth lines reduced motion error by about 95% compared with hard
-fills. Vulkan medians stayed within 1 µs of hard fills at all three sizes.
+fills on all four backends. On the M4, 4K smooth lines took 154.15 µs on
+Metal and 171.25 µs on WebGPU. Both were within 1.1 µs of hard fills.
+Each difference was smaller than the MAD for either method.
+
+Vulkan medians stayed within 1 µs of hard fills at all three sizes.
 Direct3D 12 timing varied substantially. For example, the 1440p hard-fill
 medians were 65.21 and 94.23 µs across runs, and hard fills at 4K had a
 median absolute deviation of 34.78 µs. These measurements leave the relative
@@ -215,3 +301,34 @@ at native scale or with nearest-neighbor magnification. They live under
 the ignored build tree. The [automated tests](../test/Antialiasing.test.cpp)
 check known pixel coverage, movement, resolve, sampling and shader
 compatibility without imposing timing thresholds.
+
+## Apple M4 measurement setup
+
+For Metal, use the [macOS prerequisites](../README.md#macos-on-apple-silicon)
+and the static Release preset. Run once before the WebGPU pair and once
+after it, using a separate file for the repeat. Add `--lines` and change
+the output directory for the line-only comparison.
+
+```sh
+cmake --preset arm64-macos-clang-release
+cmake --build --preset arm64-macos-clang-release --target fungl-aa-benchmark
+mkdir -p build/aa
+export SDL_LOGGING='*=info' SDL_GPU_DRIVER=metal
+build/arm64-macos-clang-release/test/fungl-aa-benchmark --images build/aa/metal \
+  >build/aa/metal.csv 2>build/aa/metal.log
+```
+
+The [CMake benchmark target](../test/CMakeLists.txt) is native-only. The
+WebGPU measurements used a local Emscripten Release target with the same
+[benchmark sources](../test/benchmark/aa), render counters and timing loop.
+It compiled `Coverage.slang` to WGSL with `fungl_shader` and set
+`description.fill.wgsl` using the [test shader pattern](../test/support/Effect.cpp).
+The [SDL overlay](../cmake/ports/sdl3) now carries the same fix used in
+that build.
+
+A page served on localhost selected `SDL_GPU_DRIVER=webgpu` in the
+Emscripten environment and recorded the adapter used by SDL. Each run
+used a fresh Chrome profile with GPU acceleration enabled. The page passed
+`--lines` for line-only runs and `--images` with a directory on the first
+run of each pair. It collected stdout as CSV and copied the PNGs from
+the in-memory filesystem after the benchmark exited.

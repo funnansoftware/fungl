@@ -1,0 +1,34 @@
+--- a/src/gpu/webgpu/SDL_gpu_webgpu.c
++++ b/src/gpu/webgpu/SDL_gpu_webgpu.c
+@@ -1952,8 +1952,10 @@
+             if (WEBGPU_INTERNAL_QueryFence(renderer, fences[i])) {
+                 triggeredFenceCount++;
+             }
+-
+-            // Spin to appease Emscripten.
++        }
++
++        // Yield once per incomplete poll, regardless of the number of completed submissions.
++        if (triggeredFenceCount < triggeredFenceThreshold) {
+             WEBGPU_INTERNAL_Spin();
+         }
+     }
+@@ -1965,6 +1967,8 @@
+ {
+     return WEBGPU_INTERNAL_WaitForFences((WebGPURenderer *)device, waitAll, (WebGPUFence *const *)fences, num_fences);
+ }
++
++static void WEBGPU_INTERNAL_HandlePendingDestroys(WebGPURenderer *renderer);
+
+ static bool WEBGPU_Wait(SDL_GPURenderer *driverData)
+ {
+@@ -1986,6 +1990,9 @@
+     if (fences) {
+         SDL_free(fences);
+     }
++
++    // An offscreen renderer has no swapchain acquisition to retire completed submissions.
++    WEBGPU_INTERNAL_HandlePendingDestroys(renderer);
+
+     // I can't really think of a scenario in which this'd fail?
+     return true;

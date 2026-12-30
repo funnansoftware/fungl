@@ -2290,7 +2290,11 @@ on Aspire's `3e72967`. It requests redraws at the current monitor's refresh
 rate, even when you hold a window edge still. The Emscripten
 [microphone patch](cmake/ports/sdl3/fix-emscripten-microphone.patch)
 reports denied requests and stops recording tracks on close, including
-tracks granted after the application stopped waiting.
+tracks granted after the application stopped waiting. The Emscripten
+[WebGPU patch](cmake/ports/sdl3/fix-emscripten-webgpu-idle.patch) retires
+completed submissions at idle and yields only while a wait is pending.
+This keeps [offscreen benchmarks](docs/instrument-antialiasing.md#webgpu-idle-waits)
+from waiting again on every earlier frame.
 
 When you drag the left or top edge, or any corner except the bottom-right,
 Direct3D 12 uses
@@ -2356,7 +2360,8 @@ If a build directory predates vcpkg integration, configure once with
 `cmake --fresh --preset <preset>` to load the toolchain.
 When updating vcpkg, keep the submodule commit and `builtin-baseline` in sync.
 When refreshing the SDL3 overlay, preserve its separate SDL source pin and
-WebGPU feature, and recheck the Windows live-resize and browser microphone patches.
+WebGPU feature, and recheck the Windows live-resize, browser microphone and
+WebGPU idle-wait patches.
 
 ### Android ARM64
 
