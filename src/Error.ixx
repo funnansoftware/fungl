@@ -40,7 +40,8 @@ export namespace fungl
         InvalidAnimation,
         TextureCaptureFailed,
         AssetLoadFailed,
-        WindowCaptureFailed
+        WindowCaptureFailed,
+        MultisamplingUnsupported
     };
 
     struct Error

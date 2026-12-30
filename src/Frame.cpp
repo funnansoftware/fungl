@@ -156,7 +156,7 @@ namespace fungl::detail
                 if (binding != nullptr && binding->program->target != target)
                 {
                     return std::unexpected{
-                        Error{.code = ErrorCode::IncompatibleShader, .message = "Shader format does not match this render target"}};
+                        Error{.code = ErrorCode::IncompatibleShader, .message = "Shader format or sample count does not match this render target"}};
                 }
             }
 

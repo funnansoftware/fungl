@@ -131,6 +131,21 @@ Use a second target for effects that read the previous frame. Drawing a target's
 own texture into it reports `InvalidOperation` at `display()`. Calling
 `Texture::update()` on a copy of the output also returns `InvalidOperation`.
 
+### Multisampled render textures
+
+The [instrument benchmark](docs/instrument-antialiasing.md) prototypes
+`RenderTexture::createMultisampled(size, options)`. It allocates a 4×
+multisampled color attachment. Each `display()` resolves it to a regular
+texture that sprites and `capture()` can use. Creation returns
+`MultisamplingUnsupported` if the device cannot provide four samples for
+this format. Ordinary `create()` and windows keep their single sample.
+Create [custom shaders](docs/shaders.md) for a matching sample count.
+
+For throughput measurements, `RenderTexture::waitIdle()` waits for previously
+submitted work on the shared GPU device, including work from other targets.
+It leaves queued draws pending. Waiting once per block of frames lets CPU
+and GPU work overlap during the block.
+
 ### Capturing a render texture
 
 Call [`RenderTexture::capture()`](src/RenderTexture.ixx) on the main thread

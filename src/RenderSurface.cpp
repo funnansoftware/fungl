@@ -15,6 +15,7 @@ import :renderer;
 import :resolved_state;
 import :shader_program;
 import :texture;
+import :texture_upload;
 
 namespace fungl::detail
 {
@@ -37,8 +38,8 @@ namespace fungl::detail
         std::vector<StateEntry> states;
         bool closeRequested{};
 
-        RenderSurface(std::shared_ptr<Context> sharedContext, ShaderTarget format, BlendPipelines fill)
-            : context{std::move(sharedContext)}, renderer{format, std::move(fill)}
+        RenderSurface(std::shared_ptr<Context> sharedContext, ShaderTarget target, BlendPipelines fill, GPUTexture multisample = {})
+            : context{std::move(sharedContext)}, renderer{target, std::move(fill), std::move(multisample)}
         {
         }
 
@@ -52,7 +53,7 @@ namespace fungl::detail
 
         [[nodiscard]] auto submit(const TextureResource* output = nullptr) -> std::expected<void, Error>
         {
-            if (auto result = pending.status(renderer.format(), output); !result)
+            if (auto result = pending.status(renderer.shaderTarget(), output); !result)
             {
                 pending.clear();
                 return result;

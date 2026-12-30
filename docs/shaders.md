@@ -35,8 +35,10 @@ of the bytes. Reuse it for as many nodes and frames as needed.
 Changing the original array or creating another binding leaves
 previous draws intact. A binding keeps its GPU resources alive, even after
 the original shader and target are gone. Other targets can use it on the
-same shared device with the same color target format. A window's format can
-differ from a render texture's RGBA8 format. If `display()` reports
+same shared device with the same color target format and sample count.
+A window's format can differ from a render texture's RGBA8 format. A
+[multisampled render texture](../README.md#multisampled-render-textures)
+uses four samples per pixel. If `display()` reports
 `IncompatibleShader` for that reason, create the shader for the receiving target.
 
 ## Choose where it applies

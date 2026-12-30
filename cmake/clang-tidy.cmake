@@ -22,7 +22,7 @@ if(TARGET fungl-allocation-tests)
 endif()
 
 if(TARGET fungl-scene-benchmark)
-    list(APPEND tidy_dependencies fungl-scene-benchmark)
+    list(APPEND tidy_dependencies fungl-scene-benchmark fungl-aa-benchmark)
 endif()
 
 if(TARGET examples)

@@ -106,6 +106,28 @@ else()
             target_link_libraries(fungl-scene-benchmark PRIVATE fungl::scene)
             target_include_directories(fungl-scene-benchmark PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
             target_sources(fungl-tests PRIVATE SceneWorkload.test.cpp benchmark/SceneWorkload.cpp)
+
+            add_library(fungl-aa-workload OBJECT
+                benchmark/aa/Instrument.cpp
+                benchmark/aa/Quality.cpp
+                benchmark/aa/Renderer.cpp
+            )
+            target_link_libraries(fungl-aa-workload PRIVATE fungl)
+            target_include_directories(fungl-aa-workload PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+            set(coverage_shader TARGET fungl-aa-workload SOURCE benchmark/aa/Coverage.slang -entry fragmentMain)
+            if(APPLE)
+                fungl_shader(coverageMsl metal ${coverage_shader})
+            else()
+                fungl_shader(coverageSpirv spirv ${coverage_shader} -profile spirv_1_3 -fvk-use-entrypoint-name)
+                fungl_shader(coverageDxil dxil ${coverage_shader} -profile sm_6_0
+                    -dxc-path "$<TARGET_FILE_DIR:Microsoft::DirectXShaderCompiler>")
+            endif()
+
+            add_executable(fungl-aa-benchmark benchmark/aa/main.cpp)
+            target_link_libraries(fungl-aa-benchmark PRIVATE fungl fungl-aa-workload)
+            fungl_stage_runtime(fungl-aa-benchmark)
+            target_sources(fungl-tests PRIVATE Antialiasing.test.cpp)
+            target_link_libraries(fungl-tests PRIVATE fungl-aa-workload)
         endif()
 
         # Replacing operator new in an executable does not intercept allocations

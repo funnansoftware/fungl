@@ -47,6 +47,7 @@ import :sdl_error;
 import :texture_bindings;
 import :texture_resource;
 import :texture_run;
+import :texture_upload;
 import :vertex_buffer;
 import :view_mapping;
 import :view_schedule;
@@ -153,7 +154,7 @@ namespace fungl::detail
             return state;
         }
 
-        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, SDL_GPUTextureFormat format, const GPUShader& fragment, SDL_GPUBlendFactor source)
+        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, ShaderTarget target, const GPUShader& fragment, SDL_GPUBlendFactor source)
             -> std::expected<BlendPipelines, Error>
         {
             auto vertex = CreateShader(device, ShaderEntry::Vertex);
@@ -163,8 +164,8 @@ namespace fungl::detail
                 return std::unexpected{std::move(vertex.error())};
             }
 
-            SDL_GPUColorTargetDescription target{};
-            target.format = format;
+            SDL_GPUColorTargetDescription colorTarget{};
+            colorTarget.format = target.format;
 
             // Triangle.slang consumes target coordinates, RGBA, and texture coordinates in texels.
             constexpr auto floatsPerVertex = 8;
@@ -187,7 +188,8 @@ namespace fungl::detail
             info.vertex_shader = vertex->get();
             info.fragment_shader = fragment.get();
             info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
-            info.target_info.color_target_descriptions = &target;
+            info.multisample_state.sample_count = target.samples;
+            info.target_info.color_target_descriptions = &colorTarget;
             info.target_info.num_color_targets = 1;
 
             BlendPipelines pipelines;
@@ -195,7 +197,7 @@ namespace fungl::detail
             // Draws choose a mode after geometry is retained, so create every mode now.
             for (const auto mode : {BlendMode::Alpha, BlendMode::Additive})
             {
-                target.blend_state = BlendState(mode, source);
+                colorTarget.blend_state = BlendState(mode, source);
                 Pipeline pipeline{SDL_CreateGPUGraphicsPipeline(device, &info), {device}};
 
                 if (!pipeline)
@@ -209,8 +211,7 @@ namespace fungl::detail
             return pipelines;
         }
 
-        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, SDL_GPUTextureFormat format, ShaderEntry entry)
-            -> std::expected<BlendPipelines, Error>
+        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, ShaderTarget format, ShaderEntry entry) -> std::expected<BlendPipelines, Error>
         {
             auto fragment = CreateShader(device, entry);
 
@@ -235,7 +236,7 @@ namespace fungl::detail
         }
     }
 
-    [[nodiscard]] extern auto CreateFragmentPipelines(SDL_GPUDevice* device, SDL_GPUTextureFormat format, const SDL_GPUShaderCreateInfo& info)
+    [[nodiscard]] extern auto CreateFragmentPipelines(SDL_GPUDevice* device, ShaderTarget format, const SDL_GPUShaderCreateInfo& info)
         -> std::expected<BlendPipelines, Error>
     {
         const GPUShader fragment{SDL_CreateGPUShader(device, &info), {device}};
@@ -248,7 +249,7 @@ namespace fungl::detail
         return CreatePipelines(device, format, fragment, SDL_GPU_BLENDFACTOR_SRC_ALPHA);
     }
 
-    [[nodiscard]] extern auto CreateFillPipelines(SDL_GPUDevice* device, SDL_GPUTextureFormat format) -> std::expected<BlendPipelines, Error>
+    [[nodiscard]] extern auto CreateFillPipelines(SDL_GPUDevice* device, ShaderTarget format) -> std::expected<BlendPipelines, Error>
     {
         return CreatePipelines(device, format, ShaderEntry::Fill);
     }
@@ -258,14 +259,19 @@ namespace fungl::detail
     class TriangleRenderer
     {
     public:
-        TriangleRenderer(SDL_GPUTextureFormat format, BlendPipelines fill) : format_{format}
+        TriangleRenderer(ShaderTarget target, BlendPipelines fill, GPUTexture multisample) : target_{target}, multisample_{std::move(multisample)}
         {
             StorePipelines(pipelines_, ShaderInput::Fill, std::move(fill));
         }
 
         [[nodiscard]] auto format() const noexcept -> SDL_GPUTextureFormat
         {
-            return format_;
+            return target_.format;
+        }
+
+        [[nodiscard]] auto shaderTarget() const noexcept -> ShaderTarget
+        {
+            return target_;
         }
 
         auto setFrame(Color clearColor, Frame& pending) noexcept -> void
@@ -349,7 +355,7 @@ namespace fungl::detail
 
             if (drawable && screenshots)
             {
-                auto frame = screenshots->acquire(device, format_, pixels);
+                auto frame = screenshots->acquire(device, format(), pixels);
 
                 if (!frame)
                 {
@@ -402,7 +408,8 @@ namespace fungl::detail
             }
 
             SDL_GPUColorTargetInfo target{};
-            target.texture = texture;
+            target.texture = multisample_ ? multisample_.get() : texture;
+            target.resolve_texture = multisample_ ? texture : nullptr;
             // Without cycling, SDL waits for earlier passes that still sample this texture.
             return submitFrame(device, std::move(commands), &target, size, pixels, logicalSize);
         }
@@ -468,7 +475,7 @@ namespace fungl::detail
 
             target.clear_color = {.r = clearColor_.r, .g = clearColor_.g, .b = clearColor_.b, .a = clearColor_.a};
             target.load_op = SDL_GPU_LOADOP_CLEAR;
-            target.store_op = SDL_GPU_STOREOP_STORE;
+            target.store_op = target.resolve_texture != nullptr ? SDL_GPU_STOREOP_RESOLVE : SDL_GPU_STOREOP_STORE;
             const RenderPass pass{SDL_BeginGPURenderPass(commands, &target, 1, nullptr)};
 
             if (!pass)
@@ -876,7 +883,7 @@ namespace fungl::detail
                 }
 
                 const auto entry = input == ShaderInput::Text ? ShaderEntry::Mask : ShaderEntry::Textured;
-                auto created = CreatePipelines(device, format_, premultiplied ? ShaderEntry::Premultiplied : entry);
+                auto created = CreatePipelines(device, target_, premultiplied ? ShaderEntry::Premultiplied : entry);
 
                 if (!created)
                 {
@@ -978,7 +985,8 @@ namespace fungl::detail
             std::size_t textTextures{};
         } stats_;
 #endif
-        SDL_GPUTextureFormat format_;
+        ShaderTarget target_;
+        GPUTexture multisample_;
         // Built-in pipelines use the same ShaderInput indices as custom programs.
         PipelineTable pipelines_;
         BlendPipelines premultiplied_;

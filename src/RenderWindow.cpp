@@ -16,6 +16,7 @@ import :release_window;
 import :renderer;
 import :sdl_deleter;
 import :sdl_error;
+import :shader_program;
 import :surface;
 import :texture_download;
 import :window_frames;
@@ -207,7 +208,8 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = "Screenshots require a BGRA8 or RGBA8 swapchain"}};
         }
 
-        auto pipelines = detail::CreateFillPipelines(device, format);
+        const detail::ShaderTarget target{.format = format};
+        auto pipelines = detail::CreateFillPipelines(device, target);
 
         if (!pipelines)
         {
@@ -215,7 +217,7 @@ namespace fungl
         }
 
         // Keep the device alive for the claimed window if surface construction throws.
-        auto surface = std::make_shared<Surface>(*context, std::move(*window), format, std::move(*pipelines));
+        auto surface = std::make_shared<Surface>(*context, std::move(*window), target, std::move(*pipelines));
 
         if (surface->id == 0)
         {
