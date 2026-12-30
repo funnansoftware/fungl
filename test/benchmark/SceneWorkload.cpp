@@ -71,7 +71,7 @@ auto SceneWorkload::edit(Motion motion, std::size_t frame) -> std::expected<void
             edits_.push_back({.id = group, .local = {.tx = step}});
         }
 
-        return test::SetTransforms(scene_, edits_);
+        return scene_.setTransforms(edits_);
     }
 
     // All three dense motions produce the same picture. Nested visits each tile's leaves four times.

@@ -5,11 +5,7 @@ import fungl;
 import :node_id;
 import :node_info;
 import :pick;
-
-namespace fungl::detail
-{
-    struct SceneTestAccess;
-}
+import :transform_edit;
 
 export namespace fungl::scene
 {
@@ -53,6 +49,8 @@ export namespace fungl::scene
         }
 
         [[nodiscard]] auto setTransform(NodeId id, Transform2D local) -> std::expected<void, Error>;
+        // Apply one final pose atomically. All inputs must be valid. The last edit to each node wins.
+        [[nodiscard]] auto setTransforms(std::span<const TransformEdit> edits) -> std::expected<void, Error>;
         [[nodiscard]] auto setViewport(NodeId group, std::optional<Viewport> viewport) -> std::expected<void, Error>;
         [[nodiscard]] auto setCamera(NodeId group, std::optional<Camera> camera) -> std::expected<void, Error>;
         [[nodiscard]] auto setShader(NodeId id, std::optional<ShaderBinding> shader) -> std::expected<void, Error>;
@@ -79,7 +77,6 @@ export namespace fungl::scene
         [[nodiscard]] auto renderList() const noexcept -> const RenderList&;
 
     private:
-        friend struct detail::SceneTestAccess;
         struct State;
 
         [[nodiscard]] auto checkGroup(NodeId group, std::string_view operation) const -> std::expected<void, Error>;

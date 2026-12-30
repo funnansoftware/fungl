@@ -1,7 +1,5 @@
 #pragma once
 
-#include "support/SceneBatch.h"
-
 import std;
 import fungl;
 import fungl.scene;
@@ -36,6 +34,6 @@ private:
 
     fungl::scene::Scene scene_;
     std::array<Chain, Tiles * Tiles> groups_;
-    std::vector<test::TransformEdit> edits_;
+    std::vector<fungl::scene::TransformEdit> edits_;
     float pan_{};
 };

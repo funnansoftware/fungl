@@ -3,10 +3,6 @@ module fungl.scene;
 import std;
 import fungl;
 
-#ifdef FUNGL_SCENE_BATCH_TESTS
-#include "SceneBatch.h"
-#endif
-
 namespace fungl::scene
 {
     namespace
@@ -115,6 +111,7 @@ namespace fungl::scene
 
         std::vector<Node> nodes;
         std::vector<Change> changes;
+        std::vector<std::size_t> pending; // Slot to final edit in the current batch.
         std::size_t free{End};
         std::size_t count{};
         std::size_t viewCount{};
@@ -485,10 +482,6 @@ namespace fungl::scene
                    && stageDescendants([this](std::size_t child) -> const Transform2D& { return nodes[child].local; });
         }
 
-#ifdef FUNGL_SCENE_BATCH_TESTS
-        // Slot to final edit. Reset on entry so a failed attempt cannot affect a retry.
-        std::vector<std::size_t> pending;
-
         [[nodiscard]] auto hasEditedAncestor(std::size_t index) const noexcept -> bool
         {
             for (auto parent = nodes[index].parent; parent != End; parent = nodes[parent].parent)
@@ -502,7 +495,7 @@ namespace fungl::scene
             return false;
         }
 
-        [[nodiscard]] auto stageBatch(std::span<const test::TransformEdit> edits) -> bool
+        [[nodiscard]] auto stageBatch(std::span<const TransformEdit> edits) -> bool
         {
             changes.clear();
 
@@ -527,45 +520,6 @@ namespace fungl::scene
             return stageDescendants([&](std::size_t child) -> const Transform2D&
                                     { return pending[child] == End ? nodes[child].local : edits[pending[child]].local; });
         }
-
-        [[nodiscard]] auto setTransforms(Scene& scene, std::span<const test::TransformEdit> edits) -> std::expected<void, Error>
-        {
-            pending.assign(std::size(nodes), End);
-
-            for (auto&& [i, edit] : std::views::zip(std::views::iota(0UZ), edits))
-            {
-                if (!scene.contains(edit.id))
-                {
-                    return InvalidNode("setTransforms");
-                }
-
-                if (!Finite(edit.local))
-                {
-                    return std::unexpected{
-                        Error{.code = ErrorCode::InvalidTransform, .message = "Scene::setTransforms requires finite local transforms"}};
-                }
-
-                const auto index = edit.id.slot_;
-                pending[index] = nodes[index].local == edit.local ? End : i;
-            }
-
-            if (!stageBatch(edits))
-            {
-                return std::unexpected{
-                    Error{.code = ErrorCode::InvalidTransform, .message = "Scene::setTransforms requires finite world transforms"}};
-            }
-
-            // No allocation or callbacks after validation. A changed local still
-            // matters when a singular parent leaves the world matrix unchanged.
-            for (const auto& edit : edits)
-            {
-                nodes[edit.id.slot_].local = edit.local;
-            }
-
-            commit(scene.items_);
-            return {};
-        }
-#endif
 
         [[nodiscard]] auto edit(RenderList& list, std::string_view operation, std::size_t index, std::size_t parent, Transform2D local, bool visible)
             -> std::expected<void, Error>
@@ -801,6 +755,55 @@ namespace fungl::scene
 
         const auto& node = state_->nodes[id.slot_];
         return state_->edit(items_, "setTransform", id.slot_, node.parent, local, node.visible);
+    }
+
+    auto Scene::setTransforms(std::span<const TransformEdit> edits) -> std::expected<void, Error>
+    {
+        if (std::empty(edits))
+        {
+            return {};
+        }
+
+        if (!state_)
+        {
+            return InvalidNode("setTransforms");
+        }
+
+        // Reset the scratch lookup on entry so a failed attempt cannot affect a retry.
+        auto& state = *state_;
+        state.pending.assign(std::size(state.nodes), State::End);
+
+        for (auto&& [i, edit] : std::views::zip(std::views::iota(0UZ), edits))
+        {
+            if (!contains(edit.id))
+            {
+                return InvalidNode("setTransforms");
+            }
+
+            if (!Finite(edit.local))
+            {
+                return std::unexpected{
+                    Error{.code = ErrorCode::InvalidTransform, .message = "Scene::setTransforms requires finite local transforms"}};
+            }
+
+            const auto index = edit.id.slot_;
+            state.pending[index] = state.nodes[index].local == edit.local ? State::End : i;
+        }
+
+        if (!state.stageBatch(edits))
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidTransform, .message = "Scene::setTransforms requires finite world transforms"}};
+        }
+
+        // No allocation or callbacks after validation. A changed local still
+        // matters when a singular parent leaves the world matrix unchanged.
+        for (const auto& edit : edits)
+        {
+            state.nodes[edit.id.slot_].local = edit.local;
+        }
+
+        state.commit(items_);
+        return {};
     }
 
     auto Scene::setViewport(NodeId group, std::optional<Viewport> viewport) -> std::expected<void, Error>
@@ -1222,34 +1225,3 @@ namespace fungl::scene
         return items_;
     }
 }
-
-#ifdef FUNGL_SCENE_BATCH_TESTS
-namespace fungl::detail
-{
-    struct SceneTestAccess
-    {
-        [[nodiscard]] static auto setTransforms(scene::Scene& tree, std::span<const test::TransformEdit> edits) -> std::expected<void, Error>
-        {
-            if (std::empty(edits))
-            {
-                return {};
-            }
-
-            if (!tree.state_)
-            {
-                return scene::InvalidNode("setTransforms");
-            }
-
-            return tree.state_->setTransforms(tree, edits);
-        }
-    };
-}
-
-namespace test
-{
-    extern "C++" auto SetTransforms(fungl::scene::Scene& scene, std::span<const TransformEdit> edits) -> std::expected<void, fungl::Error>
-    {
-        return fungl::detail::SceneTestAccess::setTransforms(scene, edits);
-    }
-}
-#endif

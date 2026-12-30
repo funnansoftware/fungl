@@ -17,6 +17,7 @@ namespace
     using fungl::scene::NodeId;
     using fungl::scene::RenderOrder;
     using fungl::scene::Scene;
+    using fungl::scene::TransformEdit;
 
     static_assert(std::copyable<NodeId> && std::equality_comparable<NodeId>);
     static_assert(!std::is_copy_constructible_v<Scene> && !std::is_copy_assignable_v<Scene>);
@@ -27,6 +28,8 @@ namespace
     constexpr fungl::Size Canvas{.width = 100, .height = 80};
     constexpr Viewport Inset{.position = {.x = 31, .y = -8}, .size = {.width = 121, .height = 73}};
     constexpr Camera Follow{.position = fungl::Point{.x = 17, .y = 31}, .rotation = 45, .zoom = 2};
+    constexpr Transform2D Shift{.tx = 7};
+    constexpr Transform2D Stretch{.xx = 2};
 
     template <typename F>
     struct Capture
@@ -109,12 +112,19 @@ namespace
         EXPECT_EQ(node->renderOrder, expected);
     }
 
+    auto ExpectBatchOnEmptyScene(Scene& scene, NodeId invalid) -> void
+    {
+        EXPECT_TRUE(scene.setTransforms({}));
+        ExpectError(scene.setTransforms(std::array{TransformEdit{.id = invalid, .local = Shift}}), ErrorCode::InvalidNodeId);
+    }
+
     auto ExpectReusable(Scene& scene, NodeId oldRoot) -> void
     {
         EXPECT_TRUE(std::empty(scene));
         // The moved-from scene must support inspection and new additions immediately.
         EXPECT_TRUE(std::empty(scene.renderList())); // NOLINT(clang-analyzer-cplusplus.Move)
         EXPECT_FALSE(scene.contains(oldRoot));
+        ExpectBatchOnEmptyScene(scene, oldRoot);
         const auto freshRoot = scene.root();
         EXPECT_NE(freshRoot, oldRoot);
         ExpectLocalView(scene, freshRoot, {}, {});
@@ -596,6 +606,94 @@ UNIT_TEST(Scene, PropagatesPlacementAndVisibilityWithoutRecapturing)
     ExpectPlacement(scene, *leaf, shifted, world, false, false);
     ASSERT_TRUE(scene.setVisible(*leaf, true));
     ExpectPlacement(scene, *leaf, shifted, world, true, true);
+}
+
+UNIT_TEST(Scene, TransformBatchUsesTheLastLocalTransformRegardlessOfTreeOrder)
+{
+    Scene scene;
+    const auto group = scene.addGroup(scene.root());
+    const auto sibling = scene.add(scene.root(), Box);
+    ASSERT_TRUE(group && sibling);
+    const auto leaf = scene.add(*group, Box);
+    ASSERT_TRUE(leaf);
+    const std::array edits{TransformEdit{.id = *leaf, .local = Shift}, TransformEdit{.id = *group, .local = Shift},
+                           TransformEdit{.id = *sibling, .local = Shift}, TransformEdit{.id = *group, .local = Stretch}};
+    ASSERT_TRUE(scene.setTransforms(edits));
+    ExpectPlacement(scene, *group, Stretch, Stretch, true, true);
+    ExpectPlacement(scene, *leaf, Shift, Stretch * Shift, true, true);
+    ExpectPlacement(scene, *sibling, Shift, Shift, true, true);
+}
+
+UNIT_TEST(Scene, TransformBatchPreservesMaskedLocalsAndRestartsAtHiddenViewports)
+{
+    Scene scene;
+    const auto root = scene.root();
+    const auto masked = scene.add(root, Box);
+    const auto pane = scene.addGroup(root);
+    ASSERT_TRUE(masked && pane);
+    const auto leaf = scene.add(*pane, Box);
+    ASSERT_TRUE(leaf);
+    ASSERT_TRUE(scene.setViewport(*pane, Inset));
+    ASSERT_TRUE(scene.setVisible(root, false));
+    constexpr Transform2D flat{.xx = 0};
+    ASSERT_TRUE(scene.setTransform(root, flat));
+    const std::array edits{TransformEdit{.id = root, .local = flat}, TransformEdit{.id = *masked, .local = Shift},
+                           TransformEdit{.id = *pane, .local = Stretch}, TransformEdit{.id = *leaf, .local = Shift}};
+    ASSERT_TRUE(scene.setTransforms(edits));
+    ExpectPlacement(scene, *masked, Shift, flat, true, false);
+    ExpectPlacement(scene, *leaf, Shift, Stretch * Shift, true, false);
+    ASSERT_TRUE(scene.setTransform(root, {}));
+    ASSERT_TRUE(scene.setVisible(root, true));
+    ExpectPlacement(scene, *masked, Shift, Shift, true, true);
+    ExpectPlacement(scene, *leaf, Shift, Stretch * Shift, true, true);
+}
+
+UNIT_TEST(Scene, TransformBatchRejectsInvalidInputsBeforeApplyingAnyEdit)
+{
+    Scene scene;
+    ExpectBatchOnEmptyScene(scene, {});
+    const Scene other;
+    const auto removed = scene.add(scene.root(), Box);
+    ASSERT_TRUE(removed && scene.remove(*removed));
+    const auto leaf = scene.add(scene.root(), Box);
+    ASSERT_TRUE(leaf);
+    const TransformEdit move{.id = *leaf, .local = Shift};
+
+    for (const auto id : {NodeId{}, *removed, other.root()})
+    {
+        const std::array edits{move, TransformEdit{.id = id, .local = Stretch}};
+        ExpectError(scene.setTransforms(edits), ErrorCode::InvalidNodeId);
+        ExpectPlacement(scene, *leaf, {}, {}, true, true);
+    }
+
+    constexpr Transform2D invalid{.tx = std::numeric_limits<float>::quiet_NaN()};
+    const std::array overwritten{TransformEdit{.id = *leaf, .local = invalid}, move};
+    ExpectError(scene.setTransforms(overwritten), ErrorCode::InvalidTransform);
+    ExpectPlacement(scene, *leaf, {}, {}, true, true);
+}
+
+UNIT_TEST(Scene, TransformBatchValidatesTheFinalPoseAndRollsBackDisjointBranchesOnOverflow)
+{
+    Scene scene;
+    const auto first = scene.add(scene.root(), Box);
+    const auto group = scene.addGroup(scene.root());
+    ASSERT_TRUE(first && group);
+    const auto leaf = scene.add(*group, Box);
+    ASSERT_TRUE(leaf);
+    constexpr Transform2D huge{.xx = std::numeric_limits<float>::max()};
+    ASSERT_TRUE(scene.setTransform(*leaf, huge));
+    const std::array edits{TransformEdit{.id = *first, .local = Shift}, TransformEdit{.id = *group, .local = Stretch},
+                           TransformEdit{.id = *leaf, .local = Shift}};
+    ExpectError(scene.setTransforms(std::span{edits}.first(2)), ErrorCode::InvalidTransform);
+    ExpectPlacement(scene, *first, {}, {}, true, true);
+    ExpectPlacement(scene, *group, {}, {}, true, true);
+    ExpectPlacement(scene, *leaf, huge, huge, true, true);
+
+    // The parent edit alone overflows, but the leaf edit makes the final pose finite.
+    ASSERT_TRUE(scene.setTransforms(edits));
+    ExpectPlacement(scene, *first, Shift, Shift, true, true);
+    ExpectPlacement(scene, *group, Stretch, Stretch, true, true);
+    ExpectPlacement(scene, *leaf, Shift, Stretch * Shift, true, true);
 }
 
 UNIT_TEST(Scene, RenderOrderIsLocalAndPreservesCapturesAndPainterOrder)

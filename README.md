@@ -1799,6 +1799,9 @@ To move related objects together, link `fungl::scene` and use
 `import fungl.scene;` alongside `import fungl;`. The
 [optional scene graph](docs/scene-graph.md#the-optional-scene-module) provides
 ordered groups, local transforms and inherited visibility over one retained list.
+When several nested nodes move in the same frame, use
+[`Scene::setTransforms`](docs/scene-graph.md#batched-transforms) to apply their
+local transforms together. If any edit fails, the entire scene stays unchanged.
 Use [group cameras and viewports](docs/scene-graph.md#inherited-cameras-and-viewports)
 to draw a scrolling world, a clipped minimap and a fixed HUD in one scene.
 

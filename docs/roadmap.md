@@ -4,9 +4,9 @@
 with `--target sceneeditor`. Drag the sticker with one finger, add another
 to pinch and rotate, then lift either finger and keep dragging.
 
-**Next game investigation** — Try the [transform batch prototype](multi-view-scene-benchmark.md#batched-transform-prototype)
-with sparse edits and independent branches. Measure where ordinary edits
-are cheaper before considering a public API.
+**Next game investigation** — Compare [batched transforms](multi-view-scene-benchmark.md#batched-transforms)
+with individual edits on sparse and independent branches. Measure how much
+the affected subtrees need to overlap for batching to save time.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
@@ -286,11 +286,12 @@ the pinned `emsdk` submodule.
   check painter order and the [workload tests](../test/SceneWorkload.test.cpp)
   check sparse updates and equivalent motion. Add shader inputs only
   for a demonstrated effect beyond the [current shader API](shaders.md).
-- [x] **[Batched transform prototype](multi-view-scene-benchmark.md#batched-transform-prototype).**
-  Native static test builds can apply all 1,024 nested edits in one call.
-  [Batch tests](../test/SceneBatch.test.cpp) check validation, failure
-  recovery and retention of unchanged geometry. The two-view workload
-  checks the moved and restored pixels against ordinary edits.
+- [x] **[Batched transforms](multi-view-scene-benchmark.md#batched-transforms).**
+  [`Scene::setTransforms`](scene-graph.md#batched-transforms) applies all
+  1,024 nested edits in one call. [Scene tests](../test/Scene.test.cpp) check
+  validation and rollback. [Allocation tests](../test/SceneAllocation.test.cpp)
+  check retries. The two-view workload compares moved and restored pixels
+  with individual edits.
 
 ## 3. Application readiness
 
