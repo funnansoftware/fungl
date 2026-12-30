@@ -11,7 +11,16 @@ import :shader_binding;
 
 namespace fungl::detail
 {
-    using ShaderTarget = SDL_GPUTextureFormat;
+    // The renderer and shader partitions must share this type to validate pass compatibility.
+    // NOLINTNEXTLINE(misc-use-internal-linkage)
+    struct ShaderTarget
+    {
+        SDL_GPUTextureFormat format{};
+        SDL_GPUSampleCount samples{SDL_GPU_SAMPLECOUNT_1};
+
+        constexpr auto operator==(const ShaderTarget&) const noexcept -> bool = default;
+    };
+
     using Pipeline = std::unique_ptr<SDL_GPUGraphicsPipeline, GPUDeleter<SDL_GPUGraphicsPipeline, SDL_ReleaseGPUGraphicsPipeline>>;
 
     // One input has a pipeline for every blend mode. They are created together.

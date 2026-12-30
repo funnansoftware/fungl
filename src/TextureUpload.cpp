@@ -35,14 +35,21 @@ namespace fungl::detail
         return {};
     }
 
-    // Render textures and screenshot-enabled windows both sample their color targets after drawing.
-    [[nodiscard]] extern auto CreateColorTarget(SDL_GPUDevice* device, SDL_GPUTextureFormat format, Size size, ErrorCode code)
-        -> std::expected<GPUTexture, Error>
+    // Only single-sample outputs are sampled after drawing. A multisample attachment is discarded after resolve.
+    [[nodiscard]] extern auto CreateColorTarget(SDL_GPUDevice* device, SDL_GPUTextureFormat format, Size size, ErrorCode code,
+                                                SDL_GPUSampleCount samples = SDL_GPU_SAMPLECOUNT_1) -> std::expected<GPUTexture, Error>
     {
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
         info.format = format;
-        info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        info.sample_count = samples;
+        info.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
+
+        if (samples == SDL_GPU_SAMPLECOUNT_1)
+        {
+            info.usage |= SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        }
+
         info.width = static_cast<Uint32>(size.width);
         info.height = static_cast<Uint32>(size.height);
         info.layer_count_or_depth = 1;

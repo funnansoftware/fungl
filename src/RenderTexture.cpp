@@ -10,6 +10,8 @@ import :image;
 import :pixel;
 import :render_surface;
 import :renderer;
+import :sdl_error;
+import :shader_program;
 import :texture_download;
 import :texture_resource;
 import :texture_upload;
@@ -53,6 +55,16 @@ namespace fungl
 
     auto RenderTexture::create(Size size, TextureOptions options) -> std::expected<RenderTexture, Error>
     {
+        return createTarget(size, options, false);
+    }
+
+    auto RenderTexture::createMultisampled(Size size, TextureOptions options) -> std::expected<RenderTexture, Error>
+    {
+        return createTarget(size, options, true);
+    }
+
+    auto RenderTexture::createTarget(Size size, TextureOptions options, bool multisampled) -> std::expected<RenderTexture, Error>
+    {
         constexpr auto code = ErrorCode::TextureCreationFailed;
 
         if (auto valid = detail::ValidateTextureSize(size, code); !valid)
@@ -73,22 +85,43 @@ namespace fungl
         }
 
         std::shared_ptr<SDL_GPUDevice> device{*context, (*context)->device.get()};
-        constexpr auto format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-        auto texture = detail::CreateColorTarget(device.get(), format, size, code);
+        const detail::ShaderTarget target{.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                                          .samples = multisampled ? SDL_GPU_SAMPLECOUNT_4 : SDL_GPU_SAMPLECOUNT_1};
+        detail::GPUTexture multisample;
+
+        if (multisampled)
+        {
+            if (!SDL_GPUTextureSupportsSampleCount(device.get(), target.format, target.samples))
+            {
+                return std::unexpected{Error{.code = ErrorCode::MultisamplingUnsupported, .message = "This GPU does not support 4x MSAA for RGBA8"}};
+            }
+
+            auto attachment = detail::CreateColorTarget(device.get(), target.format, size, code, target.samples);
+
+            if (!attachment)
+            {
+                return std::unexpected{std::move(attachment.error())};
+            }
+
+            multisample = std::move(*attachment);
+        }
+
+        // The published texture stays single-sampled, including for captures and sprites.
+        auto texture = detail::CreateColorTarget(device.get(), target.format, size, code);
 
         if (!texture)
         {
             return std::unexpected{std::move(texture.error())};
         }
 
-        auto pipelines = detail::CreateFillPipelines(device.get(), format);
+        auto pipelines = detail::CreateFillPipelines(device.get(), target);
 
         if (!pipelines)
         {
             return std::unexpected{std::move(pipelines.error())};
         }
 
-        auto surface = std::make_shared<detail::RenderSurface>(std::move(*context), format, std::move(*pipelines));
+        auto surface = std::make_shared<detail::RenderSurface>(std::move(*context), target, std::move(*pipelines), std::move(multisample));
         surface->root.extent = size;
 
         // A sprite can sample this texture even before the first display().
@@ -110,6 +143,23 @@ namespace fungl
     auto RenderTexture::texture() const noexcept -> const Texture&
     {
         return texture_;
+    }
+
+    auto RenderTexture::waitIdle() const -> std::expected<void, Error>
+    {
+        const auto output = texture_.resource_;
+
+        if (!output)
+        {
+            return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Cannot wait on a moved-from render texture"}};
+        }
+
+        if (!SDL_WaitForGPUIdle(output->device.get()))
+        {
+            return detail::SDLError(ErrorCode::PresentationFailed, "SDL_WaitForGPUIdle");
+        }
+
+        return {};
     }
 
     auto RenderTexture::capture() const -> std::expected<Image, Error>

@@ -133,7 +133,7 @@ namespace fungl
         const auto reorderable = description.reorderable;
         auto program = std::make_shared<detail::ShaderProgram>();
         program->device = {surface->context, surface->context->device.get()};
-        program->target = surface->renderer.format();
+        program->target = surface->renderer.shaderTarget();
         program->parameterSize = parameterSize;
         program->reorderable = reorderable;
 

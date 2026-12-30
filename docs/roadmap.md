@@ -1,8 +1,10 @@
 # fungl development roadmap
 
-**Starting point** — Build [Scene Editor](../example/README.md#scene-editor)
-with `--target sceneeditor`. Drag the sticker with one finger, add another
-to pinch and rotate, then lift either finger and keep dragging.
+**Current game priority** — Build the [instrument display benchmark](instrument-antialiasing.md)
+with `--target fungl-aa-benchmark`. Use its moving radar scope and pitch ladder
+to guide [instrument rendering and layout](#instrument-rendering-and-layout).
+The first goal is smooth, readable strokes as a player resizes a display or
+changes radar range.
 
 **Next game checks** — Try [Scene Editor gestures](#controls-and-animation)
 on a physical touchscreen and check gamepad and audio behavior in
@@ -13,7 +15,7 @@ with a real IME, then work on [text layout and editing](#text-layout-and-editing
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Hardware and browser checks | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
+| [2. Game readiness](#2-game-readiness) | Instrument rendering, configurable displays, hardware and browser checks | Instrument benchmark, Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -121,6 +123,53 @@ the pinned `emsdk` submodule.
   and collision feedback](../test/Simulation.test.cpp).
 
 ## 2. Game readiness
+
+### Instrument rendering and layout
+
+The next use case is a 2D game played through a user-arranged cockpit.
+Each **portal** is a panel with its own view, input mapping and instrument.
+Keep radar data, track symbols and flight rules in the game. Use this sequence
+to decide which drawing and layout features belong in fungl.
+
+1. [x] **Compare anti-aliasing techniques.** [Benchmark](instrument-antialiasing.md)
+   the current renderer, 4× hardware multisampling, coverage fringes, analytic
+   shader coverage and 2×2 supersampling on Direct3D 12 and Vulkan. Measure
+   completed frame time, edge error and error in the change between frames
+   at 1080p, 1440p and 4K. Keep image readback outside the timing loop.
+2. [ ] **Smooth instrument primitives.** Prototype reusable anti-aliased lines,
+   circles, ellipses and arcs. Check fractional positions, slow rotations, thin
+   strokes and translucent overlaps. Distinguish widths in screen pixels from
+   widths that scale with the camera. Compare Metal and WebGPU before choosing
+   a default across backends.
+3. [ ] **Vector paths.** Try an optional `fungl.vector` module for polylines,
+   quadratic and cubic Bézier curves, fills, joins, caps, dashes and gradients.
+   Reuse symbol geometry across tracks. Test seams, curves under zoom and
+   the cost of updating paths. Compare analytic primitives with tessellated
+   paths in the same frame.
+4. [ ] **Clipping and masks.** Clip a sweep, range rings and moving tracks to a
+   circular scope inside a rectangular viewport. Match pointer hit tests to
+   the visible mask, including nested clips and partially visible symbols.
+5. [ ] **Text at display scale.** Keep flight numbers, bearings and labels
+   sharp at fractional desktop scales and across mixed-density displays.
+   Check [text layout](#text-layout-and-editing) as labels move and resize.
+6. [ ] **Instrument Panel example.** Turn the benchmark into an interactive
+   radar and primary flight display with animated tracks and a moving horizon.
+   Use [viewports and cameras](../README.md#moving-the-view) for each portal.
+   A range change should move tracks while the marker size, line weight and
+   label size stay readable. Test at several portal sizes and pixel densities.
+7. [ ] **Portal layout.** Let players move, dock and resize panels. Route focus,
+   [pointer capture](#desktop-windows-and-application-input) and touch to the
+   intended panel. Refresh coordinate mappings whenever its bounds change.
+8. [ ] **Persistent configuration.** Save layout, display preferences and input
+   settings in [per-user storage](#files-and-storage). Restore them within the
+   available area after a monitor or resolution change.
+9. [ ] **Effects and camera feed.** Try sweep persistence and fading trails,
+   then composite a simulated camera feed from a separate render texture.
+   Allow the feed its own update rate and resolution while drawing the reticle
+   and labels at native resolution. Measure the extra passes and memory.
+10. [ ] **Standalone game template.** Use the [distribution work](#distribution)
+    to start a separate game from a clean checkout, load packaged assets and
+    persist a custom panel layout.
 
 ### Audio
 
