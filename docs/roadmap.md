@@ -349,10 +349,12 @@ text exactly once. Canceling leaves the document unchanged.
   Use the same layout for measuring, drawing, hit testing, caret positions
   and selection rectangles. [Test](../test/TextLayout.test.cpp) empty lines,
   trailing spaces, CRLF and scaling, and [compare rendered rows](../test/TextRendering.test.cpp).
-- [ ] Extend the editor beyond code-point navigation. Test combining marks
-  and multi-code-point emoji as single user-visible characters. Plan fallback
-  fonts, shaping and bidirectional text with representative scripts and fonts.
-  See the [current text limitations](../README.md#measurement-and-errors).
+- [x] Move and delete by [extended grapheme cluster](../example/texteditor/Grapheme.cpp)
+  in Text Editor. [Test](../test/Document.test.cpp) combining marks, Indic
+  conjuncts, flags and joined emoji. Keep [clicks and IME selections](../test/View.test.cpp)
+  aligned with the editor grid.
+- [ ] Plan fallback fonts, shaping and bidirectional text with representative
+  scripts and fonts. See the [current text limitations](../README.md#measurement-and-errors).
 - [ ] Use a proportional font and exercise selection, undo, redo, open, save
   and unsaved changes in the example. Keep document history and editing
   commands in the application.

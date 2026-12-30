@@ -232,10 +232,12 @@ if(TARGET pushtotalk AND NOT EMSCRIPTEN)
 endif()
 
 if(TARGET texteditor)
+    target_link_libraries(${discovery_target} PRIVATE utf8proc::utf8proc)
     target_sources(${discovery_target} PRIVATE
         Document.test.cpp
         View.test.cpp
         ../example/texteditor/Document.cpp
+        ../example/texteditor/Grapheme.cpp
         ../example/texteditor/View.cpp
     )
 

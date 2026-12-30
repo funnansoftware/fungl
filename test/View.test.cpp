@@ -10,10 +10,22 @@ namespace
 {
     // At 1280x720 the track holds 27 rows. The minimum thumb is one row high.
     constexpr fungl::Size WindowSize{.width = 1280, .height = 720};
+    constexpr fungl::Size FourColumns{.width = 184, .height = 240};
     constexpr fungl::Point FirstCell{.x = 112, .y = 72};
+    constexpr float Cell = 12;
     constexpr fungl::Point Grip{.x = 1268, .y = 85};
     constexpr std::size_t Lines = 1027;
     constexpr float HalfTravel = 286;
+    // The first two cells contain e plus a combining acute accent and a woman technologist emoji.
+    constexpr auto SampleLine = "e\xCC\x81\xF0\x9F\x91\xA9\xE2\x80\x8D\xF0\x9F\x92\xBB!xy";
+    constexpr float SampleWidth = 5;
+
+    [[nodiscard]] auto CaretAt(float column) -> fungl::Viewport
+    {
+        constexpr float first = 68;
+        constexpr int pitch = 22;
+        return {.position = {.x = FirstCell.x + (column * Cell), .y = first}, .size = {.width = 1, .height = pitch}};
+    }
 }
 
 UNIT_TEST(View, DragKeepsTheGrabPointAndLeavesTheCaretAlone)
@@ -97,30 +109,56 @@ UNIT_TEST(View, ResizingEndsTheDragAndASingleVisibleRowStillScrolls)
     EXPECT_FALSE(view.drag(document, FirstCell.y));
 }
 
+UNIT_TEST(View, ClicksFollowGraphemeColumnsThroughHorizontalScrollingAndResize)
+{
+    Document document{SampleLine};
+    document.moveTo({.column = std::string_view::npos});
+    View view{"sample"};
+    view.resize(FourColumns, document);
+    view.press(document, FirstCell);
+    EXPECT_EQ(document.caret().column, 2U);
+    EXPECT_EQ(document.line(document.caret(), 1), "!");
+
+    view.resize(WindowSize, document);
+    view.press(document, {.x = FirstCell.x + Cell, .y = FirstCell.y});
+    EXPECT_EQ(document.caret().column, 1U);
+    document.erase();
+    EXPECT_EQ(document.line({}, std::string_view::npos), "e\xCC\x81!xy");
+}
+
+UNIT_TEST(View, CompositionSnapsCodePointOffsetsToGraphemeBoundaries)
+{
+    const Document document;
+    View view{"sample"};
+    view.resize(WindowSize, document);
+
+    // A collapsed cursor inside the emoji moves past it. A selection starts before it.
+    view.compose(document, {.text = SampleLine, .start = 3});
+    EXPECT_EQ(view.caretArea(document), CaretAt(2));
+    view.compose(document, {.text = SampleLine, .start = 3, .length = 1});
+    EXPECT_EQ(view.caretArea(document), CaretAt(1));
+    view.compose(document, {.text = SampleLine, .start = 2});
+    EXPECT_EQ(view.caretArea(document), CaretAt(1));
+}
+
 UNIT_TEST(View, CaretFollowsCompositionThroughHorizontalScrollingAndResize)
 {
-    constexpr fungl::Size narrow{.width = 184, .height = 240}; // Four columns.
-    constexpr float origin = 112;
-    constexpr float cell = 12;
-    constexpr float first = 68;
-    constexpr int pitch = 22;
     Document document{"a!"};
     document.right();
     View view{"sample"};
-    view.resize(narrow, document);
-    const auto at = [](float x) { return fungl::Viewport{.position = {.x = x, .y = first}, .size = {.width = 1, .height = pitch}}; };
+    view.resize(FourColumns, document);
 
-    // A missing cursor follows the last code point. A clipped preview can start before the viewport.
-    view.compose(document, {.text = "abc\xE3\x81\x82"});
-    EXPECT_EQ(view.caretArea(document), at(origin + (3 * cell)));
+    // A missing cursor follows the last grapheme. A clipped preview can start before the viewport.
+    view.compose(document, {.text = SampleLine});
+    EXPECT_EQ(view.caretArea(document), CaretAt(3));
     view.resize(WindowSize, document);
-    EXPECT_EQ(view.caretArea(document), at(origin + (5 * cell)));
+    EXPECT_EQ(view.caretArea(document), CaretAt(1 + SampleWidth));
     view.compose(document, {.text = "a\xC3\xA9", .start = 1, .length = std::string_view::npos});
-    EXPECT_EQ(view.caretArea(document), at(origin + (2 * cell)));
+    EXPECT_EQ(view.caretArea(document), CaretAt(2));
     view.compose(document, {.text = "a\xC3\xA9", .start = std::string_view::npos});
-    EXPECT_EQ(view.caretArea(document), at(origin + (3 * cell)));
+    EXPECT_EQ(view.caretArea(document), CaretAt(3));
     view.compose(document, {});
-    EXPECT_EQ(view.caretArea(document), at(origin + cell));
+    EXPECT_EQ(view.caretArea(document), CaretAt(1));
     EXPECT_EQ(document.line({}, std::string_view::npos), "a!");
 }
 

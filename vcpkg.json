@@ -53,6 +53,12 @@
         }
     ],
     "features": {
+        "examples": {
+            "description": "Build the fungl examples",
+            "dependencies": [
+                "utf8proc"
+            ]
+        },
         "tests": {
             "description": "Build the fungl tests",
             "dependencies": [

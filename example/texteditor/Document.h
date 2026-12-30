@@ -14,7 +14,7 @@ public:
     Document() = default;
     explicit Document(std::string_view input);
 
-    // The editor uses one column per Unicode code point, including provisional text.
+    // Each column represents one extended grapheme cluster.
     [[nodiscard]] static auto width(std::string_view text) -> std::size_t;
     [[nodiscard]] static auto prefix(std::string_view text, std::size_t columns) -> std::string_view;
 
@@ -30,7 +30,12 @@ public:
     auto erase() -> void;
 
 private:
+    auto indexLine(std::size_t byte) -> void;
+    [[nodiscard]] auto lineWidth() const -> std::size_t;
+    [[nodiscard]] auto offset(std::size_t column) const -> std::size_t;
+
     std::vector<std::string> lines_{""};
     Position caret_;
-    std::size_t byte_{};
+    // Cache byte offsets only for the active line. ASCII columns are already byte offsets.
+    std::vector<std::size_t> offsets_;
 };

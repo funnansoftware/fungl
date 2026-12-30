@@ -6,6 +6,7 @@ target_sources(${PROJECT_NAME} PRIVATE
     main.cpp
     Benchmark.cpp
     Document.cpp
+    Grapheme.cpp
     Input.cpp
     View.cpp
 )
@@ -13,6 +14,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 target_link_libraries(${PROJECT_NAME} PRIVATE
     fungl
     SDL3::SDL3
+    utf8proc::utf8proc
 )
 
 if(EMSCRIPTEN)

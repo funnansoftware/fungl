@@ -1,14 +1,9 @@
 #include "Document.h"
 
+#include "Grapheme.h"
+
 namespace
 {
-    [[nodiscard]] auto Continuation(char byte) -> bool
-    {
-        constexpr unsigned mask = 0xC0;
-        constexpr unsigned prefix = 0x80;
-        return (static_cast<unsigned char>(byte) & mask) == prefix;
-    }
-
     [[nodiscard]] auto SplitLines(std::string_view input) -> std::vector<std::string>
     {
         constexpr unsigned char del = 0x7F;
@@ -39,11 +34,25 @@ namespace
 
 Document::Document(std::string_view input) : lines_{SplitLines(input)}
 {
+    indexLine(0);
 }
 
 auto Document::width(std::string_view text) -> std::size_t
 {
-    return std::size(text) - static_cast<std::size_t>(std::ranges::count_if(text, Continuation));
+    if (IsPlainAscii(text))
+    {
+        return std::size(text);
+    }
+
+    std::size_t columns{};
+
+    while (!std::empty(text))
+    {
+        std::ignore = TakeGrapheme(text);
+        ++columns;
+    }
+
+    return columns;
 }
 
 auto Document::prefix(std::string_view text, std::size_t columns) -> std::string_view
@@ -53,20 +62,56 @@ auto Document::prefix(std::string_view text, std::size_t columns) -> std::string
         return text;
     }
 
-    std::size_t bytes{};
-
-    while (bytes < std::size(text) && columns > 0)
+    // Look one byte beyond the cut in case a combining mark follows the last ASCII letter.
+    if (IsPlainAscii(text.substr(0, columns + 1)))
     {
-        ++bytes;
-        --columns;
-
-        while (bytes < std::size(text) && Continuation(text[bytes]))
-        {
-            ++bytes;
-        }
+        return text.substr(0, columns);
     }
 
-    return text.substr(0, bytes);
+    auto remaining = text;
+
+    while (!std::empty(remaining) && columns > 0)
+    {
+        std::ignore = TakeGrapheme(remaining);
+        --columns;
+    }
+
+    return text.substr(0, std::size(text) - std::size(remaining));
+}
+
+auto Document::indexLine(std::size_t byte) -> void
+{
+    const std::string_view text = lines_[caret_.row];
+    offsets_.clear();
+
+    if (IsPlainAscii(text))
+    {
+        caret_.column = byte;
+        return;
+    }
+
+    auto remaining = text;
+    offsets_.push_back(0);
+
+    while (!std::empty(remaining))
+    {
+        std::ignore = TakeGrapheme(remaining);
+        offsets_.push_back(std::size(text) - std::size(remaining));
+    }
+
+    // An edit can join characters across the splice. Keep the caret after the new cluster.
+    const auto boundary = std::ranges::lower_bound(offsets_, byte);
+    caret_.column = static_cast<std::size_t>(std::distance(std::begin(offsets_), boundary));
+}
+
+auto Document::lineWidth() const -> std::size_t
+{
+    return std::empty(offsets_) ? std::size(lines_[caret_.row]) : std::size(offsets_) - 1;
+}
+
+auto Document::offset(std::size_t column) const -> std::size_t
+{
+    return std::empty(offsets_) ? column : offsets_[column];
 }
 
 auto Document::caret() const -> Position
@@ -87,16 +132,30 @@ auto Document::line(Position start, std::size_t columns) const -> std::string_vi
     }
 
     std::string_view text = lines_[start.row];
+
+    if (start.row == caret_.row)
+    {
+        const auto count = lineWidth();
+        const auto first = std::min(start.column, count);
+        const auto last = first + std::min(columns, count - first);
+        return text.substr(offset(first), offset(last) - offset(first));
+    }
+
     text.remove_prefix(std::size(prefix(text, start.column)));
     return prefix(text, columns);
 }
 
 auto Document::moveTo(Position position) -> void
 {
-    caret_.row = std::min(position.row, lineCount() - 1);
-    const auto before = prefix(lines_[caret_.row], position.column);
-    byte_ = std::size(before);
-    caret_.column = width(before);
+    const auto row = std::min(position.row, lineCount() - 1);
+
+    if (row != caret_.row)
+    {
+        caret_.row = row;
+        indexLine(0);
+    }
+
+    caret_.column = std::min(position.column, lineWidth());
 }
 
 auto Document::left() -> void
@@ -104,12 +163,6 @@ auto Document::left() -> void
     if (caret_.column > 0)
     {
         --caret_.column;
-        --byte_;
-
-        while (byte_ > 0 && Continuation(lines_[caret_.row][byte_]))
-        {
-            --byte_;
-        }
     }
     else if (caret_.row > 0)
     {
@@ -119,12 +172,9 @@ auto Document::left() -> void
 
 auto Document::right() -> void
 {
-    const auto suffix = std::string_view{lines_[caret_.row]}.substr(byte_);
-
-    if (!std::empty(suffix))
+    if (caret_.column < lineWidth())
     {
         ++caret_.column;
-        byte_ += std::size(prefix(suffix, 1));
     }
     else if (caret_.row + 1 < lineCount())
     {
@@ -136,24 +186,32 @@ auto Document::insert(std::string_view input) -> void
 {
     auto added = SplitLines(input);
     auto& current = lines_[caret_.row];
+    const auto byte = offset(caret_.column);
 
     if (std::size(added) == 1)
     {
-        current.insert(byte_, added.front());
-        byte_ += std::size(added.front());
-        caret_.column += width(added.front());
+        current.insert(byte, added.front());
+
+        if (std::empty(offsets_) && IsPlainAscii(added.front()))
+        {
+            caret_.column += std::size(added.front());
+        }
+        else
+        {
+            indexLine(byte + std::size(added.front()));
+        }
+
         return;
     }
 
     // Splice the whole paste at once, keeping the caret before the original suffix.
     const auto end = std::size(added.back());
-    added.back().append(current, byte_);
-    current.replace(byte_, std::string::npos, added.front());
+    added.back().append(current, byte);
+    current.replace(byte, std::string::npos, added.front());
     const auto after = std::next(std::begin(lines_), static_cast<std::ptrdiff_t>(caret_.row + 1));
     lines_.insert(after, std::make_move_iterator(std::next(std::begin(added))), std::make_move_iterator(std::end(added)));
     caret_.row += std::size(added) - 1;
-    byte_ = end;
-    caret_.column = width(std::string_view{lines_[caret_.row]}.substr(0, end));
+    indexLine(end);
 }
 
 auto Document::backspace() -> void
@@ -168,15 +226,21 @@ auto Document::backspace() -> void
 auto Document::erase() -> void
 {
     auto& current = lines_[caret_.row];
+    const auto byte = offset(caret_.column);
 
-    if (byte_ < std::size(current))
+    if (byte < std::size(current))
     {
-        const auto suffix = std::string_view{current}.substr(byte_);
-        current.erase(byte_, std::size(prefix(suffix, 1)));
+        current.erase(byte, offset(caret_.column + 1) - byte);
+
+        if (!std::empty(offsets_))
+        {
+            indexLine(byte);
+        }
     }
     else if (caret_.row + 1 < lineCount())
     {
         current += lines_[caret_.row + 1];
         lines_.erase(std::next(std::begin(lines_), static_cast<std::ptrdiff_t>(caret_.row + 1)));
+        indexLine(byte);
     }
 }

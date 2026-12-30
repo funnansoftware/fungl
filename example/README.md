@@ -223,8 +223,14 @@ takes focus, return to the window and press **Space** again.
 
 Open a generated 100,000-line log and start typing. On desktop you can pass
 the path to a UTF-8 text file instead. Edits stay in memory and closing the
-window discards them. The built-in font displays non-ASCII characters as
-`?`. The editor moves and deletes one UTF-8 code point at a time.
+window discards them.
+
+Each editor column holds one **grapheme cluster**, a group of Unicode code
+points that a reader usually sees as one character. For example, paste
+`Aé👩🏽‍💻B` and press Left twice. The caret lands between the accented
+letter and the emoji. Backspace removes the letter with its accent, and
+Delete removes the whole emoji. The built-in bitmap font shows one `?`
+per non-ASCII cluster. The document keeps each cluster's original UTF-8 bytes.
 
 | Action | Controls |
 | --- | --- |
@@ -263,13 +269,15 @@ Windows system with MS Gothic installed, run
 The [example](texteditor/main.cpp) sets `SDL_HINT_IME_IMPLEMENTED_UI` to
 `"composition"` before creating the window. The OS handles the candidate
 list. Preview events and placement support depend on the platform and
-input method. The optional font draws non-ASCII characters in the document
-and preview. The grid still uses one cell per code point, with no shaping
-or font fallback.
+input method. The optional font draws each non-ASCII cluster inside one
+fixed-width cell. Complex text can look clipped or incomplete when it
+needs more space, shaping or a fallback font.
 
-The [editor view](texteditor/View.cpp) uses the visible line's
-[text layout](../README.md#text-layout-and-hit-testing) to place both
-ends of the underline and to highlight the selected part of the preview.
+The [editor view](texteditor/View.cpp) maps the IME's code-point offsets to
+grapheme boundaries. A cursor inside a cluster moves to its end, and a
+selection expands to cover every cluster it touches. The view uses the
+visible line's [text layout](../README.md#text-layout-and-hit-testing)
+to place both ends of the underline and highlight the selected text.
 
 ### Repeatable benchmark
 
@@ -460,8 +468,10 @@ Press Ctrl+C in the terminal to stop the server.
   the peak level and plays the finished message through `fungl::audio::AudioDevice`.
   The [window](pushtotalk/main.cpp) waits for events while idle.
 - **Text Editor** stores the [document](texteditor/Document.cpp) as a vector
-  of lines. Its [view](texteditor/View.cpp) reuses one `fungl::Text` per
-  visible row and assigns the visible columns directly to `line.text`.
+  of lines. It uses [utf8proc](texteditor/Grapheme.cpp) to find character
+  boundaries and caches byte offsets for the active non-ASCII line.
+  The [view](texteditor/View.cpp) reuses one `fungl::Text` per visible row
+  and gives each visible grapheme one cell in the bitmap layout.
   Inserting or removing lines can shift the rest of the vector. The
   [input adapter](texteditor/Input.cpp) collects composition updates,
   committed text and editing commands in arrival order, with a browser handler
