@@ -86,7 +86,9 @@ GPU_TEST(Ship, KeepsTheLastGoodHullAndExhaustWhenReloadFails)
     constexpr auto frame = 80ms;
     constexpr fungl::Pixel yellow{.r = 255, .g = 213, .b = 84};
     constexpr fungl::Pixel red{.r = 255, .g = 78, .b = 107};
-    const auto corrupt = ship->replaceHull({});
+    fungl::assets::Cache cache;
+    const std::filesystem::path path{"pixel-painter.png"};
+    const auto corrupt = ship->replaceHull(cache, path, {});
     ASSERT_FALSE(corrupt);
     EXPECT_EQ(corrupt.error().code, fungl::ErrorCode::ImageLoadFailed);
     EXPECT_FALSE(ship->custom());
@@ -94,28 +96,46 @@ GPU_TEST(Ship, KeepsTheLastGoodHullAndExhaustWhenReloadFails)
 
     constexpr fungl::Size size{.width = art::TileSize, .height = art::TileSize};
     constexpr fungl::Pixel green{.g = 255};
-    const auto design = fungl::Image::create(size, green);
-    ASSERT_TRUE(design) << design.error().message;
-    const auto png = design->encodePng();
-    ASSERT_TRUE(png) << png.error().message;
-    const auto installed = ship->replaceHull(*png);
+    const auto replace = [&](fungl::Size dimensions, fungl::Pixel color)
+    {
+        return fungl::Image::create(dimensions, color)
+            .and_then([](const fungl::Image& image) { return image.encodePng(); })
+            .and_then([&](const auto& bytes) { return ship->replaceHull(cache, path, bytes); });
+    };
+    const auto installed = replace(size, green);
     ASSERT_TRUE(installed) << installed.error().message;
     EXPECT_TRUE(ship->custom());
     ExpectShip(*target, *ship, frame, yellow, red, green);
 
-    const auto reject = [&](fungl::Size dimensions, fungl::Pixel color)
+    // All PNGs come from memory. A cache hit must not need the file on disk.
+    const auto original = cache.image(path);
+    ASSERT_TRUE(original) << original.error().message;
+    const auto texture = cache.texture(path);
+    ASSERT_TRUE(texture) << texture.error().message;
+    const auto reject = [&](const std::expected<void, fungl::Error>& rejected, fungl::ErrorCode code)
     {
-        const auto invalid = fungl::Image::create(dimensions, color);
-        ASSERT_TRUE(invalid) << invalid.error().message;
-        const auto bytes = invalid->encodePng();
-        ASSERT_TRUE(bytes) << bytes.error().message;
-        const auto rejected = ship->replaceHull(*bytes);
         ASSERT_FALSE(rejected);
-        EXPECT_EQ(rejected.error().code, fungl::ErrorCode::InvalidImage);
+        EXPECT_EQ(rejected.error().code, code);
+        EXPECT_EQ(cache.image(path), *original);
+        EXPECT_EQ(cache.texture(path), *texture);
         EXPECT_TRUE(ship->custom());
         ExpectShip(*target, *ship, frame, yellow, red, green);
     };
 
-    reject(size, {.a = 0});
-    reject({.width = art::TileSize, .height = 1}, red);
+    reject(ship->replaceHull(cache, path, {}), fungl::ErrorCode::ImageLoadFailed);
+    reject(replace(size, {.a = 0}), fungl::ErrorCode::InvalidImage);
+    reject(replace({.width = art::TileSize, .height = 1}, red), fungl::ErrorCode::InvalidImage);
+
+    constexpr fungl::Pixel blue{.b = 255};
+    const auto retried = replace(size, blue);
+    ASSERT_TRUE(retried) << retried.error().message;
+    ExpectShip(*target, *ship, frame, yellow, red, blue);
+    const auto current = cache.image(path);
+    ASSERT_TRUE(current) << current.error().message;
+    EXPECT_NE(*current, *original);
+    EXPECT_TRUE(std::ranges::all_of((*original)->pixels(), [=](fungl::Pixel pixel) { return pixel == green; }));
+    EXPECT_TRUE(std::ranges::all_of((*current)->pixels(), [=](fungl::Pixel pixel) { return pixel == blue; }));
+    const auto updated = cache.texture(path);
+    ASSERT_TRUE(updated) << updated.error().message;
+    EXPECT_NE(*updated, *texture);
 }

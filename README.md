@@ -1287,6 +1287,62 @@ first reads the selected browser file asynchronously with `File.arrayBuffer()`,
 then uses the same `poll()` and [hull replacement](example/meteorcourier/Ship.cpp)
 code as the desktop game.
 
+### Asset caching and reload
+
+Link `fungl::assets` and keep a [`fungl::assets::Cache`](src/assets/Cache.ixx)
+on the main thread. Pass it to each part of the game that uses the same
+assets. For example, call this function for each ship. Only the first
+call reads the PNG, decodes it and uploads the texture.
+
+```cpp
+import std;
+import fungl;
+import fungl.assets;
+
+[[nodiscard]] auto MakeShip(fungl::assets::Cache& cache, fungl::Point position)
+    -> std::expected<fungl::Sprite, fungl::Error>
+{
+    auto hull = cache.texture("ship.png");
+
+    if (!hull)
+    {
+        return std::unexpected{std::move(hull.error())};
+    }
+
+    return fungl::Sprite{.texture = **hull, .position = position};
+}
+```
+
+Each lookup returns `std::expected<std::shared_ptr<const T>, fungl::Error>`.
+The cache holds a strong reference. File reads on misses and explicit
+reloads are synchronous. Hits do no file I/O, even if the file has changed.
+
+| Lookup | What shares an entry | Explicit refresh |
+| --- | --- | --- |
+| `image(path)` | One decoded image per path | `reloadImage(path)` replaces the image and drops all its cached textures. |
+| `texture(path, options)` | One upload per path, filter and wrap mode. All variants share the decoded image. | `reloadTexture(path, options)` replaces the image and requested texture together. Other variants rebuild on demand. |
+| `font(path, size)` | One face per path and point size, with its own copy of the file bytes | `reloadFont(path, size)` refreshes only that size. |
+
+Keys use `std::filesystem::path` comparison. Choose a consistent path for
+each asset. For example, `ship.png` and `./ship.png` are separate keys.
+Use absolute paths if the working directory can change. In a browser,
+use paths in the staged virtual filesystem.
+
+- A failed load can be retried. A failed reload leaves every previous
+  entry available. The cache never watches files.
+- `invalidate(path)` removes the image, every texture and all font sizes
+  for that path. `clear()` removes all entries. Existing handles, sprites
+  and text keep their resources through reload, eviction and cache destruction.
+  Assign a new texture to a sprite to display a change. Treat cached
+  textures as read-only because [updating a copy](#updating-a-texture)
+  changes the same GPU resource.
+- For a [background read](#background-asset-loading), check the result of
+  `auto image = fungl::Image::create(**bytes)` and validate the pixels first.
+  Call `cache.replaceTexture(path, std::move(*image), options)` to upload
+  the image and cache both resources without reopening the file.
+  [Meteor Courier](example/meteorcourier/Ship.cpp) does this on each explicit
+  reload, including when a browser selection reuses the same filename.
+
 ### Updating a texture
 
 `texture.update(image)` replaces all the pixels in an uploaded texture.
@@ -1857,8 +1913,9 @@ The `fungl` target builds a static library by default. Set `BUILD_SHARED_LIBS=ON
 when configuring a native build to select shared libraries. Both variants
 use `target_link_libraries(myapp PRIVATE fungl)` and `import fungl;`.
 Windows shared builds stage `fungl.dll` beside the examples and tests.
-Executables using `fungl::scene` or `fungl::audio`, including through another
-target, also need `fungl_scene.dll` or `fungl_audio.dll` respectively.
+Optional targets also need their own DLLs, including when linked through
+another target. The corresponding files for `fungl::assets`, `fungl::audio`
+and `fungl::scene` are `fungl_assets.dll`, `fungl_audio.dll` and `fungl_scene.dll`.
 Deploy the required DLLs beside your executable or
 make them available on the DLL search path.
 The vcpkg triplet controls linkage of third-party dependencies separately.
@@ -1884,20 +1941,21 @@ cmake --build --preset windows-debug
 For a separate Release build with `BUILD_SHARED_LIBS=ON`, use the
 [`windows-shared-release` preset](cmake/platform/windows.json). It builds
 [Meteor Courier](example/README.md#meteor-courier) and stages `fungl.dll`,
-`fungl_audio.dll` and `fungl_scene.dll` beside the executable.
+`fungl_assets.dll`, `fungl_audio.dll` and `fungl_scene.dll` beside the executable.
 
 ```powershell
 cmake --preset windows-shared-release
 cmake --build --preset windows-shared-release
 ctest --preset windows-shared-release-unit
-ctest --preset windows-shared-release-gpu -R 'GPU_Ship\.'
+ctest --preset windows-shared-release-gpu -R 'GPU_(Cache|Ship)\.'
 .\build\windows-shared-release\example\meteorcourier.exe ".\pixel-painter.png"
 ```
 
 The unit suite checks [effect playback](test/Effects.test.cpp) with SDL's
 dummy driver and [custom PNG loading](test/AssetLoader.test.cpp) without a
-display. The [ship tests](test/Ship.test.cpp) need a GPU. They capture the
-rendered hull and exhaust through the public `RenderTexture` API.
+display. The GPU tests capture [cached textures](test/Cache.test.cpp)
+and the [ship's hull and exhaust](test/Ship.test.cpp) through the public
+`RenderTexture` API.
 
 Keep using `import fungl.audio;` and link `fungl::audio` for sound. Rebuild
 applications and libraries together when upgrading from a build that

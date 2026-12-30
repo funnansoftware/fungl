@@ -166,8 +166,8 @@ namespace
         return ReadingShip;
     }
 
-    [[nodiscard]] auto UpdateShip(std::optional<fungl::AssetLoader>& loader, Ship& ship, const std::filesystem::path& path, bool load,
-                                  std::string_view notice) -> std::string_view
+    [[nodiscard]] auto UpdateShip(std::optional<fungl::AssetLoader>& loader, fungl::assets::Cache& cache, Ship& ship,
+                                  const std::filesystem::path& path, bool load, std::string_view notice) -> std::string_view
     {
         if (load)
         {
@@ -192,7 +192,7 @@ namespace
             return ReadingShip;
         }
 
-        if (auto changed = ship.replaceHull(**bytes); !changed)
+        if (auto changed = ship.replaceHull(cache, path, **bytes); !changed)
         {
             std::cerr << changed.error().message << '\n';
             return changed.error().code == fungl::ErrorCode::InvalidImage ? "NEED A VISIBLE 16 X 16 PNG   L TO RETRY"
@@ -298,6 +298,7 @@ try
         return 1;
     }
 
+    fungl::assets::Cache cache;
     std::optional<fungl::AssetLoader> loader;
 #ifdef __EMSCRIPTEN__
     std::string_view notice = "L TO CHOOSE A PIXEL PAINTER PNG";
@@ -394,7 +395,7 @@ try
         constexpr bool loading = false;
 #endif
 
-        notice = UpdateShip(loader, *ship, path, load, notice);
+        notice = UpdateShip(loader, cache, *ship, path, load, notice);
         const auto now = Clock::now();
         const auto events = simulation.advance(now - previous, actions, loading);
         previous = now;

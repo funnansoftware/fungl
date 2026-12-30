@@ -12,13 +12,13 @@ For desktop applications, start with [text composition](#text-composition-and-ca
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Audio and controller checks, gestures, assets and rendering tools | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
+| [2. Game readiness](#2-game-readiness) | Audio and controller checks, gestures and rendering tools | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
 These are proposed milestones. They can proceed independently. As work
 lands, check off the item, link the merged PR and update the starting point.
-The public modules are `fungl`, `fungl.scene` and `fungl.audio`. Other
+The public modules are `fungl`, `fungl.assets`, `fungl.audio` and `fungl.scene`. Other
 module names below are suggestions.
 
 ## Resume on another machine
@@ -64,7 +64,7 @@ the pinned `emsdk` submodule.
 | --- | --- |
 | Windows | [`RenderWindow`](../src/RenderWindow.ixx), also called `Window`, supports multiple windows, logical sizing, resizable and fullscreen flags, title changes, presentation modes, scale and safe-area queries, state notifications and live redraws. |
 | Events | [Polling, timed or indefinite waits and thread-safe wakeups](../README.md#waiting-for-events) share one pump. [`NativeEvent`](../src/NativeEvent.ixx) lets a library inspect otherwise unrecognized events inside a fallback callback. |
-| Assets | [`AssetLoader`](../README.md#background-asset-loading) reads one file at a time and delivers owned bytes or an error. The application decides when to decode and upload. |
+| Assets | [`AssetLoader`](../README.md#background-asset-loading) reads one file at a time. The optional [asset cache](../README.md#asset-caching-and-reload) shares images, textures and fonts and supports explicit reload. |
 | Input | [`InputState`](../src/InputState.ixx) provides single-control and list queries for held, pressed and released keys and buttons, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. |
 | Gamepads | Device IDs, [names and capabilities](../src/GamepadInfo.ixx), [timed rumble](../README.md#gamepad-rumble), connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
 | Audio | Optional [sound effects](../README.md#sound-effects), [WAV streaming](../README.md#streaming-music), independent playback controls, offline stereo mixing and concurrent [microphone capture](../README.md#microphone-capture). |
@@ -224,10 +224,13 @@ the pinned `emsdk` submodule.
   The main thread [replaces the hull](../example/meteorcourier/Ship.cpp)
   only after decoding, validation and upload succeed. [Rendering tests](../test/Ship.test.cpp)
   check that the previous hull and exhaust survive a failed replacement.
-- [ ] **Caching and reload.** Consider `fungl.assets` for shared images,
-  textures and fonts. Specify cache keys, ownership and invalidation.
-  Preserve Meteor Courier's explicit reload and last good ship when a
-  cached asset changes. Coordinate storage with [file access](#files-and-storage).
+- [x] **[Caching and reload](../README.md#asset-caching-and-reload).**
+  [`fungl.assets`](../src/assets/Cache.ixx) shares images by path,
+  textures by sampling options and fonts by point size. [Cache tests](../test/Cache.test.cpp)
+  cover explicit reload, failed uploads, invalidation and retained handles.
+  [Meteor Courier](../example/meteorcourier/Ship.cpp) replaces the cached hull
+  from validated loader bytes and [keeps the last good ship](../test/Ship.test.cpp)
+  on failure. Applications choose [asset locations](#files-and-storage).
 
 ### Rendering and scene tools
 
