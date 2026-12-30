@@ -1,7 +1,11 @@
 #pragma once
 
-// Both callers have imported std and fungl. Give the test bridge global
-// module linkage even when it is defined in a fungl implementation unit.
+#ifndef FUNGL_WINDOW_TEST_ACCESS_IMPLEMENTATION
+import std;
+import fungl;
+#endif
+
+// Give the test bridge global linkage even in the fungl implementation unit.
 namespace test
 {
     extern "C++" struct RenderStats
@@ -11,13 +15,18 @@ namespace test
         std::size_t vertexPushes{};
         std::size_t fragmentPushes{};
         std::size_t passes{};
+        // Vertex buffer copies and their total size, including gaps between merged edits.
         std::size_t uploads{};
+        std::size_t uploadBytes{};
         std::size_t textureBinds{};
         // Textures created for text.
         std::size_t textTextures{};
     };
 
-    extern "C++" [[nodiscard]] auto LastRenderStats(const fungl::Window& window) noexcept -> RenderStats;
+    extern "C++" [[nodiscard]] auto LastRenderStats(const fungl::RenderTarget& target) noexcept -> RenderStats;
+    extern "C++" [[nodiscard]] auto GpuDriver(const fungl::RenderTarget& target) noexcept -> std::string_view;
+    extern "C++" [[nodiscard]] auto WaitForGpu(const fungl::RenderTarget& target) -> std::expected<void, fungl::Error>;
+
     // Bytes in the staging buffers for large and small uploads of text.
     extern "C++" [[nodiscard]] auto StagingBytes(const fungl::Window& window) noexcept -> std::array<std::size_t, 2>;
 

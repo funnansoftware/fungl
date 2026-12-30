@@ -10,8 +10,9 @@ and records the design measurements against baseline `69b9c98`.
   drawables over one `RenderList`.
 
 Start with [`RenderState`](../src/RenderState.ixx), [`RenderTarget`](../src/RenderTarget.ixx)
-and the [scene interface](../src/scene/Scene.ixx). Isolated prototypes and
-benchmarks are in the ignored build tree, listed in the
+and the [scene interface](../src/scene/Scene.ixx). Run the
+[multi-view benchmark](multi-view-scene-benchmark.md) against the current renderer.
+Earlier prototypes and measurements are in the ignored build tree, listed in the
 [local experiment map](#local-experiment-map).
 
 A scene inherits the active state of its window or render texture when submitted. Groups can
@@ -1074,9 +1075,11 @@ These questions came from the original prototype review.
    fragment budget, it tries painter order before rejecting the frame.
    Recheck the 1 MiB buffer, 32 KiB binding and 256-byte alignment on SDL
    backend changes.
-7. **Two views of one list.** Each draw of a list keeps its own GPU buffer, so a second
-   view of one scene uploads and stores the geometry twice. That case is pixel-tested
-   and not timed.
+7. **Two views of one list.** Each submission keeps its own GPU buffer. The
+   [multi-view benchmark](multi-view-scene-benchmark.md) measured zero vertex
+   uploads for warm or camera-only frames and two copies of each changed
+   range for two views. Compare sharing with the current implementation
+   on more backends before changing the cache.
 8. **Pointer mapping.** Call `window.viewMapping()` while the scene's scope is
    active and check the result. The returned [`ViewMapping`](../src/ViewMapping.ixx)
    provides `toLocal(point, currentWindowSize)`, which accounts for the window fit,

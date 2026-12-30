@@ -100,6 +100,14 @@ else()
         target_sources(fungl-tests PRIVATE BlendModeRendering.test.cpp RenderTextureRendering.test.cpp SceneRendering.test.cpp
             ShaderRendering.test.cpp TextRendering.test.cpp TextureRendering.test.cpp ViewMapping.test.cpp WindowPresentation.test.cpp)
 
+        # Collect timings on demand, outside the pass/fail test suite.
+        if(NOT CMAKE_CROSSCOMPILING)
+            add_executable(fungl-scene-benchmark benchmark/main.cpp benchmark/SceneWorkload.cpp)
+            target_link_libraries(fungl-scene-benchmark PRIVATE fungl::scene)
+            target_include_directories(fungl-scene-benchmark PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+            target_sources(fungl-tests PRIVATE SceneWorkload.test.cpp benchmark/SceneWorkload.cpp)
+        endif()
+
         # Replacing operator new in an executable does not intercept allocations
         # in a DLL. Keep the one-shot allocator out of the ordinary test process.
         add_executable(fungl-allocation-tests

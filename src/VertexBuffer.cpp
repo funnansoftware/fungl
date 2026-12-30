@@ -33,6 +33,7 @@ namespace fungl::detail
             const auto ranges = changedRanges(next, residentRevision);
 #ifdef FUNGL_RENDER_STATS
             uploads_ = 0;
+            uploadBytes_ = 0;
 #endif
 
             if (std::empty(ranges))
@@ -71,11 +72,17 @@ namespace fungl::detail
         {
             return uploads_;
         }
+
+        [[nodiscard]] auto uploadBytes() const noexcept -> std::size_t
+        {
+            return uploadBytes_;
+        }
 #endif
 
     private:
 #ifdef FUNGL_RENDER_STATS
         std::size_t uploads_{};
+        std::size_t uploadBytes_{};
 #endif
         struct Range
         {
@@ -172,6 +179,7 @@ namespace fungl::detail
 
 #ifdef FUNGL_RENDER_STATS
             uploads_ = std::size(ranges);
+            uploadBytes_ = 0;
 #endif
 
             for (const auto& range : ranges)
@@ -181,6 +189,9 @@ namespace fungl::detail
                 const SDL_GPUTransferBufferLocation source{.transfer_buffer = transfer_.get(), .offset = offset};
                 const SDL_GPUBufferRegion destination{.buffer = buffer_.get(), .offset = offset, .size = bytes};
                 SDL_UploadToGPUBuffer(pass.get(), &source, &destination, replace);
+#ifdef FUNGL_RENDER_STATS
+                uploadBytes_ += bytes;
+#endif
             }
 
             return {};
