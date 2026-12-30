@@ -14,6 +14,13 @@ namespace
     protected:
         static constexpr SDL_KeyboardID Keyboard = 42;
 
+        struct Editing
+        {
+            const char* text;
+            int start{};
+            int length{};
+        };
+
         // The literal outlives the queued event, which only borrows the bytes.
         static auto pushText(SDL_WindowID id, const char* text) -> void
         {
@@ -24,12 +31,14 @@ namespace
             ASSERT_TRUE(SDL_PushEvent(&event)) << SDL_GetError();
         }
 
-        static auto pushEditing(SDL_WindowID id, const SDL_TextEditingEvent& edit) -> void
+        static auto pushEditing(SDL_WindowID id, Editing edit) -> void
         {
             SDL_Event event{};
-            event.edit = edit;
             event.edit.type = SDL_EVENT_TEXT_EDITING;
             event.edit.windowID = id;
+            event.edit.text = edit.text;
+            event.edit.start = edit.start;
+            event.edit.length = edit.length;
             ASSERT_TRUE(SDL_PushEvent(&event)) << SDL_GetError();
         }
 
@@ -110,7 +119,7 @@ GPU_TEST_F(EventText, InvalidAreaDoesNotReplaceThePreviousPlacement)
     reject({.position = {.y = std::numeric_limits<float>::max()}, .size = size});
     reject(area, -1);
     reject(area, size.width + 1);
-    expectTextInputArea({.w = size.width, .h = size.height}, size.width);
+    expectTextInputArea({.x = 0, .y = 0, .w = size.width, .h = size.height}, size.width);
 }
 
 GPU_TEST_F(EventText, DeliversCompositionKeysAndCommitsInArrivalOrder)
@@ -140,10 +149,10 @@ GPU_TEST_F(EventText, SelectionUsesCodePointsAndCancellationDoesNotCommit)
     // Two code points in six bytes. The selection can change without changing the text.
     constexpr const char* text = "\xE3\x81\x8B\xE3\x81\xAA";
     constexpr std::array changes{
-        SDL_TextEditingEvent{.text = text, .start = 1, .length = 1},
-        SDL_TextEditingEvent{.text = text, .start = 2, .length = -1},
-        SDL_TextEditingEvent{.text = text, .start = -1, .length = 1},
-        SDL_TextEditingEvent{.text = ""},
+        Editing{.text = text, .start = 1, .length = 1},
+        Editing{.text = text, .start = 2, .length = -1},
+        Editing{.text = text, .start = -1, .length = 1},
+        Editing{.text = ""},
     };
 
     for (const auto& change : changes)
