@@ -1,41 +1,36 @@
 #include "SceneWorkload.h"
 
-auto SceneWorkload::create() -> std::expected<SceneWorkload, fungl::Error>
+auto SceneWorkload::create(Grid grid) -> std::expected<SceneWorkload, fungl::Error>
 {
     SceneWorkload world;
     world.edits_.reserve(Tiles * Tiles * Depth);
-    constexpr std::size_t cells = 8;
-    constexpr auto pitch = Pane / (Tiles * cells);
-    constexpr fungl::Size size{.width = pitch - 1, .height = pitch - 1};
+    constexpr auto largeColumns = 4UZ;
+    static_assert(largeColumns * largeColumns == std::to_underlying(Grid::Large));
+    const auto panels = static_cast<std::size_t>(grid);
+    const auto columns = grid == Grid::Large ? largeColumns : panels;
 
-    // Insert complete tiles in order. Each 8 x 8 tile occupies one page of 128 triangles.
-    for (auto&& [tile, chain] : std::views::zip(std::views::iota(0UZ), world.groups_))
+    // Both offscreen runs start with the same two panels in the same painter order.
+    for (const auto panel : std::views::iota(0UZ, panels))
     {
-        auto parent = world.scene_.root();
+        const auto row = panel / columns;
+        const fungl::Point origin{.x = static_cast<float>((panel % columns) * Pane), .y = static_cast<float>(row * Pane)};
 
-        for (auto& group : chain)
+        for (const auto tile : std::views::iota(0UZ, Tiles * Tiles))
         {
-            auto added = world.scene_.addGroup(parent);
+            auto chain = world.addTile(tile, origin, panel == 0 && panels > 1);
 
-            if (!added)
+            if (!chain)
             {
-                return std::unexpected{std::move(added.error())};
+                return std::unexpected{std::move(chain.error())};
             }
 
-            group = *added;
-            parent = group;
-        }
-
-        for (const auto cell : std::views::iota(0UZ, cells * cells))
-        {
-            const auto x = ((tile % Tiles) * cells) + (cell % cells);
-            const auto y = ((tile / Tiles) * cells) + (cell / cells);
-            const fungl::Point position{.x = static_cast<float>(x * pitch), .y = static_cast<float>(y * pitch)};
-            const fungl::Color color{.r = 1, .g = static_cast<float>(x % 2), .b = static_cast<float>(y % 2)};
-
-            if (auto leaf = world.scene_.add(parent, fungl::Rectangle{.position = position, .size = size, .color = color}); !leaf)
+            if (panel == 0)
             {
-                return std::unexpected{std::move(leaf.error())};
+                world.groups_[tile] = *chain;
+            }
+            else if (panel == 1 && tile == CenterTile)
+            {
+                world.hidden_ = chain->front();
             }
         }
     }
@@ -43,15 +38,88 @@ auto SceneWorkload::create() -> std::expected<SceneWorkload, fungl::Error>
     return world;
 }
 
+auto SceneWorkload::addTile(std::size_t tile, fungl::Point origin, bool overlap) -> std::expected<Chain, fungl::Error>
+{
+    Chain chain;
+    auto parent = scene_.root();
+
+    for (auto& group : chain)
+    {
+        auto added = scene_.addGroup(parent);
+
+        if (!added)
+        {
+            return std::unexpected{std::move(added.error())};
+        }
+
+        group = *added;
+        parent = group;
+    }
+
+    // Each 8 x 8 tile occupies one page of 128 triangles.
+    constexpr std::size_t cells = 8;
+    constexpr auto pitch = Pane / (Tiles * cells);
+    constexpr fungl::Size size{.width = pitch - 1, .height = pitch - 1};
+
+    for (const auto cell : std::views::iota(0UZ, cells * cells))
+    {
+        const auto x = ((tile % Tiles) * cells) + (cell % cells);
+        const auto y = ((tile / Tiles) * cells) + (cell / cells);
+        const fungl::Point position{.x = static_cast<float>(x * pitch), .y = static_cast<float>(y * pitch)};
+        const fungl::Color color{.r = origin.x == 0 ? 1.0F : 0.5F, .g = static_cast<float>(x % 2), .b = static_cast<float>(y % 2)};
+        fungl::Rectangle box{.position = origin + position, .size = size, .color = color};
+
+        // Move one cell from each neighbor behind and in front of the editable red cell.
+        if (overlap && cell == (cells * cells) - 1 && (tile == CenterTile - 1 || tile == CenterTile + 1))
+        {
+            constexpr float middle = Pane * 0.5F;
+            constexpr fungl::Size marker{.width = 8, .height = 8};
+            constexpr fungl::Color overlay{.b = 1, .a = 0.5F};
+            box = {.position = {.x = middle, .y = middle}, .size = marker, .color = tile < CenterTile ? fungl::Color{.g = 1} : overlay};
+        }
+
+        if (auto leaf = scene_.add(parent, box); !leaf)
+        {
+            return std::unexpected{std::move(leaf.error())};
+        }
+    }
+
+    return chain;
+}
+
+auto SceneWorkload::returnToTile(std::size_t frame) -> std::expected<void, fungl::Error>
+{
+    // Look away, edit the home tile, return without an edit, then restore.
+    const auto phase = frame % 4;
+    pan_ = phase < 2 ? static_cast<float>(Pane) : 0.0F;
+
+    if (phase % 2 == 0)
+    {
+        return {};
+    }
+
+    return scene_.setTransform(groups_[CenterTile].front(), {.tx = phase == 1 ? 1.0F : 0.0F});
+}
+
 auto SceneWorkload::edit(Motion motion, std::size_t frame) -> std::expected<void, fungl::Error>
 {
-    // Each pair of frames moves away from the initial pose and back again.
+    if (motion == Motion::Return)
+    {
+        return returnToTile(frame);
+    }
+
+    // The other motions alternate between a displaced pose and the initial pose.
     const float step = frame % 2 == 0 ? 1.0F : 0.0F;
 
     if (motion == Motion::Still || motion == Motion::Pan)
     {
         pan_ = motion == Motion::Pan ? step : 0;
         return {};
+    }
+
+    if (motion == Motion::Hidden)
+    {
+        return scene_.setTransform(hidden_, {.tx = step});
     }
 
     if (motion == Motion::Center || motion == Motion::Corner)

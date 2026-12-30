@@ -1,5 +1,11 @@
 # One scene, two views
 
+With [eight times as much geometry](#offscreen-geometry) and identical
+visible pixels, moving a tile outside both views added **139.9 µs per
+completed frame on Direct3D 12** and **120.8 µs on Vulkan**. Both scenes
+uploaded the same 12 KiB for the edit. The first frame back showed the
+edited tile in the correct painter order on both backends.
+
 With [shared vertex uploads](#shared-vertex-uploads), two views of the same
 scene snapshot draw twice and upload changed vertices once. On Direct3D 12
 and Vulkan, moving one tile took **12 KiB total** and moving all 16,384
@@ -73,6 +79,20 @@ foreach ($run in 1..3) {
         $env:SDL_GPU_DRIVER = $driver
         .\build\windows-release\test\fungl-scene-benchmark.exe --edits --csv > "build/edits-$driver-$run.csv"
         if ($LASTEXITCODE -ne 0) { throw "Edit benchmark failed for $driver on run $run" }
+    }
+}
+```
+
+Use `--offscreen` to compare [two scene sizes](#offscreen-geometry) with
+both views active. Add `--csv` for 96 rows per run. Pair the two values of
+`panels` by driver, run, case and block.
+
+```powershell
+foreach ($run in 1..3) {
+    foreach ($driver in 'direct3d12', 'vulkan') {
+        $env:SDL_GPU_DRIVER = $driver
+        .\build\windows-release\test\fungl-scene-benchmark.exe --offscreen --csv > "build/offscreen-$driver-$run.csv"
+        if ($LASTEXITCODE -ne 0) { throw "Offscreen benchmark failed for $driver on run $run" }
     }
 }
 ```
@@ -360,13 +380,74 @@ Still and pan frames also varied across rounds. Neither case uploads
 vertices, so their timing differences cannot be attributed to reduced
 transfer size.
 
+## Offscreen geometry
+
+How much does extra geometry cost when it changes no visible pixels?
+Both scenes start with two adjacent 512 × 512 panels. Each panel contains
+the original 256 tiles. The large scene adds 14 panels outside both cameras
+for the entire run. The renderer submits the complete scene in painter
+order twice, once at 1× and once at 2×. Both views share the vertex buffer.
+
+| Scene | World size | Tiles | Rectangles | Triangles per view | First upload |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control | 1024 × 512 | 512 | 32,768 | 65,536 | 6 MiB |
+| Large | 2048 × 2048 | 4,096 | 262,144 | 524,288 | 48 MiB |
+
+At rest, the left camera covers 1/16 of the large scene and the right
+camera covers 1/64. Both start centered on (256, 256). The first four
+cases use the motions described [above](#what-changes-between-frames).
+Two more cases exercise tiles outside both views.
+
+- `hidden` moves a tile at (768, 256) one unit right and back on
+  alternating frames. Both cameras stay home.
+- `return` repeats four frames. Pan both cameras 512 units right, move
+  the home tile while it is out of sight, return both cameras without
+  editing, then restore the tile. Timing covers the full cycle and reports
+  the mean per frame. The pixel test checks the first frame back separately.
+
+### Offscreen results
+
+The [Windows setup](#windows-results) used the shared-upload renderer at
+`e08c92e` on the Radeon RX 9070 XT. Three runs per backend gave 24 paired
+blocks per case, alternating which scene size went first. The table shows
+median completed time in µs per frame. **Added** is the median of the
+within-pair differences (large minus control). **Slower** counts pairs
+where the large scene took longer.
+
+| Case | D3D12 control | Large | Added | Slower | Vulkan control | Large | Added | Slower |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 5,740.2 | 30,490.7 | +24,861.2 | 24 | 6,479.5 | 31,066.9 | +24,307.4 | 24 |
+| Still | 509.7 | 557.6 | +37.4 | 17 | 60.4 | 173.7 | +115.1 | 24 |
+| Pan | 294.4 | 306.0 | +8.4 | 18 | 102.9 | 113.7 | +12.2 | 22 |
+| Center | 76.3 | 295.1 | +217.5 | 24 | 73.7 | 328.5 | +255.5 | 24 |
+| Hidden | 52.6 | 193.1 | +139.9 | 24 | 59.0 | 178.4 | +120.8 | 24 |
+| Return | 213.5 | 238.3 | +25.2 | 20 | 48.6 | 103.1 | +55.2 | 24 |
+
+All 576 samples recorded two draws per frame. The first frame included
+snapshot creation and one full upload. Recording alone accounted for
+about 17 ms of the extra work on each backend. After that, still and pan
+frames uploaded nothing. A visible or hidden edit copied one 12 KiB page
+on both scene sizes. The return cycle copied two pages over four frames,
+averaging 6 KiB per frame.
+
+The large scene took longer in every pair for both kinds of single-tile
+edit. For those edits, the median paired differences in edit and record
+time were each under 0.3 µs. Most of the increase appeared in `display()`,
+which can include driver stalls. The benchmark measures throughput and
+cannot isolate GPU vertex processing time.
+
+Compare scene sizes within each case because the cases run in a fixed
+order. Camera pans showed the smallest increase on both backends. The
+large scene still took longer at the median in all three runs and in
+both execution orders for every case.
+
 ## What to investigate next
 
-**Culling.** The corner tile is visible in the left pane only. Sharing
-removes the second upload, but both views still draw the entire scene.
-Test a scene with much more offscreen geometry before adding visibility
-tracking. Keep painter order and validate an edited tile when it comes
-back into view.
+**Per-view culling.** Prototype skipping contiguous runs of pages whose
+bounds lie outside a camera. Keep the remaining pages in painter order.
+Measure the cost of maintaining bounds and issuing extra draws against
+the completed frame time saved on both scene sizes. Reuse the return
+test to catch stale bounds or vertices after an offscreen edit.
 
 ## Correctness checks
 
@@ -386,6 +467,14 @@ They also check that opposing edits cancel until the parent moves again.
 The [scene tests](../test/Scene.test.cpp) use node queries to check the final
 pose and rollback on invalid input or overflow. The [allocation tests](../test/SceneAllocation.test.cpp)
 retry the same batch after an allocation failure.
+
+The offscreen test compares captures of both panes against the smaller
+scene through camera moves, edits and resets. A separate immediate drawing
+checks an opaque red cell between a green background and a translucent
+blue foreground. Moving the cell reveals green under blue. A hidden edit
+leaves the current image unchanged and becomes visible when the cameras
+move. On the first frame back, both panes must match the result of editing
+the home tile in full view, pixel for pixel.
 
 Run the checks with the matching unit and GPU presets after building
 `fungl-tests` and `fungl-allocation-tests`, filtering with

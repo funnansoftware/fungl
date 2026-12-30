@@ -4,15 +4,15 @@
 with `--target sceneeditor`. Drag the sticker with one finger, add another
 to pinch and rotate, then lift either finger and keep dragging.
 
-**Next game investigation** — Measure [offscreen geometry](multi-view-scene-benchmark.md#what-to-investigate-next)
-in a scene larger than either view. Check painter order and tiles that
-return to view after an edit.
+**Next game investigation** — Prototype [per-view culling](multi-view-scene-benchmark.md#what-to-investigate-next).
+Measure whether skipping offscreen pages saves enough completed frame time
+to cover bounds updates and extra draws on both scene sizes.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Hardware checks and offscreen geometry | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
+| [2. Game readiness](#2-game-readiness) | Hardware checks and per-view culling | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -301,6 +301,11 @@ the pinned `emsdk` submodule.
   Two views of the same snapshot kept both draws and halved vertex transfers
   on Direct3D 12 and Vulkan. The [pixel tests](../test/SceneWorkload.test.cpp)
   check separate revisions, interleaved layers and changes in view count.
+- [x] **[Offscreen geometry](multi-view-scene-benchmark.md#offscreen-geometry).**
+  With eight times as much geometry and the same visible pixels, a hidden
+  edit added 139.9 µs per completed frame on Direct3D 12 and 120.8 µs on
+  Vulkan. Both backends preserved painter order and showed the edited
+  tile on the first frame back.
 
 ## 3. Application readiness
 
