@@ -237,7 +237,7 @@ A nonpositive `size` or `logicalSize`, or a title containing a null byte,
 fails with `WindowCreationFailed`.
 
 Change an open window with `setTitle()`, `setFullscreen()`,
-`setCursorVisible()`, `setRelativeMouse()`, `setTextInput()` and
+`setCursorVisible()`, `setRelativeMouse()`, `setTextInput()`, `setTextInputArea()` and
 `setClipboardText()`. Each returns `std::expected<void, fungl::Error>`.
 
 ```cpp
@@ -251,7 +251,21 @@ The window system applies a fullscreen request asynchronously and can deny it.
 Cursor visibility is shared across all of the application's windows. Relative mouse
 mode hides the cursor and reports unbounded motion through `EventMouse::delta`.
 `setTextInput(true)` starts delivering [text events](#input-events) and shows
-the on-screen keyboard on touch devices. `setTextInput(false)` stops both.
+the on-screen keyboard on touch devices. `setTextInput(false)` stops both
+and clears the text input area.
+
+Use `setTextInputArea(area, cursor)` to suggest where the input method
+should show candidates. Pass a `Viewport` in window units and the horizontal
+offset of the caret from its left edge. The offset defaults to zero, so a
+caret rectangle alone works too. Positions round to the nearest unit, with
+ties away from zero. The rectangle needs positive dimensions and edges
+that fit in an `int`. The offset must be between zero and the width,
+inclusive. Invalid geometry returns `InvalidOperation`.
+
+Refresh the area when scrolling, resizing or a display scale change moves
+the caret. [Text Editor](example/README.md#ime-composition) passes
+`std::nullopt` to clear the area when the caret leaves the view or the
+window loses focus, then restores it when the caret is visible again.
 
 `getClipboardText()` returns the clipboard as UTF-8 in
 `std::expected<std::string, fungl::Error>`, or an empty string when it holds no
@@ -352,7 +366,15 @@ particular window. Events queued by a typed handler wait until the next
 - [EventText](src/EventText.ixx) carries committed UTF-8 `text` with the
   keyboard layout and any input method applied. It is off by default. Call
   `setTextInput(true)` to receive it, which shows the on-screen keyboard on
-  touch devices. Text still being composed by an input method is not reported.
+  touch devices.
+- [EventTextEditing](src/EventTextEditing.ixx) replaces the current IME
+  preview with an owned UTF-8 string. `start` is the zero-based cursor
+  position or selection start, or `std::nullopt` if unknown. `length` is
+  zero when there is no selection. Both count Unicode code points.
+  Empty `text` clears the preview. On `EventText`, clear any preview and
+  insert only the committed text. Process updates, keys and commits in
+  arrival order for each window. Some input methods handle the preview
+  themselves and deliver only commits.
 - [EventGamepad](src/EventGamepad.ixx) identifies a controller by `device`.
   Every open window receives connections, disconnections and remappings.
   New windows also receive a connection for each already open controller.

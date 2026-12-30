@@ -7,7 +7,8 @@ to pinch and rotate, then lift either finger and keep dragging.
 **Next game checks** — Try [Scene Editor gestures](#controls-and-animation)
 on a physical touchscreen and check gamepad and audio behavior in
 [Meteor Courier](../example/README.md#meteor-courier).
-For desktop applications, start with [text composition](#text-composition-and-caret-placement).
+For desktop applications, check [candidate placement](#text-composition-and-caret-placement)
+with a real IME, then work on [text layout and editing](#text-layout-and-editing).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
@@ -68,7 +69,7 @@ the pinned `emsdk` submodule.
 | Input | [`InputState`](../src/InputState.ixx) provides single-control and list queries for held, pressed and released keys and buttons, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. |
 | Gamepads | Device IDs, [names and capabilities](../src/GamepadInfo.ixx), [timed rumble](../README.md#gamepad-rumble), connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
 | Audio | Optional [sound effects](../README.md#sound-effects), [WAV streaming](../README.md#streaming-music), independent playback controls, offline stereo mixing and concurrent [microphone capture](../README.md#microphone-capture). |
-| Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), text input toggling, clipboard text, built-in bitmap text, loadable fonts, measurement and editable multiline [labels](../src/Text.ixx). |
+| Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), [IME composition](../src/EventTextEditing.ixx), caret placement, text input toggling, clipboard text, built-in bitmap text, loadable fonts, measurement and editable multiline [labels](../src/Text.ixx). |
 | Geometry | [Vector math](../README.md#vector-math) on [Point](../src/Point.ixx), [bounds and hit tests](../README.md#bounds-and-hit-tests) and [2D transforms](../src/Transform2D.ixx) with checked inversion. |
 | Timing | [FixedStepClock](../src/FixedStepClock.ixx) turns elapsed time into a bounded step count and an interpolation fraction. [SpriteAnimation](../README.md#sprite-animation) plays timed sprite frames independently of presentation. |
 | Drawing | [Window and texture targets](../README.md#render-targets), [render texture capture](../README.md#capturing-a-render-texture), shapes, outlines, custom geometry, images, PNG export, sprites, [full and partial texture updates](../README.md#updating-a-texture), sampling options, blend modes and [fragment shaders](shaders.md). |
@@ -321,22 +322,25 @@ the pinned `emsdk` submodule.
 at the caret, update it while choosing a candidate, and insert the committed
 text exactly once. Canceling leaves the document unchanged.
 
-- [ ] Define an owned UTF-8 composition event with a selection range.
+- [x] Define an owned UTF-8 [composition event](../src/EventTextEditing.ixx) with a selection range.
   Document the index units, the absence of a selection and how composition
   ends. Keep [`EventText`](../src/EventText.ixx) for commits.
-- [ ] Add the event to [`Event`](../src/Events.ixx) and route updates to the
+- [x] Add the event to [`Event`](../src/Events.ixx) and route updates to the
   owning window in [EventPump.cpp](../src/EventPump.cpp). Copy transient data
   before the next native poll. Check handlers that visit every event type.
-- [ ] Let the application report the caret or editing rectangle in window
+- [x] Let the application report the caret or editing rectangle in window
   units through [RenderWindow](../src/RenderWindow.ixx). Update placement
   after scrolling, resizing and scale changes. Define what happens on focus
   loss, text input shutdown and window close.
-- [ ] Show provisional text separately from [document edits](../example/texteditor/Document.cpp).
-  Use a font with suitable glyphs for manual tests. The example's bitmap
-  font displays non-ASCII characters as `?`.
-- [ ] Extend [EventText tests](../test/EventText.test.cpp) with multibyte
+- [x] Show [provisional text](../example/texteditor/View.cpp) separately from
+  [document edits](../example/texteditor/Document.cpp). Support `--font`
+  for input languages beyond the built-in bitmap font.
+- [x] Extend [EventText tests](../test/EventText.test.cpp) with multibyte
   text, repeated updates, cancellation, interleaved keys and two windows.
-  Verify candidate placement with a real IME as well as injected events.
+  Check [inline rendering and candidate placement](../test/Input.test.cpp)
+  with injected events.
+- [ ] Verify the system candidate list with a real IME using the
+  [Text Editor walkthrough](../example/README.md#ime-composition).
 
 ### Text layout and editing
 

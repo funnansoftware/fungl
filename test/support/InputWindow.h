@@ -16,6 +16,7 @@ namespace test
         InputWindow();
         [[nodiscard]] auto window() -> fungl::Window&;
         [[nodiscard]] auto windowId() const -> SDL_WindowID;
+        auto expectTextInputArea(SDL_Rect expected, int offset = 0) const -> void;
         auto SetUp() -> void override;
 
     private:

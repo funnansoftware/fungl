@@ -239,6 +239,34 @@ visible text and recording draw commands. **Incl. display** also includes
 `window.display()`, which can wait for the display refresh. Both exclude
 file loading, polling events and reading the clipboard.
 
+### IME composition
+
+On desktop, use `texteditor [--benchmark] [--font font.ttf] [file.txt]`.
+Choose a font with glyphs for your input language. For example, on a
+Windows system with MS Gothic installed, run
+
+```powershell
+.\build\windows-release\example\texteditor.exe --font "$env:WINDIR\Fonts\msgothic.ttc"
+```
+
+1. Select a Japanese input method and click in the middle of a line. Type
+   a reading and start conversion. The underlined preview pushes the rest
+   of the line to the right. The highlight follows the IME selection.
+2. Change candidates and check that the system list appears near the
+   preview caret. Cancel conversion and composition. The original line
+   should reappear unchanged. Repeat and accept a candidate. Its text
+   should appear once, without an extra newline.
+3. Repeat after scrolling, resizing and changing display scale. The editor
+   clears the preview on focus loss and stops reporting the caret while
+   it is offscreen.
+
+The [example](texteditor/main.cpp) sets `SDL_HINT_IME_IMPLEMENTED_UI` to
+`"composition"` before creating the window. The OS handles the candidate
+list. Preview events and placement support depend on the platform and
+input method. The optional font draws non-ASCII characters in the document
+and preview. The grid still uses one cell per code point, with no shaping
+or font fallback.
+
 ### Repeatable benchmark
 
 Use a Release build for measurements. For example, in a Visual Studio
@@ -431,8 +459,8 @@ Press Ctrl+C in the terminal to stop the server.
   of lines. Its [view](texteditor/View.cpp) reuses one `fungl::Text` per
   visible row and assigns the visible columns directly to `line.text`.
   Inserting or removing lines can shift the rest of the vector. The
-  [input adapter](texteditor/Input.cpp) collects committed text and
-  editing commands from fungl's events in arrival order, with a browser handler
+  [input adapter](texteditor/Input.cpp) collects composition updates,
+  committed text and editing commands in arrival order, with a browser handler
   for paste. During a live resize, `EventWindow::Type::RedrawRequested` lets
   the view update the visible rows and columns and redraw immediately.
   Queued edits and benchmark steps wait for the main loop to resume.

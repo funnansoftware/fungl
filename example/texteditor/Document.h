@@ -14,6 +14,10 @@ public:
     Document() = default;
     explicit Document(std::string_view input);
 
+    // The editor uses one column per Unicode code point, including provisional text.
+    [[nodiscard]] static auto width(std::string_view text) -> std::size_t;
+    [[nodiscard]] static auto prefix(std::string_view text, std::size_t columns) -> std::string_view;
+
     [[nodiscard]] auto caret() const -> Position;
     [[nodiscard]] auto lineCount() const -> std::size_t;
     [[nodiscard]] auto line(Position start, std::size_t columns) const -> std::string_view;

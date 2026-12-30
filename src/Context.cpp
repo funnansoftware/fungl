@@ -40,6 +40,7 @@ namespace fungl::detail
         [[nodiscard]] auto routeResize(SDL_WindowID id) const -> std::expected<void, Error>;
         auto routeFocus(const SDL_WindowEvent& event) -> void;
         auto routeText(const SDL_TextInputEvent& event) const -> void;
+        auto routeTextEditing(const SDL_TextEditingEvent& event) const -> void;
         [[nodiscard]] auto routeUnhandled(const SDL_Event& event) const -> std::expected<void, Error>;
         auto requestQuit() -> void;
         [[nodiscard]] auto findWindow(SDL_WindowID id) const -> Surface*;
