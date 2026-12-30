@@ -7,6 +7,20 @@ namespace
 {
     using Motion = SceneWorkload::Motion;
     using Sweep = SceneWorkload::Sweep;
+    constexpr fungl::Size Strip{.width = 8, .height = 1};
+
+    auto ExpectStrip(fungl::RenderTexture& target, const std::array<fungl::Pixel, Strip.width>& expected) -> void
+    {
+        ASSERT_TRUE(target.display());
+        const auto image = target.capture();
+        ASSERT_TRUE(image) << image.error().message;
+        ASSERT_EQ(image->size(), Strip);
+
+        for (auto&& [x, pixel] : std::views::zip(std::views::iota(0UZ), expected))
+        {
+            EXPECT_EQ(image->pixels()[x], pixel) << "x = " << x;
+        }
+    }
 
     [[nodiscard]] auto Frame(SceneWorkload& world, fungl::RenderTexture& target, auto motion, std::size_t frame)
         -> std::expected<fungl::Image, fungl::Error>
@@ -146,6 +160,43 @@ GPU_TEST(SceneWorkload, SweepMovesOnlySelectedTilesAndRestoresBothPanes)
             ExpectSweep(*world, *target, *initial, *reference, {.tiles = count, .levels = levels, .batched = true});
         }
     }
+}
+
+GPU_TEST(SceneWorkload, RepeatedViewsKeepTheirOwnRevisionAndPainterOrderAsLayersChange)
+{
+    constexpr fungl::Pixel red{.r = 255};
+    constexpr fungl::Pixel green{.g = 255};
+    constexpr fungl::Pixel blue{.b = 255};
+    constexpr fungl::Pixel black{};
+    constexpr fungl::Size pair{.width = 2, .height = 1};
+    constexpr fungl::Transform2D rightView{.tx = 5};
+    fungl::scene::Scene scene;
+    fungl::scene::Scene other;
+    ASSERT_TRUE(scene.add(scene.root(), fungl::Rectangle{.size = pair, .color = {.r = 1}}));
+    ASSERT_TRUE(other.add(other.root(), fungl::Rectangle{.size = pair, .color = {.g = 1}}));
+    auto target = fungl::RenderTexture::create(Strip);
+    ASSERT_TRUE(target);
+
+    // The second red view covers part of a different scene. Moving the root
+    // affects only the final view, even though all three have the same layout.
+    target->clear();
+    target->draw(scene);
+    target->draw(fungl::Rectangle{.position = {.x = 1}, .size = {.width = 3, .height = 1}, .color = {.b = 1}});
+    target->draw(other, {.transform = {.tx = 2}});
+    target->draw(scene, {.transform = {.tx = 3}});
+    ASSERT_TRUE(scene.setTransform(scene.root(), {.tx = 1}));
+    target->draw(scene, {.transform = rightView});
+    ASSERT_NO_FATAL_FAILURE(ExpectStrip(*target, {red, blue, green, red, red, black, red, red}));
+
+    // Keep only the latest revision, then draw it twice after changing layer order.
+    target->clear();
+    target->draw(scene);
+    ASSERT_NO_FATAL_FAILURE(ExpectStrip(*target, {black, red, red, black, black, black, black, black}));
+    target->clear();
+    target->draw(other);
+    target->draw(scene, {.transform = {.tx = 1}});
+    target->draw(scene, {.transform = rightView});
+    ASSERT_NO_FATAL_FAILURE(ExpectStrip(*target, {green, green, red, red, black, black, red, red}));
 }
 
 GPU_TEST(SceneWorkload, OpposingLocalEditsPreserveTheImageUntilTheParentMovesAgain)

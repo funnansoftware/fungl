@@ -279,7 +279,7 @@ namespace fungl::detail
                     buffer.layout = buffer.drawn.lock();
                 }
 
-                if (!isDrawn(buffer.layout, position))
+                if (!buffer.layout || !isDrawn(buffer.layout, position))
                 {
                     buffer.release();
                 }
@@ -433,11 +433,11 @@ namespace fungl::detail
             {
                 // A successful upload leaves only the layout and revision needed for redraw.
                 // A minimized window keeps its pending snapshots until it can upload them.
-                for (auto&& [layer, buffer] : std::views::zip(frame_.submitted(), retained_))
+                for (auto& layer : frame_.submitted())
                 {
                     if (layer.retained)
                     {
-                        buffer.revision = layer.retained->revision;
+                        retained_[layer.vertexSource].revision = layer.retained->revision;
                         layer.retained.reset();
                     }
                 }
@@ -479,9 +479,10 @@ namespace fungl::detail
 
             PassState state{commands, pass.get(), size, logicalSize, pixels};
 
-            for (auto&& [layer, segment, buffer] : std::views::zip(frame_.submitted(), segments_, retained_))
+            for (auto&& [layer, segment] : std::views::zip(frame_.submitted(), segments_))
             {
                 drawImmediate(state, segment, layer.before);
+                const auto& buffer = retained_[layer.vertexSource];
 
                 if (!buffer.layout || buffer.layout->count == 0)
                 {
@@ -677,16 +678,53 @@ namespace fungl::detail
             return (position < std::size(layers) && matches(layers[position])) || std::ranges::any_of(layers, matches);
         }
 
-        // Move each buffer to the layer that draws its layout. Adding, removing or reordering
+        // A queued snapshot is immutable. Editing the list between draws creates
+        // a different snapshot even when the layout stays the same.
+        auto selectVertexSources() -> void
+        {
+            const auto layers = frame_.submitted();
+
+            // The common one- and two-view cases need no scratch storage.
+            if (std::size(layers) <= 2)
+            {
+                for (auto&& [index, layer] : std::views::zip(std::views::iota(0UZ), layers))
+                {
+                    layer.vertexSource = layer.retained == layers.front().retained ? 0 : index;
+                }
+
+                return;
+            }
+
+            // Group matching snapshots without changing painter order or scanning
+            // every preceding layer for each distinct list.
+            layerOrder_.resize(std::size(layers));
+            std::ranges::iota(layerOrder_, 0UZ);
+            const auto snapshot = [layers](std::size_t index) { return layers[index].retained.get(); };
+            std::ranges::sort(layerOrder_, {}, snapshot);
+            const auto same = [&](std::size_t a, std::size_t b) { return snapshot(a) == snapshot(b); };
+
+            for (auto group : layerOrder_ | std::views::chunk_by(same))
+            {
+                const auto first = std::ranges::min(group);
+
+                for (const auto index : group)
+                {
+                    layers[index].vertexSource = first;
+                }
+            }
+        }
+
+        // Move each buffer to the first layer that draws its snapshot. Adding, removing or reordering
         // lists then leaves the vertices of the others in place.
         auto arrangeBuffers() -> void
         {
             segments_.resize(frame_.layerCount);
             retained_.resize(frame_.layerCount);
+            selectVertexSources();
 
             for (auto&& [position, layer, buffer] : std::views::zip(std::views::iota(0UZ), frame_.submitted(), retained_))
             {
-                const auto* layout = layer.retained ? layer.retained->layout.get() : nullptr;
+                const auto* layout = layer.retained && layer.vertexSource == position ? layer.retained->layout.get() : nullptr;
 
                 if (buffer.layout.get() == layout)
                 {
@@ -724,14 +762,14 @@ namespace fungl::detail
         {
             arrangeBuffers();
 
-            for (auto&& [layer, segment, buffer] : std::views::zip(frame_.submitted(), segments_, retained_))
+            for (auto&& [position, layer, segment, buffer] : std::views::zip(std::views::iota(0UZ), frame_.submitted(), segments_, retained_))
             {
                 if (auto result = uploadImmediate(device, commands, segment, layer.before); !result)
                 {
                     return result;
                 }
 
-                if (!layer.retained || layer.retained->revision == buffer.revision)
+                if (!layer.retained || layer.vertexSource != position || layer.retained->revision == buffer.revision)
                 {
                     continue;
                 }
@@ -914,8 +952,8 @@ namespace fungl::detail
         VertexBuffer vertices_;
         Color clearColor_{};
 
-        // Each layer owns its GPU storage, including when two revisions of one list occur
-        // in a single frame. The snapshots themselves are shared across targets.
+        // Each distinct snapshot in a frame owns one buffer on this target.
+        // Views of the same snapshot bind it with their own draw state.
         struct RetainedBuffer
         {
             VertexBuffer vertices;
@@ -934,6 +972,7 @@ namespace fungl::detail
         };
 
         std::vector<RetainedBuffer> retained_;
+        std::vector<std::size_t> layerOrder_;
         // Immediate segments change every frame, so their buffers stay with the layer position.
         std::vector<VertexBuffer> segments_;
         Frame frame_;

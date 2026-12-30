@@ -1,12 +1,19 @@
 # One scene, two views
 
-The second view reused its own geometry on unchanged frames and during
-camera motion. When geometry changed, **both views uploaded the same
-vertices**. Moving one tile cost 12 KiB per view. Moving all 16,384
-rectangles cost 3 MiB per view.
+With [shared vertex uploads](#shared-vertex-uploads), two views of the same
+scene snapshot draw twice and upload changed vertices once. On Direct3D 12
+and Vulkan, moving one tile took **12 KiB total** and moving all 16,384
+rectangles took **3 MiB total**. Both are half the previous transfer size.
+For batched motion the median paired saving per completed frame was
+**102.3 µs on Direct3D 12** and **72.9 µs on Vulkan**.
+Unchanged frames and camera motion needed no vertex uploads in either build.
 
-With two views, moving four nested groups per tile instead of applying the
-same motion once per tile added **711.5 µs per completed frame on Direct3D 12**
+The earlier [Metal](#metal-results), [Windows](#windows-results) and
+transform measurements used a separate vertex buffer per submission.
+The shared upload comparison reruns both builds on the same machine.
+
+In the earlier two-view runs, moving four nested groups per tile instead of
+applying the same motion once added **711.5 µs per completed frame on Direct3D 12**
 and **713.6 µs on Vulkan**. The [Metal run](#metal-results) on a different
 machine measured 331 µs. On each backend, both paths produced identical
 pixels and uploaded 6 MiB per frame. [Batching the transforms](#batched-transforms)
@@ -279,22 +286,97 @@ totaling 3,194,880 bytes across both views because the renderer
 [combines nearby ranges](../src/VertexBuffer.cpp). All 256 tiles took
 two copies totaling 6 MiB.
 
+## Shared vertex uploads
+
+Each layer still draws in painter order with its own camera, transform,
+clip and view schedule. The [renderer](../src/TriangleRenderer.cpp) uses
+the first submission of a snapshot as the source of vertices for every
+view of that snapshot on the same target. For one or two layers it checks
+snapshot identity directly. With more layers it sorts a reusable array
+of indices to find matching snapshots without reordering the draws.
+
+The [frame](../src/Frame.cpp) keeps the source index for window redraws
+after releasing the CPU snapshot. A geometry edit between submissions
+creates a separate snapshot, even when it preserves the layout. Those
+revisions use different buffers. Each target still tracks its own
+[resident revisions](retained-rendering.md#how-reuse-works).
+
+### Comparison method
+
+Use the [Windows Release build](#run-the-benchmark) and the same
+`fungl-scene-benchmark --csv` workload for both versions. Build `f014c1f`
+as the baseline and save its executable before rebuilding with sharing.
+Run both executables with the same runtime DLLs. We used the Radeon RX
+9070 XT and driver versions listed under [Windows results](#windows-results).
+In each round, run the two versions consecutively on each backend, one
+process at a time. The baseline ran first in rounds 1 and 4, and the
+shared version ran first in rounds 2 and 3. Direct3D 12 ran first in odd
+rounds and Vulkan in even rounds.
+
+Match rows by backend, round, block, case and view count. Each comparison
+has 32 pairs from four rounds of eight blocks. **Saved** is the median
+of baseline minus shared `completed_us` within pairs. **Wins** counts
+pairs where sharing completed the frame sooner. Completed time includes
+the GPU wait at the end of each block. The first frame includes initial
+resource creation and has no warmup.
+
+### Vertex transfers
+
+Both backends reported the same vertex copy counts and sizes in every
+block. One view always used the same transfer size as two shared views.
+The two-view case kept two draws in both builds.
+
+| Case | Baseline copies | Shared copies | Baseline bytes | Shared bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Still, pan | 0 | 0 | 0 | 0 |
+| Center, corner | 2 | 1 | 24,576 | 12,288 |
+| First, groups, nested, batched | 2 | 1 | 6,291,456 | 3,145,728 |
+
+### Two-view completed frame time
+
+Times are median µs per frame. Each wins column is out of 32 pairs.
+
+| Case | D3D12 baseline | Shared | Saved | Wins | Vulkan baseline | Shared | Saved | Wins |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 5,164.4 | 3,743.8 | +1,502.4 | 32 | 5,672.7 | 4,926.6 | +697.0 | 30 |
+| Still | 487.6 | 462.3 | +30.0 | 24 | 52.7 | 52.6 | +0.3 | 17 |
+| Pan | 282.8 | 279.2 | +4.6 | 19 | 94.1 | 93.5 | +1.1 | 18 |
+| Center | 110.4 | 64.6 | +47.7 | 32 | 91.2 | 53.8 | +36.4 | 31 |
+| Corner | 75.1 | 47.8 | +26.1 | 32 | 64.0 | 45.8 | +19.5 | 31 |
+| Groups | 666.8 | 560.1 | +106.8 | 31 | 598.5 | 534.1 | +65.5 | 32 |
+| Nested | 1,350.3 | 1,267.8 | +87.3 | 29 | 1,286.9 | 1,220.5 | +84.0 | 29 |
+| Batched | 680.8 | 583.1 | +102.3 | 31 | 628.1 | 547.2 | +72.9 | 31 |
+
+Sharing finished sooner in at least 29 of 32 pairs for every case with
+uploads on both backends. The median favored sharing in every round for
+those cases. For batched motion, most of the saving appeared in
+`display()`, which includes recording copies and any driver stalls.
+Both views still pay for drawing the geometry.
+
+The one-view control had no transfer change. With batched edits, the
+prototype was 8.8 µs slower on Direct3D 12 and 5.1 µs faster on Vulkan
+by the paired median. Both differences changed sign with execution order.
+Still and pan frames also varied across rounds. Neither case uploads
+vertices, so their timing differences cannot be attributed to reduced
+transfer size.
+
 ## What to investigate next
 
-1. **Shared uploads.** A second view adds a full copy of every changed
-   range. A shared buffer could save 3 MiB per dense frame here. The
-   measured time also includes a second draw and different pixel coverage,
-   so it cannot predict the speedup from sharing alone.
-2. **Culling.** The corner edit changed only the left image but still
-   uploaded a page to each view. Test a scene with much more offscreen
-   geometry before adding visibility tracking. Keep painter order and
-   validate a returning tile when the camera moves.
+**Culling.** The corner tile is visible in the left pane only. Sharing
+removes the second upload, but both views still draw the entire scene.
+Test a scene with much more offscreen geometry before adding visibility
+tracking. Keep painter order and validate an edited tile when it comes
+back into view.
 
 ## Correctness checks
 
 The [scene regression](../test/SceneRendering.test.cpp) compares two
 overlapping layers with a flat reference through camera motion and nested
-edits. The [workload tests](../test/SceneWorkload.test.cpp) check page sizes
+edits. It checks for two draws and a single upload when geometry changes.
+The [workload tests](../test/SceneWorkload.test.cpp) compare captured pixels
+when another scene and an immediate overlay separate two views. A later
+draw of a new revision must preserve both earlier views. The tests also
+change the layer count and order on subsequent frames. They check page sizes
 and visible panes for sparse edits. For one and three scattered tiles they
 check which tile centers change and compare both panes pixel for pixel
 against the single-level motion at every depth, including the return to

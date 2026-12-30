@@ -206,12 +206,15 @@ triangle format at submission.
   triangle count or texture run can also cause a rebuild. The next draw repacks visible
   entries in painter order. It reuses the previous pages, except those that a queued frame
   still needs.
-- Each target keeps a GPU buffer for every list in the current frame and matches it by layout.
-  Showing, hiding or reordering other lists doesn't require a fresh upload. Leaving a list out
-  of a frame releases its buffer. Each page records its most recent change, so a target that
-  skips several revisions can upload all the changes it missed. The renderer combines nearby
-  changed pages or uploads the whole buffer for dense updates. A list drawn more than once in
-  a frame uses a buffer for each draw, so each can show a different revision.
+- Each target keeps a GPU buffer for each distinct snapshot it draws. Views of the same
+  snapshot [share one vertex upload](multi-view-scene-benchmark.md#shared-vertex-uploads),
+  even with other layers between them. Each view keeps its own draw state and painter
+  position. Editing the geometry between draws creates a different snapshot, so both
+  revisions can appear in the same frame. Different targets keep independent buffers.
+- Across frames the renderer matches buffers by layout. Each page records its most recent
+  change, so a target that skips several revisions can upload all the changes it missed.
+  The renderer combines nearby changed pages or uploads the whole buffer for dense updates.
+  Leaving a list out of a frame releases its cached layout.
 - After a successful submission to a drawable target, the renderer keeps the layout and
   revision with the GPU buffer and releases its reference to the CPU snapshot. It can redraw
   from that buffer or retry a skipped or failed upload from a pending snapshot. Drawing the
