@@ -62,6 +62,35 @@ namespace
         ASSERT_TRUE(restored);
         EXPECT_TRUE(std::ranges::equal(initial.pixels(), restored->pixels()));
     }
+
+    auto ExpectPaneColors(const fungl::Image& home, const fungl::Image& moved, const fungl::Image& reference) -> void
+    {
+        ASSERT_NE(reference.pixels().front(), reference.pixels().back());
+        constexpr auto center = SceneWorkload::Pane / 2;
+
+        for (const auto x : {center, SceneWorkload::Pane + center})
+        {
+            EXPECT_EQ(home.getPixel(x, center), reference.pixels().front()) << x;
+            EXPECT_EQ(moved.getPixel(x, center), reference.pixels().back()) << x;
+        }
+    }
+
+    auto ExpectPainterOrder(const fungl::Image& home, const fungl::Image& moved) -> void
+    {
+        // Use immediate draws on the same backend for exact alpha rounding.
+        // The red tile moves right, exposing green under a fixed blue overlay.
+        constexpr fungl::Size pair{.width = 2, .height = 1};
+        constexpr fungl::Color overlay{.b = 1, .a = 0.5F};
+        auto flat = fungl::RenderTexture::create(pair);
+        ASSERT_TRUE(flat);
+        flat->clear({.g = 1});
+        flat->draw(fungl::Rectangle{.size = {.width = 1, .height = 1}, .color = {.r = 1}});
+        flat->draw(fungl::Rectangle{.size = pair, .color = overlay});
+        ASSERT_TRUE(flat->display());
+        const auto reference = flat->capture();
+        ASSERT_TRUE(reference);
+        ExpectPaneColors(home, moved, *reference);
+    }
 }
 
 GPU_TEST(SceneWorkload, SparseEditsUploadOneTilePerCopyAndReachOnlyTheVisiblePanes)
@@ -160,6 +189,53 @@ GPU_TEST(SceneWorkload, SweepMovesOnlySelectedTilesAndRestoresBothPanes)
             ExpectSweep(*world, *target, *initial, *reference, {.tiles = count, .levels = levels, .batched = true});
         }
     }
+}
+
+GPU_TEST(SceneWorkload, OffscreenEditsPreservePainterOrderWhenBothViewsReturn)
+{
+    auto target = fungl::RenderTexture::create(SceneWorkload::Extent);
+    auto control = SceneWorkload::create(SceneWorkload::Grid::Control);
+    ASSERT_TRUE(target && control);
+    const auto home = Frame(*control, *target, Motion::Still, 0);
+    const auto pan = Frame(*control, *target, Motion::Pan, 0);
+    ASSERT_TRUE(control->edit(Motion::Pan, 1));
+    const auto moved = Frame(*control, *target, Motion::Center, 0);
+    ASSERT_TRUE(control->edit(Motion::Center, 1));
+    const auto away = Frame(*control, *target, Motion::Return, 0);
+    ASSERT_TRUE(home && pan && moved && away);
+    EXPECT_FALSE(std::ranges::equal(home->pixels(), pan->pixels()));
+    EXPECT_FALSE(std::ranges::equal(home->pixels(), away->pixels()));
+    ASSERT_NO_FATAL_FAILURE(ExpectPainterOrder(*home, *moved));
+
+    auto large = SceneWorkload::create(SceneWorkload::Grid::Large);
+    ASSERT_TRUE(large);
+    const auto check = [&](Motion motion, std::size_t frame, const fungl::Image& expected)
+    {
+        SCOPED_TRACE(std::format("motion {}, frame {}", std::to_underlying(motion), frame));
+        const auto actual = Frame(*large, *target, motion, frame);
+        ASSERT_TRUE(actual) << actual.error().message;
+        ASSERT_EQ(actual->size(), expected.size());
+        EXPECT_TRUE(std::ranges::equal(actual->pixels(), expected.pixels()));
+    };
+
+    check(Motion::Still, 0, *home);
+    check(Motion::Pan, 0, *pan);
+    check(Motion::Pan, 1, *home);
+    check(Motion::Center, 0, *moved);
+    check(Motion::Center, 1, *home);
+    check(Motion::Hidden, 0, *home);
+    const auto revealed = Frame(*large, *target, Motion::Return, 0);
+    ASSERT_TRUE(revealed);
+    EXPECT_FALSE(std::ranges::equal(away->pixels(), revealed->pixels()));
+    check(Motion::Still, 0, *home);
+    check(Motion::Hidden, 1, *home);
+
+    // Editing the home tile while away must have exactly the same result
+    // on the first frame back as editing it in full view.
+    check(Motion::Return, 0, *away);
+    check(Motion::Return, 1, *away);
+    check(Motion::Return, 2, *moved);
+    check(Motion::Return, 3, *home);
 }
 
 GPU_TEST(SceneWorkload, RepeatedViewsKeepTheirOwnRevisionAndPainterOrderAsLayersChange)

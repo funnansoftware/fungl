@@ -4,11 +4,13 @@
 namespace
 {
     using Clock = std::chrono::steady_clock;
+    using Grid = SceneWorkload::Grid;
     using Motion = SceneWorkload::Motion;
     constexpr std::size_t Blocks = 8;
     constexpr std::size_t Warmup = 32;
     constexpr std::size_t Frames = 64;
-    static_assert(Warmup % 2 == 0 && Frames % 2 == 0);
+    // Complete every move/reset pair and every four-frame trip away from the edited tile.
+    static_assert(Warmup % 4 == 0 && Frames % 4 == 0);
 
     struct Case
     {
@@ -28,6 +30,24 @@ namespace
         Case{.name = "batched", .motion = Motion::Batched},
     };
 
+    constexpr std::array OffscreenCases{
+        Case{.name = "first", .motion = Motion::Still, .frames = 1},
+        Case{.name = "still", .motion = Motion::Still},
+        Case{.name = "pan", .motion = Motion::Pan},
+        Case{.name = "center", .motion = Motion::Center},
+        Case{.name = "hidden", .motion = Motion::Hidden},
+        Case{.name = "return", .motion = Motion::Return},
+    };
+
+    struct Configuration
+    {
+        std::size_t views;
+        Grid grid = Grid::Single;
+    };
+
+    constexpr std::array ViewPair{Configuration{.views = 1}, Configuration{.views = 2}};
+    constexpr std::array PanelPair{Configuration{.views = 2, .grid = Grid::Control}, Configuration{.views = 2, .grid = Grid::Large}};
+
     struct Sample
     {
         double edit;
@@ -40,7 +60,6 @@ namespace
     };
 
     using Samples = std::array<Sample, Blocks>;
-    using Results = std::array<Samples, std::size(Cases)>;
 
     [[nodiscard]] auto Measure(fungl::RenderTexture& target, SceneWorkload& world, std::size_t views, const auto& motion, std::size_t frames)
         -> std::expected<Sample, fungl::Error>
@@ -110,7 +129,9 @@ namespace
         return Measure(target, world, views, motion, frames);
     }
 
-    [[nodiscard]] auto Run(std::size_t views, Results& results, std::size_t block) -> std::expected<std::string, fungl::Error>
+    template <std::size_t N>
+    [[nodiscard]] auto Run(Configuration config, const std::array<Case, N>& cases, std::array<Samples, N>& results, std::size_t block)
+        -> std::expected<std::string, fungl::Error>
     {
         auto target = fungl::RenderTexture::create(SceneWorkload::Extent);
 
@@ -119,7 +140,7 @@ namespace
             return std::unexpected{std::move(target.error())};
         }
 
-        auto world = SceneWorkload::create();
+        auto world = SceneWorkload::create(config.grid);
 
         if (!world)
         {
@@ -132,9 +153,9 @@ namespace
             return std::unexpected{std::move(idle.error())};
         }
 
-        for (auto&& [work, samples] : std::views::zip(Cases, results))
+        for (auto&& [work, samples] : std::views::zip(cases, results))
         {
-            auto sample = MeasureCase(*target, *world, views, work.motion, work.frames);
+            auto sample = MeasureCase(*target, *world, config.views, work.motion, work.frames);
 
             if (!sample)
             {
@@ -161,43 +182,91 @@ namespace
 
     constexpr std::string_view SampleColumns = "views,block,frames,edit_us,record_us,display_us,completed_us,draws,uploads,vertex_bytes\n";
 
-    auto Report(std::string_view driver, const std::array<Results, 2>& results, bool csv) -> void
+    auto ReportHeader(std::string_view driver, bool offscreen, bool csv) -> void
     {
         if (csv)
         {
-            std::cout << "driver,case," << SampleColumns;
+            std::cout << "driver,case," << (offscreen ? "panels," : "") << SampleColumns;
         }
         else
         {
             std::cout << std::format("{}  {}x{}  {} paired blocks  {} warmup + {} measured frames (first = 1)\n", driver, SceneWorkload::Extent.width,
                                      SceneWorkload::Extent.height, Blocks, Warmup, Frames);
-            std::cout << "Median per frame (us)\n"
-                         "case     views      edit    record   display   completed   draws   uploads   vertex bytes\n";
+            std::cout << (offscreen ? "Two views, 512x512 panels. Median per frame (us)\ncase    panels" : "Median per frame (us)\ncase     views")
+                      << "      edit    record   display   completed   draws   uploads   vertex bytes\n";
         }
+    }
 
-        for (const auto& [work, single, split] : std::views::zip(Cases, results.front(), results.back()))
+    template <std::size_t N>
+    auto Report(std::string_view driver, const std::array<Configuration, 2>& configs, const std::array<Case, N>& cases,
+                const std::array<std::array<Samples, N>, 2>& results, bool csv) -> void
+    {
+        const bool offscreen = configs.front().grid != Grid::Single;
+        ReportHeader(driver, offscreen, csv);
+
+        for (auto&& [index, work] : std::views::zip(std::views::iota(0UZ), cases))
         {
-            for (const auto views : {1, 2})
+            for (const auto& [config, data] : std::views::zip(configs, results))
             {
-                const auto& samples = views == 1 ? single : split;
+                const auto& samples = data[index];
 
                 if (csv)
                 {
                     for (const auto& [block, s] : std::views::zip(std::views::iota(1UZ), samples))
                     {
                         std::cout << driver << ',' << work.name << ',';
-                        ReportSample(s, views, block, work.frames);
+
+                        if (offscreen)
+                        {
+                            std::cout << static_cast<std::size_t>(config.grid) << ',';
+                        }
+
+                        ReportSample(s, config.views, block, work.frames);
                     }
                 }
                 else
                 {
-                    std::cout << std::format("{:8} {:5} {:9.2f} {:9.2f} {:9.2f} {:11.2f} {:7.0f} {:9.0f} {:14.0f}\n", work.name, views,
+                    const auto count = offscreen ? std::to_underlying(config.grid) : config.views;
+                    std::cout << std::format("{:8} {:5} {:9.2f} {:9.2f} {:9.2f} {:11.2f} {:7.0f} {:9} {:14.0f}\n", work.name, count,
                                              Median(samples, &Sample::edit), Median(samples, &Sample::record), Median(samples, &Sample::display),
                                              Median(samples, &Sample::completed), Median(samples, &Sample::draws), Median(samples, &Sample::uploads),
                                              Median(samples, &Sample::bytes));
                 }
             }
         }
+    }
+
+    template <std::size_t N>
+    auto Compare(const std::array<Configuration, 2>& configs, const std::array<Case, N>& cases, bool csv) -> int
+    {
+        std::array<std::array<Samples, N>, 2> results{};
+        std::string driver;
+
+        for (const auto block : std::views::iota(0UZ, Blocks))
+        {
+            // Alternate which configuration goes first in each pair.
+            for (const auto index : {block % 2, 1 - (block % 2)})
+            {
+                auto run = Run(configs[index], cases, results[index], block);
+
+                if (!run)
+                {
+                    std::cerr << run.error().message << '\n';
+                    return 1;
+                }
+
+                if (!std::empty(driver) && *run != driver)
+                {
+                    std::cerr << "GPU driver changed during benchmark\n";
+                    return 1;
+                }
+
+                driver = std::move(*run);
+            }
+        }
+
+        Report(driver, configs, cases, results, csv);
+        return 0;
     }
 
     constexpr std::size_t SweepViews = 2;
@@ -294,16 +363,21 @@ auto main(int argc, char** argv) -> int
 try
 {
     const std::span args{argv, static_cast<std::size_t>(argc)};
-    const bool edits = argc >= 2 && std::string_view{args[1]} == "--edits";
     const bool csv = argc >= 2 && std::string_view{args.back()} == "--csv";
+    const auto count = argc - static_cast<int>(csv);
+    const auto mode = count == 2 ? std::string_view{args[1]} : std::string_view{};
 
-    if (argc != 1 + static_cast<int>(edits) + static_cast<int>(csv))
+    if (count == 1)
     {
-        std::cerr << "Usage: fungl-scene-benchmark [--edits] [--csv]\n";
-        return 1;
+        return Compare(ViewPair, Cases, csv);
     }
 
-    if (edits)
+    if (mode == "--offscreen")
+    {
+        return Compare(PanelPair, OffscreenCases, csv);
+    }
+
+    if (mode == "--edits")
     {
         if (auto result = RunEdits(csv); !result)
         {
@@ -314,34 +388,8 @@ try
         return 0;
     }
 
-    std::array<Results, 2> results{};
-    std::string driver;
-
-    for (const auto block : std::views::iota(0UZ, Blocks))
-    {
-        // Alternate which view count goes first in each pair.
-        for (const auto index : {block % 2, 1 - (block % 2)})
-        {
-            auto run = Run(index + 1, results[index], block);
-
-            if (!run)
-            {
-                std::cerr << run.error().message << '\n';
-                return 1;
-            }
-
-            if (!std::empty(driver) && *run != driver)
-            {
-                std::cerr << "GPU driver changed during benchmark\n";
-                return 1;
-            }
-
-            driver = std::move(*run);
-        }
-    }
-
-    Report(driver, results, csv);
-    return 0;
+    std::cerr << "Usage: fungl-scene-benchmark [--edits|--offscreen] [--csv]\n";
+    return 1;
 }
 catch (const std::exception& error)
 {
