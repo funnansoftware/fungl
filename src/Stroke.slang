@@ -48,12 +48,26 @@ StrokeEnd strokeEnd(float2 neighbor, Quad quad)
     return result;
 }
 
-float2 projectedRay(float2 ray, float2 along, float2 across, float2 tangent)
+float2 tangentFrame(float2 v, float2 tangent)
 {
-    float2 v = ray.x * along + ray.y * across;
-    float extent = length(v);
     float2 normal = float2(-tangent.y, tangent.x);
-    return extent > 0.0 ? float2(dot(v, tangent), dot(v, normal)) / extent : float2(0.0);
+    return float2(dot(v, tangent), dot(v, normal));
+}
+
+float2 directionOf(float2 v)
+{
+    float extent = length(v);
+    return extent > 0.0 ? v / extent : float2(0.0);
+}
+
+// A control coincident with its endpoint gives a zero first derivative.
+// The direction towards the next distinct control is the limiting tangent.
+float4 bezierTangents(float4 handles, float chord)
+{
+    float2 finish = float2(chord, 0.0);
+    float2 a = all(handles.xy == 0.0) ? finish + handles.zw : handles.xy;
+    float2 b = all(handles.zw == 0.0) ? finish - handles.xy : -handles.zw;
+    return float4(directionOf(a), directionOf(b));
 }
 
 AnalyticInputs projectStroke(Quad quad, uint index, bool pad)
@@ -64,6 +78,9 @@ AnalyticInputs projectStroke(Quad quad, uint index, bool pad)
     float2 along = pixelVector(quad.b - quad.a) / quad.dimensions.x;
     float2 across = (pixelVector(quad.c - quad.a) - quad.witness.x * along) / quad.witness.y;
     float4 rays = quad.secondary;
+    bool curved = quad.style.x == bezierKind;
+    float4 handles = quad.handles;
+    float chord = quad.dimensions.x;
 
     if (quad.dimensions.y < 0.0)
     {
@@ -71,9 +88,20 @@ AnalyticInputs projectStroke(Quad quad, uint index, bool pad)
         // here because a shear or a nonuniform scale can change the join.
         float extent = length(along);
         float2 tangent = extent > 0.0 ? along / extent : float2(0.0);
-        rays = float4(projectedRay(rays.xy, along, across, tangent), projectedRay(rays.zw, along, across, tangent));
+        float2 x = tangentFrame(along, tangent);
+        float2 y = tangentFrame(across, tangent);
+        rays = float4(directionOf(rays.x * x + rays.y * y), directionOf(rays.z * x + rays.w * y));
+        handles = float4(handles.x * x + handles.y * y, handles.z * x + handles.w * y);
+        chord *= extent;
         along = tangent;
         across = float2(-tangent.y, tangent.x);
+    }
+
+    if (curved)
+    {
+        // Measure each join about the endpoint tangent, not the chord.
+        float4 tangents = bezierTangents(handles, chord);
+        rays = float4(tangentFrame(rays.xy, tangents.xy), tangentFrame(rays.zw, tangents.zw));
     }
 
     StrokeEnd start = strokeEnd(rays.xy, quad);
@@ -85,8 +113,25 @@ AnalyticInputs projectStroke(Quad quad, uint index, bool pad)
     float width = abs(quad.dimensions.y);
     float2 first = pixelVector(quad.a) + translation * pixelScale;
     float2 last = pixelVector(quad.b) + translation * pixelScale;
-    float2 pixel = corner.x < 0.0 ? first - (start.extension + padding.x) * along : last + (end.extension + padding.x) * along;
-    pixel += corner.y * (width + padding.y) * across;
+    float2 pixel;
+
+    if (curved)
+    {
+        // The convex hull contains the entire curve. Allow the rotated
+        // endpoint caps and miters to extend past it in either direction.
+        float2 finish = float2(chord, 0.0);
+        float2 lo = min(min(handles.xy, finish + handles.zw), min(float2(-start.extension), finish - end.extension));
+        float2 hi = max(max(handles.xy, finish + handles.zw), max(float2(start.extension), finish + end.extension));
+        lo -= width + padding;
+        hi += width + padding;
+        float2 p = float2(corner.x < 0.0 ? lo.x : hi.x, corner.y < 0.0 ? lo.y : hi.y);
+        pixel = first + p.x * along + p.y * across;
+    }
+    else
+    {
+        pixel = corner.x < 0.0 ? first - (start.extension + padding.x) * along : last + (end.extension + padding.x) * along;
+        pixel += corner.y * (width + padding.y) * across;
+    }
 
     AnalyticInputs output;
     output.position = clipPosition(pixel / pixelScale);
@@ -95,9 +140,10 @@ AnalyticInputs projectStroke(Quad quad, uint index, bool pad)
     output.last = last;
     output.basis = inverse;
     output.style = quad.style;
-    output.dimensions = quad.dimensions;
+    output.dimensions = float2(chord, quad.dimensions.y);
     output.secondary = float4(start.split, end.split);
     output.ends = float2(start.kind, end.kind);
+    output.handles = handles;
     return output;
 }
 
@@ -138,15 +184,76 @@ float2 endCoverage(float2 p, float4 basis, float2 split, float kind, float width
     return float2(1.0);
 }
 
+// Project the pixel onto this cubic span. Split spans have a regular
+// derivative, so start at the chord projection and refine the normal
+// condition (B(t) - p) . B'(t) = 0 with a bounded Newton iteration.
+float bezierBand(AnalyticInputs input, float2 p, float4 tangents, float width, bool pad)
+{
+    float chord = input.dimensions.x;
+    float2 finish = float2(chord, 0.0);
+    float2 first = input.handles.xy;
+    float2 last = input.handles.zw;
+    float2 a = 3.0 * first;
+    float2 b = 3.0 * (finish + last - 2.0 * first);
+    float2 c = 3.0 * (first - last) - 2.0 * finish;
+    float t = saturate(p.x / max(chord, 1e-20));
+
+    // Invert the quadratic speed profile at a stationary endpoint.
+    if (all(first == 0.0))
+    {
+        t = sqrt(t);
+    }
+    else if (all(last == 0.0))
+    {
+        t = 1.0 - sqrt(1.0 - t);
+    }
+
+    for (int i = 0; i < 4; ++i)
+    {
+        float2 delta = t * (a + t * (b + t * c)) - p;
+        float2 velocity = a + t * (2.0 * b + 3.0 * t * c);
+        float2 acceleration = 2.0 * b + 6.0 * t * c;
+        float speed2 = dot(velocity, velocity);
+        float slope = speed2 + dot(delta, acceleration);
+        t = saturate(t - dot(delta, velocity) / max(slope > 0.0 ? slope : speed2, 1e-20));
+    }
+
+    float2 offset = p - t * (a + t * (b + t * c));
+    float2 tangent = t == 0.0 ? tangents.xy : (t == 1.0 ? tangents.zw : directionOf(a + t * (2.0 * b + 3.0 * t * c)));
+    float2 normal = float2(-tangent.y, tangent.x);
+    return strokeArea(dot(offset, normal), width, pixelGradient(normal, input.basis), pad);
+}
+
+float4 tangentBasis(float4 basis, float2 tangent)
+{
+    return float4(pixelGradient(tangent, basis), pixelGradient(float2(-tangent.y, tangent.x), basis));
+}
+
 float strokeCoverage(AnalyticInputs input, bool pad)
 {
     float width = abs(input.dimensions.y);
     float4 basis = input.basis;
     float2 p = shapePoint(input);
     float2 q = input.position.xy - input.last;
-    float2 last = float2(-dot(q, basis.xy), dot(q, basis.zw));
-    float band = strokeArea(p.y, width, basis.zw, pad);
+    float2 last = float2(dot(q, basis.xy), dot(q, basis.zw));
+    float4 lastBasis = basis;
+    float band;
+
+    if (input.style.x == bezierKind)
+    {
+        float4 tangents = bezierTangents(input.handles, input.dimensions.x);
+        band = bezierBand(input, p, tangents, width, pad);
+        p = tangentFrame(p, tangents.xy);
+        last = tangentFrame(last, tangents.zw);
+        basis = tangentBasis(input.basis, tangents.xy);
+        lastBasis = tangentBasis(input.basis, tangents.zw);
+    }
+    else
+    {
+        band = strokeArea(p.y, width, basis.zw, pad);
+    }
+
     float2 a = endCoverage(p, basis, input.secondary.xy, input.ends.x, width, true, pad);
-    float2 b = endCoverage(last, float4(-basis.xy, basis.zw), input.secondary.zw, input.ends.y, width, false, pad);
+    float2 b = endCoverage(float2(-last.x, last.y), float4(-lastBasis.xy, lastBasis.zw), input.secondary.zw, input.ends.y, width, false, pad);
     return min(band, min(a.y, b.y)) * saturate(a.x + b.x - 1.0);
 }

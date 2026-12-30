@@ -20,6 +20,224 @@ namespace
         EXPECT_TRUE(pixel) << pixel.error().message;
         return pixel.value_or(fungl::Pixel{});
     }
+
+    constexpr float Opacity = 0.5F;
+    constexpr float Shift = 0.25F;
+
+    // A one-pixel stroke covers hypot(1, slope) pixels vertically along its
+    // tangent. Check the area and coverage-weighted center in each column.
+    auto CheckColumns(const fungl::Image& image, int scale, const auto& profile) -> void
+    {
+        constexpr int halfSpan = 6;
+        constexpr double pixelCenter = 0.5;
+        constexpr double alpha = 255 * Opacity;
+        constexpr double tolerance = 0.08;
+        const auto size = image.size();
+        // Omit the columns cut by the flat caps or viewport. At high zoom
+        // the cubic runs off the top and bottom of the target.
+        const int first = std::max(0, (size.width / 2) - (halfSpan * scale) + 1);
+        constexpr double margin = 3;
+        int checked{};
+
+        for (const int column : std::views::iota(first, size.width - first))
+        {
+            SCOPED_TRACE(column);
+            const auto [height, slope] = profile((column + pixelCenter - (size.width / 2.0)) / scale);
+            const auto expected = (size.height / 2.0) + Shift + (scale * height);
+
+            if (expected < margin || expected > size.height - margin)
+            {
+                continue;
+            }
+
+            double area{};
+            double moment{};
+
+            for (const int row : std::views::iota(0, size.height))
+            {
+                const double coverage = PixelAt(image, column, row).a / alpha;
+                area += coverage;
+                moment += coverage * (row + pixelCenter);
+            }
+
+            // Allow for curvature within a pixel and 8-bit quantization.
+            ASSERT_NEAR(area, std::hypot(1.0, slope), tolerance);
+            ASSERT_NEAR(moment / area, expected, tolerance);
+            ++checked;
+        }
+
+        EXPECT_GT(checked, 0);
+    }
+
+    // Equally spaced control points in x give an independent reference
+    // from y(x) and its derivative, without using the renderer's path math.
+    auto CheckBezierZoom(const fv::Path& path, const auto& profile) -> void
+    {
+        constexpr fungl::Size size{.width = 400, .height = 160};
+        auto target = fungl::RenderTexture::create(size);
+        ASSERT_TRUE(target) << target.error().message;
+        const auto stroke = fv::Stroke::create(path, {.color = {.r = 1, .a = Opacity}, .units = fungl::StrokeUnits::Pixels});
+        ASSERT_TRUE(stroke) << stroke.error().message;
+        fungl::scene::Scene scene;
+        ASSERT_TRUE(scene.add(scene.root(), *stroke));
+        constexpr std::array zoomLevels{1, 8, 32, 128};
+
+        for (const int scale : zoomLevels)
+        {
+            SCOPED_TRACE(scale);
+            const auto zoom = static_cast<float>(scale);
+            const fungl::Camera camera{.position = fungl::Point{.y = -Shift / zoom}, .zoom = zoom};
+            target->clear({.a = 0});
+            target->draw(scene, {.camera = camera, .edges = fungl::EdgeMode::Smooth});
+            const auto image = Capture(*target);
+            ASSERT_TRUE(image) << image.error().message;
+            ASSERT_EQ(image->size(), size);
+
+            CheckColumns(*image, scale, profile);
+        }
+    }
+}
+
+GPU_TEST(StrokeRendering, TracksAOnePixelQuadraticBezierUnderZoom)
+{
+    constexpr fungl::Point first{.x = -6, .y = 2.25F};
+    constexpr fungl::Point control{.y = -first.y};
+    constexpr fungl::Point last{.x = 6, .y = first.y};
+    fv::Path path;
+    path.moveTo(first).quadraticTo(control, last);
+    CheckBezierZoom(path,
+                    [](double x)
+                    {
+                        constexpr double divisor = 16;
+                        return std::pair{x * x / divisor, 2 * x / divisor};
+                    });
+}
+
+GPU_TEST(StrokeRendering, TracksBothSidesOfACubicBezierInflectionUnderZoom)
+{
+    constexpr fungl::Point first{.x = -6};
+    constexpr fungl::Point control{.x = -2, .y = 4};
+    fv::Path path;
+    path.moveTo(first).cubicTo(control, -control, -first);
+    CheckBezierZoom(path,
+                    [](double x)
+                    {
+                        constexpr double divisor = 72;
+                        constexpr double centerSlope = -0.5;
+                        return std::pair{(x * x * x / divisor) + (centerSlope * x), (3 * x * x / divisor) + centerSlope};
+                    });
+}
+
+GPU_TEST(StrokeRendering, ScalesLocalWidthAcrossTangentLineAndBezierJoins)
+{
+    constexpr fungl::Size size{.width = 64, .height = 48};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    constexpr fungl::Point first{.x = -6, .y = 4};
+    constexpr fungl::Point joint{.x = -4, .y = 2};
+    constexpr fungl::Point control{.x = -2};
+    constexpr fungl::Point handle{.x = 4, .y = 3};
+    constexpr fungl::Point last{.x = 6, .y = 3};
+    fv::Path path;
+    path.moveTo(first).lineTo(joint).quadraticTo(control, {}).cubicTo(-control, handle, last);
+    const auto stroke = fv::Stroke::create(path, {.color = {.r = 1, .a = 0.5F}, .edges = fungl::EdgeMode::Smooth});
+    ASSERT_TRUE(stroke) << stroke.error().message;
+    constexpr fungl::Camera camera{.position = fungl::Point{.x = -0.125F, .y = -0.0625F}, .zoom = 4};
+    target->clear({.a = 0});
+    target->draw(*stroke, {.camera = camera});
+    const auto image = Capture(*target);
+    ASSERT_TRUE(image) << image.error().message;
+
+    // The shared horizontal tangent at (32.5, 24.25) sits between edges
+    // four pixels apart. Neither join should blend the translucent stroke twice.
+    EXPECT_NEAR(PixelAt(*image, 16, 32).a, 128, 1);
+    EXPECT_NEAR(PixelAt(*image, 32, 24).a, 128, 1);
+    EXPECT_NEAR(PixelAt(*image, 32, 22).a, 96, 4);
+    EXPECT_NEAR(PixelAt(*image, 32, 26).a, 32, 4);
+    // The flat cap at (56.5, 36.25) cuts the final pixel in half.
+    EXPECT_NEAR(PixelAt(*image, 56, 36).a, 64, 3);
+    EXPECT_EQ(PixelAt(*image, 57, 36).a, 0);
+}
+
+GPU_TEST(StrokeRendering, ClosesAReflectedCubicAtItsStartAndBlendsTheTurnOnce)
+{
+    constexpr fungl::Size size{.width = 64, .height = 64};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    fv::Path path;
+    constexpr fungl::Point first{.x = 4, .y = -4};
+    constexpr fungl::Point second{.x = 4, .y = 4};
+    path.moveTo({}).cubicTo(first, second, {}).close();
+    constexpr fv::StrokeStyle style{.thickness = 6,
+                                    .color = {.g = 1, .a = 0.5F},
+                                    .join = fv::LineJoin::Round,
+                                    .units = fungl::StrokeUnits::Pixels,
+                                    .edges = fungl::EdgeMode::Smooth};
+    const auto loop = fv::Stroke::create(path, style);
+    ASSERT_TRUE(loop) << loop.error().message;
+    constexpr fungl::Transform2D stretch{.xx = -12, .yy = 18, .tx = 53.5F, .ty = 32.5F};
+    target->clear({.a = 0});
+    target->draw(*loop, {.transform = stretch});
+    const auto image = Capture(*target);
+    ASSERT_TRUE(image) << image.error().message;
+
+    // The tip at (53.5, 32.5) closes with a round join. At t = 1/2 the
+    // curve turns back at (17.5, 32.5) with a vertical tangent.
+    EXPECT_NEAR(PixelAt(*image, 55, 32).a, 128, 1);
+    EXPECT_NEAR(PixelAt(*image, 53, 32).a, 128, 1);
+    EXPECT_EQ(PixelAt(*image, 32, 32).a, 0);
+    EXPECT_NEAR(PixelAt(*image, 17, 32).a, 128, 1);
+    EXPECT_NEAR(PixelAt(*image, 14, 32).a, 64, 2);
+}
+
+GPU_TEST(StrokeRendering, PreservesFractionalCapsWhenAControlCoincidesWithTheEndpoint)
+{
+    constexpr fungl::Size size{.width = 96, .height = 24};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    constexpr fungl::Point start{.x = 8.25F, .y = 8.5F};
+    constexpr fungl::Point end{.x = 24, .y = start.y};
+    constexpr fungl::Point first{.x = 40.25F, .y = start.y};
+    constexpr fungl::Point last{.x = 87.75F, .y = start.y};
+    constexpr fungl::Point offset{.x = 16, .y = 8};
+    fv::Path path;
+    path.moveTo(start).quadraticTo(start, end);
+    path.moveTo(first).cubicTo(first, {.x = first.x + offset.x, .y = first.y}, first + offset);
+    path.moveTo({.x = last.x - offset.x, .y = last.y + offset.y}).cubicTo({.x = last.x - offset.x, .y = last.y}, last, last);
+    const auto stroke = fv::Stroke::create(path, {.edges = fungl::EdgeMode::Smooth});
+    ASSERT_TRUE(stroke) << stroke.error().message;
+    target->clear({.a = 0});
+    target->draw(*stroke);
+    const auto image = Capture(*target);
+    ASSERT_TRUE(image) << image.error().message;
+    EXPECT_NEAR(PixelAt(*image, 8, 8).a, 191, 1);
+    EXPECT_NEAR(PixelAt(*image, 40, 8).a, 191, 3);
+    EXPECT_NEAR(PixelAt(*image, 87, 8).a, 191, 3);
+}
+
+GPU_TEST(StrokeRendering, KeepsBothArmsOfAStretchedPixelWidthCurve)
+{
+    constexpr fungl::Size size{.width = 168, .height = 116};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    constexpr fungl::Point control{.x = -10, .y = 55};
+    constexpr fungl::Point last{.x = 25, .y = 100};
+    fv::Path path;
+    path.moveTo({}).quadraticTo(control, last);
+    constexpr fv::StrokeStyle style{.thickness = 3, .units = fungl::StrokeUnits::Pixels, .edges = fungl::EdgeMode::Smooth};
+    const auto stroke = fv::Stroke::create(path, style);
+    ASSERT_TRUE(stroke) << stroke.error().message;
+    constexpr fungl::Transform2D stretch{.xx = 6, .tx = 10, .ty = 8};
+    target->clear({.a = 0});
+    target->draw(*stroke, {.transform = stretch});
+    const auto image = Capture(*target);
+    ASSERT_TRUE(image) << image.error().message;
+
+    // At t = 0.9 the curve passes behind the starting cap's plane.
+    // Its center is (120.7, 98.9), still three pixels wide.
+    EXPECT_EQ(PixelAt(*image, 17, 60).a, 255);
+    EXPECT_EQ(PixelAt(*image, 120, 98).a, 255);
+    EXPECT_EQ(PixelAt(*image, 120, 106).a, 0);
 }
 
 GPU_TEST(StrokeRendering, BlendsClosedCornersOnceAndBevelsOverLimitMiters)

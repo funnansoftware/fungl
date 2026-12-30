@@ -89,6 +89,71 @@ UNIT_TEST(Stroke, LineToStartsANewContourAfterCloseAndTwoPointsPaintOnce)
     EXPECT_EQ(std::size(list.triangles()), segments * 2);
 }
 
+UNIT_TEST(Stroke, KeepsExactEndpointsWhenMixingCurvesAndLines)
+{
+    constexpr fungl::Point finish{.x = Start.x, .y = End.y};
+    constexpr fungl::Point control{.x = 3, .y = -7};
+    constexpr fungl::Point first{.x = 6, .y = 15};
+    constexpr fungl::Point second{.x = 0, .y = 15};
+    fv::Path path;
+    path.moveTo(Start).quadraticTo(control, Corner).lineTo(End).cubicTo(first, second, finish);
+    const auto stroke = fv::Stroke::create(path);
+    ASSERT_TRUE(stroke) << stroke.error().message;
+    fungl::DrawList list;
+    list.draw(*stroke);
+    const auto vertices = list.triangles() | std::views::join;
+
+    for (const auto point : {Start, Corner, End, finish})
+    {
+        EXPECT_TRUE(std::ranges::any_of(vertices, [point](const auto& v) { return v.x == point.x && v.y == point.y; }));
+    }
+
+    // The quadratic bends above its chord and the cubic bends below it.
+    EXPECT_TRUE(std::ranges::any_of(vertices, [](const auto& v) { return v.y < 0; }));
+    EXPECT_TRUE(std::ranges::any_of(vertices, [](const auto& v) { return v.y > End.y + 2; }));
+}
+
+UNIT_TEST(Stroke, StartsAnInactiveContourAtTheCurveEndpoint)
+{
+    fv::Path quadratic;
+    quadratic.quadraticTo(Corner, Start);
+    ExpectInvalid(quadratic);
+    EXPECT_TRUE(fv::Stroke::create(quadratic.lineTo(Corner)));
+
+    fv::Path cubic;
+    cubic.moveTo(Start).close().cubicTo(Start, Corner, End);
+    ExpectInvalid(cubic);
+    EXPECT_TRUE(fv::Stroke::create(cubic.lineTo(Corner)));
+}
+
+UNIT_TEST(Stroke, PreservesReturningCurvesAndSkipsConstantOnes)
+{
+    fv::Path loop;
+    constexpr auto secondControl = End;
+    loop.moveTo(Start).cubicTo(Corner, secondControl, Start).close();
+    EXPECT_TRUE(fv::Stroke::create(loop));
+
+    // The chord has zero length, but the quadratic reaches halfway to Corner.
+    fv::Path returning;
+    returning.moveTo(Start).quadraticTo(Corner, Start);
+    EXPECT_TRUE(fv::Stroke::create(returning));
+
+    fv::Path constant;
+    constant.moveTo(Start).quadraticTo(Start, Start).cubicTo(Start, Start, Start);
+    ExpectInvalid(constant);
+    EXPECT_TRUE(fv::Stroke::create(constant.lineTo(End)));
+}
+
+UNIT_TEST(Stroke, RejectsNonFiniteCurveControlsEvenAfterAValidSegment)
+{
+    constexpr fungl::Point infinite{.x = std::numeric_limits<float>::infinity()};
+    constexpr fungl::Point nan{.y = std::numeric_limits<float>::quiet_NaN()};
+    ExpectInvalid(fv::Path{}.moveTo(Start).lineTo(Corner).quadraticTo(infinite, End));
+    ExpectInvalid(fv::Path{}.moveTo(Start).lineTo(Corner).quadraticTo(nan, End));
+    ExpectInvalid(fv::Path{}.moveTo(Start).lineTo(Corner).cubicTo(nan, Start, End));
+    ExpectInvalid(fv::Path{}.moveTo(Start).lineTo(Corner).cubicTo(Start, infinite, End));
+}
+
 UNIT_TEST(Stroke, RejectsEmptyAndNonFinitePathsAndUnrepresentableSegments)
 {
     fv::Path path;

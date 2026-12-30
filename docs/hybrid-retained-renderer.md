@@ -43,6 +43,20 @@ uses those directions to split a join between adjacent segments. Pixel
 widths use the projected directions, so a stretched view can change which
 corners exceed the miter limit. Both edge modes use the same geometry.
 
+For [Bézier paths](../README.md#bezier-curves), [stroke preparation](../src/vector/Stroke.cpp)
+converts quadratics to equivalent cubics and splits each curve into short
+cubic spans using de Casteljau subdivision. Each span stores both control
+offsets in the last vertex of the quad. Its local bounds include the
+control points, stroke width and join extensions. A depth limit bounds
+the work near cusps, where a remaining irregular span uses its chord.
+
+The vertex shader transforms the controls and endpoint tangents for each
+view. The fragment shader starts from a projection onto the chord and
+refines the curve parameter with four Newton steps. The resulting normal
+gives the distance and pixel gradient for the same coverage calculation
+as a straight stroke. Neither camera zoom nor display scaling requires
+recapturing the path.
+
 A derived type or wrapper always receives an empty, private `DrawList`. It can draw
 nested shapes, inspect the contiguous triangle view, clear it, edit the retained list
 or throw. No capture target is installed on the immediate draw list. No user code

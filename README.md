@@ -1322,9 +1322,11 @@ transform to move a retained symbol. Use `update` to change its color.
 Call `Stroke::create` again to change the path or stroke style.
 
 - [`Path::moveTo`](src/vector/Path.ixx) starts a separate contour.
-  `lineTo` adds a straight segment or starts a contour if none is open.
-  `close()` joins the last point to the first. Consecutive duplicates
-  are ignored. Closing a two-point contour draws the segment once.
+  `lineTo` adds a straight segment. Use `quadraticTo` or `cubicTo` for
+  [Bézier curves](#bezier-curves). Without an open contour, all three
+  start one at the supplied endpoint. `close()` joins the last point to the
+  first. Zero-length lines are ignored. Closing a two-point polyline
+  draws the segment once.
 - [`StrokeStyle`](src/vector/StrokeStyle.ixx) defaults to a white, one-unit
   stroke with flat caps, miter joins and inherited edges. Open ends accept
   the same [caps as lines](#line-edges-widths-and-caps). Choose `LineJoin::Round`
@@ -1340,6 +1342,38 @@ Call `Stroke::create` again to change the path or stroke style.
   usable segments, unrepresentable geometry or invalid style values.
   Use finite coordinates and colors, positive thickness and a finite
   miter limit of at least one.
+
+### Bezier curves
+
+Use one control point to bend a quadratic Bézier or two to steer a cubic
+at both ends. For example, this path draws a turn followed by an S bend.
+The last control of the quadratic, the shared endpoint and the first
+control of the cubic lie on the same line, so the direction is continuous.
+
+```cpp
+fv::Path route;
+route.moveTo({-80, 30})
+     .quadraticTo({-60, -30}, {-20, -30})
+     .cubicTo({20, -30}, {30, 30}, {70, 30});
+
+auto trail = fv::Stroke::create(route, {
+    .thickness = 1.5F,
+    .color = {0, 1, 1},
+    .cap = fungl::LineCap::Round,
+    .units = fungl::StrokeUnits::Pixels,
+    .edges = fungl::EdgeMode::Smooth,
+});
+```
+
+Prepare the stroke once and draw it through different cameras. The
+[renderer](docs/hybrid-retained-renderer.md#capture-local-geometry-once)
+evaluates the curve at the target resolution. Changing zoom keeps the
+trail 1.5 physical pixels wide. Use `StrokeUnits::Local` to scale its
+width along with the path.
+
+Caps and joins follow the curve tangents. A curve can return to its
+start and still draw a loop. Call `close()` to join the ends. A curve
+whose controls and endpoints all coincide contributes no geometry.
 
 ### Smooth circles, ellipses and arcs
 

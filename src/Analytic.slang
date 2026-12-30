@@ -1,4 +1,5 @@
-// Each instance reads the first three corners of an ordinary six-vertex quad.
+// Each instance reads an ordinary six-vertex quad. Bézier spans also use
+// the last corner's color for the two control offsets.
 // The inverse basis maps a pixel back into the unpadded [-1, 1] shape,
 // or into local distance from the center for a circular arc.
 struct AnalyticInputs
@@ -12,6 +13,7 @@ struct AnalyticInputs
     nointerpolation float4 secondary : TEXCOORD4;
     nointerpolation float2 ends : TEXCOORD5;
     nointerpolation float2 last : TEXCOORD6;
+    nointerpolation float4 handles : TEXCOORD7;
 };
 
 float2 pixelVector(float2 v)
@@ -30,6 +32,7 @@ struct Quad
     float4 secondary : TEXCOORD6;
     float2 arc : TEXCOORD7;
     float2 witness : TEXCOORD8;
+    float4 handles : TEXCOORD9;
 };
 
 // Lines store a nonnegative pixel width. Curves reuse the same two triangles
@@ -37,6 +40,7 @@ struct Quad
 static const float ellipseKind = -1.0;
 static const float arcKind = -2.0;
 static const float strokeKind = -3.0;
+static const float bezierKind = -4.0;
 
 float2 quadCorner(uint index)
 {
@@ -48,7 +52,7 @@ float2 quadCorner(uint index)
 
 AnalyticInputs projectQuad(Quad quad, uint index, bool pad)
 {
-    if (quad.style.x == strokeKind)
+    if (quad.style.x == strokeKind || quad.style.x == bezierKind)
     {
         return projectStroke(quad, index, pad);
     }
@@ -110,6 +114,7 @@ AnalyticInputs projectQuad(Quad quad, uint index, bool pad)
     output.secondary = determinant != 0.0 ? quad.secondary : float4(0.0);
     output.ends = quad.arc;
     output.last = float2(0.0);
+    output.handles = float4(0.0);
     return output;
 }
 
@@ -319,7 +324,7 @@ float arcArea(AnalyticInputs input, float2 p, bool pad)
 [shader("fragment")]
 float4 smoothMain(AnalyticInputs input) : SV_Target0
 {
-    if (input.style.x == strokeKind)
+    if (input.style.x == strokeKind || input.style.x == bezierKind)
     {
         return float4(input.color.rgb, input.color.a * strokeCoverage(input, true));
     }
@@ -360,7 +365,7 @@ float4 smoothMain(AnalyticInputs input) : SV_Target0
 [shader("fragment")]
 float4 hardMain(AnalyticInputs input) : SV_Target0
 {
-    if (input.style.x == strokeKind)
+    if (input.style.x == strokeKind || input.style.x == bezierKind)
     {
         return float4(input.color.rgb, input.color.a * strokeCoverage(input, false));
     }
