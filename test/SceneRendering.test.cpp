@@ -977,10 +977,9 @@ GPU_TEST(Scene, TwoViewsReuseGeometryUntilNestedEditsChangeBothPictures)
         const auto stats = test::LastRenderStats(*target);
         EXPECT_EQ(stats.draws, 2UZ);
 
-        // Both rectangles fit on one page. A future shared buffer could upload it just once.
+        // Both rectangles fit on one page shared by the two views.
         constexpr auto sceneBytes = 4UZ * sizeof(fungl::Triangle::Vertices);
-        EXPECT_EQ(stats.uploads != 0, changed);
-        EXPECT_LE(stats.uploads, 2UZ);
+        EXPECT_EQ(stats.uploads, changed ? 1UZ : 0UZ);
         EXPECT_EQ(stats.uploadBytes, stats.uploads * sceneBytes);
 
         flat->clear();

@@ -585,12 +585,11 @@ the older revision when a frame references both.
 | Reorder, reparent, hide or replace geometry | Follow existing layout invalidation rules. Remap ranges when offsets, visibility, inherited state or boundaries change. |
 | Resize or replay | Recompute the root mapping and pixel scissors. Recheck any target-dependent decisions. Never reread the live stack for replay. |
 
-Two views are still two submissions. The current renderer can allocate
-a separate GPU buffer for each submission slot. A future optimization
-could share a buffer within one renderer for identical layouts and
-revisions. Keep both revisions if an edit separates the draws. Across
-frames, reuse a compatible older buffer for incremental uploads when
-no other draw still needs its old contents.
+Two views are still two submissions. Within one target, the renderer
+[shares a vertex buffer](multi-view-scene-benchmark.md#shared-vertex-uploads)
+when both submissions reference the same snapshot. A geometry edit
+between draws keeps the two revisions separate. Across frames, a buffer
+with a compatible layout can receive incremental updates.
 
 A shader on a group shades each compatible draw. A [`ShaderBinding`](shaders.md)
 owns a set of compiled pipelines and one immutable parameter version.

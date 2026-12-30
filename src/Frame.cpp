@@ -30,6 +30,8 @@ namespace fungl::detail
             Transform2D transform;
             std::optional<ClipRect> clip;
             std::shared_ptr<const ViewSchedule> views;
+            // Set before upload and kept for redraw after releasing the CPU snapshot.
+            std::size_t vertexSource{};
         };
 
         // The WebGPU budget and the renderer must agree on exactly which

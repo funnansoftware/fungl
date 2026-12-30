@@ -493,9 +493,10 @@ keeps the state it captured.
 - **Retained draws.** Each pending layer captures the list revision, resolved
   transform and clip. A redraw replays those values with the current window
   mapping. The view stays outside the snapshot, layout, revision and upload
-  decisions. Two draws may share a CPU snapshot and use different views. Preserve
-  [per-draw buffer reuse](retained-rendering.md#how-reuse-works). Use
-  `setTransform(id, ...)` for an object that moves relative to the world.
+  decisions. Two draws of the same snapshot on one target
+  [share a vertex buffer](retained-rendering.md#how-reuse-works) and can use
+  different views. Use `setTransform(id, ...)` for an object that moves
+  relative to the world.
 - **Immediate draws.** A composite's `list.draw(child)` inherits the state captured
   for that composite. A nested `window.draw(...)` uses the current window stack
   plus its own optional argument. An override passed to the outer draw affects

@@ -4,15 +4,15 @@
 with `--target sceneeditor`. Drag the sticker with one finger, add another
 to pinch and rotate, then lift either finger and keep dragging.
 
-**Next game investigation** — Measure whether two views of a scene can
-[share vertex uploads](multi-view-scene-benchmark.md#what-to-investigate-next)
-when the geometry changes. Check both transfer size and completed frame time.
+**Next game investigation** — Measure [offscreen geometry](multi-view-scene-benchmark.md#what-to-investigate-next)
+in a scene larger than either view. Check painter order and tiles that
+return to view after an edit.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Hardware checks and multi-view uploads | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
+| [2. Game readiness](#2-game-readiness) | Hardware checks and offscreen geometry | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -280,9 +280,9 @@ the pinned `emsdk` submodule.
   a WebGPU browser alongside the [other examples](../example/README.md#webassembly).
 - [x] **[Multi-view scene benchmark](multi-view-scene-benchmark.md).**
   Metal, Direct3D 12 and Vulkan reused geometry on unchanged frames and
-  camera moves. Two views uploaded changed vertices twice. Four nested
-  edits per tile cost more than applying the same motion once in every
-  paired block. The [pixel tests](../test/SceneRendering.test.cpp)
+  camera moves. The original renderer uploaded changed vertices twice for
+  two views. Four nested edits per tile cost more than applying the same
+  motion once in every paired block. The [pixel tests](../test/SceneRendering.test.cpp)
   check painter order and the [workload tests](../test/SceneWorkload.test.cpp)
   check sparse updates and equivalent motion. Add shader inputs only
   for a demonstrated effect beyond the [current shader API](shaders.md).
@@ -297,6 +297,10 @@ the pinned `emsdk` submodule.
   Direct3D 12 and Vulkan. Batching saved CPU time for two moving levels on
   two or more tiles and for four moving levels on even one tile. Sparse
   edits showed no consistent improvement in completed frame time.
+- [x] **[Shared vertex uploads](multi-view-scene-benchmark.md#shared-vertex-uploads).**
+  Two views of the same snapshot kept both draws and halved vertex transfers
+  on Direct3D 12 and Vulkan. The [pixel tests](../test/SceneWorkload.test.cpp)
+  check separate revisions, interleaved layers and changes in view count.
 
 ## 3. Application readiness
 
