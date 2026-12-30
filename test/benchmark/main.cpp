@@ -25,6 +25,7 @@ namespace
         Case{.name = "corner", .motion = Motion::Corner},
         Case{.name = "groups", .motion = Motion::Groups},
         Case{.name = "nested", .motion = Motion::Nested},
+        Case{.name = "batched", .motion = Motion::Batched},
     };
 
     struct Sample

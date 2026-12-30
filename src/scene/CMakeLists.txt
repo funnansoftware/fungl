@@ -9,5 +9,6 @@ target_sources(fungl_scene
         NodeInfo.ixx
         Pick.ixx
         Scene.ixx
+        TransformEdit.ixx
 )
 target_link_libraries(fungl_scene PUBLIC fungl)

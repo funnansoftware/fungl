@@ -35,7 +35,7 @@ its leaves in a different order preserves the result.
 | Edits | Edit by ID. Reparenting keeps local transforms. | Design. It needs no matrix inverse and stays defined under a zero scale. |
 | Math | Add translation, scaling, clockwise rotation and parent-times-local composition to core. | Design. Every application would otherwise write the same helper. |
 | Paint order | Keep one contiguous interval per subtree. Use a later group for overlays and separate submissions for frequently changing content. | [Edits on one list](#edits-on-one-list): one structural edit costs about one immediate frame. |
-| Propagation | Resolve each edit eagerly. Defer a public batch API until an application needs it. | [Transform propagation](#transform-propagation): equal for one moving level, 15.39 against 2.85 ms for 20-deep chains. |
+| Propagation | Resolve each command eagerly. Use [`setTransforms`](#batched-transforms) to apply a pose with overlapping subtrees in one command. | [Transform propagation](#transform-propagation): equal for one moving level, 15.39 against 2.85 ms for 20-deep chains. |
 | Callbacks | Revalidate the same IDs after capture and preserve independent callback edits. This includes the root. | Design. It matches `RenderList`. |
 | Errors | Add `InvalidNodeId` and `InvalidOperation` to core. Keep `InvalidRenderId` for public render IDs. | Design |
 | Inspection | `NodeInfo` carries traversal links. Hashing of IDs and a combined reparent-and-reorder operation are deferred. | Design |
@@ -151,8 +151,9 @@ dependency.
 target_link_libraries(game PRIVATE fungl::scene)
 ```
 
-The module `fungl.scene` exports `Scene`, `NodeId`, `NodeInfo`, `Pick` and `RenderOrder`
-in `fungl::scene`. A scene is default constructible, move-only and usable without a window. Edits take IDs
+The module `fungl.scene` exports `Scene`, `NodeId`, `NodeInfo`, `Pick`, `RenderOrder`
+and `TransformEdit` in `fungl::scene`. A scene is default constructible, move-only
+and usable without a window. Edits take IDs
 so callers can keep a reference to a node across a scene move without storing the
 address of its owner. These are the public operations on `Scene`.
 
@@ -163,6 +164,7 @@ address of its owner. These are the public operations on `Scene`.
 [[nodiscard]] auto update(NodeId id, const Drawable auto& object) -> std::expected<void, Error>;
 
 [[nodiscard]] auto setTransform(NodeId id, Transform2D local) -> std::expected<void, Error>;
+[[nodiscard]] auto setTransforms(std::span<const TransformEdit> edits) -> std::expected<void, Error>;
 [[nodiscard]] auto setViewport(NodeId group, std::optional<Viewport> viewport) -> std::expected<void, Error>;
 [[nodiscard]] auto setCamera(NodeId group, std::optional<Camera> camera) -> std::expected<void, Error>;
 [[nodiscard]] auto setShader(NodeId id, std::optional<ShaderBinding> shader) -> std::expected<void, Error>;
@@ -228,6 +230,27 @@ camera when it belongs in the world. Those items cannot inherit a group transfor
 **Building a scene.** When loading many sibling groups in order, populate each
 group as you create it if the input allows. Filling pre-created groups from first
 to last can take [quadratic time](#constructing-sibling-groups).
+
+### Batched transforms
+
+Use `setTransform` to move one node. When a parent and child both move in the
+same frame, pass their new local transforms to `setTransforms` together.
+For example, this moves a ship and places its turret relative to the ship.
+
+```cpp
+using fungl::scene::TransformEdit;
+const std::array pose{
+    TransformEdit{.id = ship, .local = {.tx = 120, .ty = 80}},
+    TransformEdit{.id = turret, .local = {.tx = 12}},
+};
+return scene.setTransforms(pose);
+```
+
+The order of parent and child edits does not matter. If a node appears more
+than once, its last edit wins. Every ID must belong to the scene and every local
+transform must be finite, including superseded entries. The scene checks world
+transforms only for the final pose. If any check fails, all nodes and the
+retained list stay unchanged. An empty batch succeeds.
 
 ### Inherited cameras and viewports
 
@@ -713,9 +736,13 @@ effective visibility changes can still cause the [renderer](hybrid-retained-rend
 to repack the entire list on the next draw. Scenes without view overrides
 skip view resolution entirely.
 
-Keep staging and validation together so a future batch can resolve overlapping subtrees
-once. Any batch should return one fallible result and retain the old local values until
-the whole batch succeeds.
+`Scene::setTransforms` uses the same staging and commit steps. A reusable table
+maps each node slot to its final [`TransformEdit`](../src/scene/TransformEdit.ixx).
+The scene starts at changed nodes with no changed ancestor and walks their
+descendants once. A child edit can prevent overflow from a parent edit in the
+same batch. Until all checks and scratch allocations succeed, the scene and
+retained list keep their previous values. The [multi-view benchmark](multi-view-scene-benchmark.md#batched-transforms)
+measures this approach on nested groups.
 
 Pass the original concrete `Drawable` straight to
 [`RenderList::add` or `update`](../src/RenderList.ixx). This preserves compact captures
@@ -744,8 +771,8 @@ Each queued layer owns its schedule. Editing a camera, changing a shader or blen
 moving an existing viewport invalidates the resolved draws while preserving geometry. Adding or
 removing a viewport can also change descendant placement and vertex pages.
 
-Keep the public module partitions under `src/scene/` in `Scene.ixx`, `NodeId.ixx` and
-`NodeInfo.ixx`, re-exported by that directory's `Module.ixx`. Register the
+Keep the public module partitions under `src/scene/` and re-export them from
+[`Module.ixx`](../src/scene/Module.ixx). Register the
 `fungl_scene` library in its own CMake file with `EXCLUDE_FROM_ALL`, alias it as
 `fungl::scene` and link `fungl` publicly. An application linking only `fungl` needs no
 scene build or import. The error codes and math helpers live in core. Draw-time

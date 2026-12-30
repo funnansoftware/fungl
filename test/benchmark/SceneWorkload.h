@@ -17,7 +17,8 @@ public:
         Center,
         Corner,
         Groups,
-        Nested
+        Nested,
+        Batched
     };
 
     [[nodiscard]] static auto create() -> std::expected<SceneWorkload, fungl::Error>;
@@ -33,5 +34,6 @@ private:
 
     fungl::scene::Scene scene_;
     std::array<Chain, Tiles * Tiles> groups_;
+    std::vector<fungl::scene::TransformEdit> edits_;
     float pan_{};
 };

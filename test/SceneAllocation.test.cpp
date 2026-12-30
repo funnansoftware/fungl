@@ -12,6 +12,7 @@ namespace
 {
     using fungl::scene::NodeId;
     using fungl::scene::Scene;
+    using fungl::scene::TransformEdit;
 
     constexpr fungl::Triangle Shape{{.x = 2, .y = 3}, {.x = 10, .y = 3}, {.x = 2, .y = 10}, fungl::Color{.r = 1}};
     constexpr fungl::Transform2D Placement{.tx = 5, .ty = 6};
@@ -129,6 +130,31 @@ namespace
         EXPECT_EQ(node->worldTransform, world);
     }
 
+    auto ExpectIdentity(const Scene& scene, NodeId id) -> void
+    {
+        const auto node = scene.node(id);
+        ASSERT_TRUE(node);
+        EXPECT_EQ(node->localTransform, fungl::Transform2D{});
+        EXPECT_EQ(node->worldTransform, fungl::Transform2D{});
+    }
+
+    auto CheckBatchFailure(std::size_t ordinal) -> void
+    {
+        SCOPED_TRACE(ordinal);
+        Scene scene;
+        const auto root = scene.root();
+        const auto leaf = scene.add(root, Shape);
+        ASSERT_TRUE(leaf);
+        const std::array edits{TransformEdit{.id = root, .local = Placement}, TransformEdit{.id = *leaf, .local = Placement}};
+        ASSERT_TRUE(test::ThrowsBadAlloc([&] { std::ignore = scene.setTransforms(edits); }, ordinal));
+
+        ExpectIdentity(scene, root);
+        ExpectIdentity(scene, *leaf);
+        ASSERT_TRUE(scene.setTransforms(edits));
+        ExpectWorldTransform(scene, root, Placement);
+        ExpectWorldTransform(scene, *leaf, Placement * Placement);
+    }
+
     auto ExpectViewport(const Branch& branch, bool applied) -> void
     {
         const auto& [scene, root, target, group, leaves] = branch;
@@ -201,6 +227,30 @@ UNIT_TEST(SceneAllocation, FailedReparentPreservesLinksAndPlacementAndCanRetry)
     for (auto ordinal = 1UZ; ordinal <= allocations; ++ordinal)
     {
         CheckReparentFailure(ordinal);
+    }
+}
+
+UNIT_TEST(SceneAllocation, TransformBatchCanRetryAfterFailureAndReuseScratchStorage)
+{
+    Scene scene;
+    const auto root = scene.root();
+    const auto leaf = scene.add(root, Shape);
+    ASSERT_TRUE(leaf);
+    std::array edits{TransformEdit{.id = root, .local = Placement}, TransformEdit{.id = *leaf, .local = Placement}};
+    const auto apply = [&] { std::ignore = scene.setTransforms(edits); };
+    const auto allocations = test::CountAllocations(apply);
+    ASSERT_GT(allocations, 0UZ);
+    ExpectWorldTransform(scene, *leaf, Placement * Placement);
+
+    // A second batch covering the same nodes reuses the staging storage.
+    edits.front().local = {};
+    edits.back().local = {};
+    EXPECT_EQ(test::CountAllocations(apply), 0UZ);
+    ExpectWorldTransform(scene, *leaf, {});
+
+    for (auto ordinal = 1UZ; ordinal <= allocations; ++ordinal)
+    {
+        CheckBatchFailure(ordinal);
     }
 }
 
