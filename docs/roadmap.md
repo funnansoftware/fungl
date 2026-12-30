@@ -3,9 +3,10 @@
 **Current game priority** — Build the [instrument display benchmark](instrument-antialiasing.md)
 with `--target fungl-aa-benchmark`. Use its moving radar scope and pitch ladder
 to guide [instrument rendering and layout](#instrument-rendering-and-layout).
-[Smooth lines](../README.md#line-edges-widths-and-caps) are available now.
-Next, extend coverage to range rings, ellipses and arcs as a player resizes
-a display or changes radar range.
+[Smooth lines](../README.md#line-edges-widths-and-caps) and
+[curves](../README.md#smooth-circles-ellipses-and-arcs) are available now.
+Next, compare Metal and WebGPU with Direct3D 12 and Vulkan before choosing
+a default edge mode.
 
 **Next game checks** — Try [Scene Editor gestures](#controls-and-animation)
 on a physical touchscreen and check gamepad and audio behavior in
@@ -143,8 +144,9 @@ to decide which drawing and layout features belong in fungl.
      square and round caps. [Test](../test/LineRendering.test.cpp) zoom,
      clipping and translucent overlaps. [Measure moving lines](instrument-antialiasing.md#smooth-lines)
      on Direct3D 12 and Vulkan.
-   - [ ] Extend coverage to circles, ellipses and arcs. Check fractional
-     positions, slow rotations, thin strokes and translucent overlaps.
+   - [x] Extend coverage to [circles, ellipses and arcs](../README.md#smooth-circles-ellipses-and-arcs).
+     [Test](../test/CurveRendering.test.cpp) fractional positions, slow
+     rotations, thin strokes and translucent overlaps on Direct3D 12 and Vulkan.
    - [ ] Compare Metal and WebGPU before choosing a default across backends.
 3. [ ] **Vector paths.** Try an optional `fungl.vector` module for polylines,
    quadratic and cubic Bézier curves, fills, joins, caps, dashes and gradients.

@@ -182,6 +182,14 @@ export namespace fungl
 
             using T = std::remove_cvref_t<decltype(object)>;
 
+            if constexpr (std::same_as<T, Circle> || std::same_as<T, Ellipse>)
+            {
+                if (object.edges == EdgeMode::Smooth)
+                {
+                    return spare >= 2 && std::size(list.materials_) < list.materials_.capacity();
+                }
+            }
+
             if constexpr (std::same_as<T, Line>)
             {
                 const bool fill = object.rectangular() && object.edges.value_or(EdgeMode::Hard) == EdgeMode::Hard;

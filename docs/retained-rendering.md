@@ -192,9 +192,10 @@ Use `scene.setTransform(id, local)` to move an object relative to its parent.
 ## How reuse works
 
 The [hybrid renderer](hybrid-retained-renderer.md) can store plain filled rectangles as
-corners and plain filled circles as tessellated contours. Custom drawables still run
-once per capture with a private draw list. Both representations produce the same
-triangle format at submission.
+corners and hard-edged circles as tessellated contours. Smooth circles, smooth
+ellipses and arcs use quads. Custom drawables still run once per capture with
+a private draw list. All representations produce the same triangle format at
+submission.
 
 - The list keeps local geometry for each entry and combines repeated edits before the next
   draw. Transform changes always start from the captured local geometry, avoiding cumulative
@@ -203,7 +204,8 @@ triangle format at submission.
   still needs that snapshot, the list first copies the page table. Only pages that are both
   shared and about to change need a copy.
 - Adding, removing, reordering or changing visibility invalidates the layout. Changing a
-  triangle count or texture run can also cause a rebuild. The next draw repacks visible
+  triangle count, material run or inherited circle or ellipse edge mode can
+  also cause a rebuild. The next draw repacks visible
   entries in painter order. It reuses the previous pages, except those that a queued frame
   still needs.
 - Each target keeps a GPU buffer for each distinct snapshot it draws. Views of the same

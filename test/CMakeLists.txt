@@ -63,6 +63,7 @@ else()
     # The native event tests create multiple windows and inject SDL events.
     target_sources(fungl-tests PRIVATE
         AudioDevice.test.cpp
+        CurveRendering.test.cpp
         EventGamepad.test.cpp
         EventKeyboard.test.cpp
         EventMouse.test.cpp
@@ -168,6 +169,7 @@ else()
 endif()
 
 target_sources(${discovery_target} PRIVATE
+    Arc.test.cpp
     AssetLoader.test.cpp
     Bounds.test.cpp
     Cache.test.cpp

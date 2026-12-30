@@ -2,6 +2,7 @@ export module fungl:ellipse;
 
 import std;
 import :draw_list;
+import :edge_mode;
 import :graphics;
 import :outline;
 import :outline_point;
@@ -17,12 +18,11 @@ export namespace fungl
         float radiusY{};
         Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
         Outline outline{};
+        std::optional<EdgeMode> edges = std::nullopt;
 
         auto draw(DrawList& list) const -> void
         {
-            const auto count = segmentCount();
-
-            if (count == 0)
+            if (!valid())
             {
                 return;
             }
@@ -31,18 +31,46 @@ export namespace fungl
             const bool covered = thickness >= std::min(radiusX, radiusY);
             const bool hasBorder = thickness > 0 && !covered;
             const Color fill = covered ? outline.color : color;
-            drawContour(count, hasBorder ? &list : nullptr, [&](Point from, Point to) { list.draw(Triangle{center, from, to, fill}); });
+            const auto mode = edges ? edges : list.edges_;
+            const auto quad = [&]
+            {
+                auto vertices = DrawList::curveQuad(center, {.x = radiusX, .y = radiusY}, fill);
+                // Analytic.slang reads the second color as the inward outline.
+                vertices[0].texCoord = {.x = -1, .y = hasBorder ? thickness : 0};
+                vertices[1].texCoord = {.x = radiusX, .y = radiusY};
+                vertices[1].color = outline.color;
+                return vertices;
+            };
+
+            if (mode == EdgeMode::Smooth)
+            {
+                list.drawAnalytic(quad(), {.edges = mode});
+                return;
+            }
+
+            const auto first = std::size(list.triangles_);
+            drawContour(segmentCount(), hasBorder ? &list : nullptr, [&](Point from, Point to) { list.draw(Triangle{center, from, to, fill}); });
+
+            if (!mode && first < std::size(list.triangles_))
+            {
+                list.curves_.push_back({.first = first, .end = std::size(list.triangles_), .quad = quad()});
+            }
         }
 
     private:
         friend class RenderList;
         friend class RenderTarget;
 
-        [[nodiscard]] auto segmentCount() const noexcept -> int
+        [[nodiscard]] auto valid() const noexcept -> bool
         {
             const bool validX = radiusX > 0 && std::isfinite(std::abs(center.x) + radiusX);
             const bool validY = radiusY > 0 && std::isfinite(std::abs(center.y) + radiusY);
-            return validX && validY ? 4 * detail::SegmentsPerQuadrant(std::max(radiusX, radiusY)) : 0;
+            return validX && validY;
+        }
+
+        [[nodiscard]] auto segmentCount() const noexcept -> int
+        {
+            return valid() ? 4 * detail::SegmentsPerQuadrant(std::max(radiusX, radiusY)) : 0;
         }
 
         // A named type keeps the sampler's return type consistent across module imports.

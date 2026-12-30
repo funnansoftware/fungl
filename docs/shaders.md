@@ -7,11 +7,12 @@ effect to the whole group, draw it into a [render texture](../README.md#render-t
 call `display()`, then apply a sprite shader when drawing the result to another target.
 
 [Lines](../README.md#line-edges-widths-and-caps) with hard edges, local
-widths and flat or square caps accept a custom fill shader. Smooth edges,
-pixel widths and round caps require the built-in analytic shader. Combining
+widths and flat or square caps accept a custom fill shader, as do hard-edged
+circles and ellipses. Smooth edges, pixel widths, round caps and all
+[arcs](../README.md#smooth-circles-ellipses-and-arcs) require the built-in analytic shader. Combining
 any of these with a custom binding reports `IncompatibleShader` on
-`display()`. To draw those lines inside a custom shader scope, use
-`target.draw(line, {.shader = fungl::ShaderBinding{}})`.
+`display()`. To draw an analytic shape inside a custom shader scope, use
+`target.draw(shape, {.shader = fungl::ShaderBinding{}})`.
 
 ## Tint a scene
 

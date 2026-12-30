@@ -4,6 +4,7 @@ import std;
 import :circle;
 import :draw_list;
 import :drawable;
+import :edge_mode;
 import :error;
 import :rectangle;
 import :render_id;
@@ -84,7 +85,7 @@ export namespace fungl
         [[nodiscard]] auto append(detail::RenderGeometry geometry) -> RenderId;
         [[nodiscard]] auto takeCapture() noexcept -> DrawList;
         [[nodiscard]] auto replace(RenderId id, detail::RenderGeometry geometry) -> std::expected<void, Error>;
-        [[nodiscard]] auto snapshot() const -> std::shared_ptr<const detail::RenderSnapshot>;
+        [[nodiscard]] auto snapshot(EdgeMode edges) const -> std::shared_ptr<const detail::RenderSnapshot>;
         [[nodiscard]] auto schedule(const detail::ResolvedState& base) const -> std::shared_ptr<const detail::ViewSchedule>;
 
         std::unique_ptr<State> state_;

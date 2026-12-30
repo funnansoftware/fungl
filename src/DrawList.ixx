@@ -16,6 +16,7 @@ export import :material_run;
 
 namespace fungl::detail
 {
+    struct RenderGeometry;
     [[nodiscard]] extern auto ClipRuns(const DrawList& list) noexcept -> std::span<const ClipRun>;
     [[nodiscard]] extern auto ErrorTriangle(const DrawList& list) noexcept -> std::size_t;
     [[nodiscard]] extern auto MaterialRuns(const DrawList& list) noexcept -> std::span<const MaterialRun>;
@@ -25,6 +26,8 @@ namespace fungl::detail
 
 export namespace fungl
 {
+    struct Arc;
+    struct Ellipse;
     struct Line;
     struct Triangle;
     struct Sprite;
@@ -37,7 +40,8 @@ export namespace fungl
         ~DrawList() = default;
 
         // Snapshots own their projected vertices. No callback pointer can escape.
-        DrawList(const DrawList& other) : triangles_{other.triangles_}, materials_{other.materials_}, clips_{other.clips_}, error_{other.error_}
+        DrawList(const DrawList& other)
+            : triangles_{other.triangles_}, materials_{other.materials_}, curves_{other.curves_}, clips_{other.clips_}, error_{other.error_}
         {
             other.projectPending(triangles_);
         }
@@ -65,6 +69,7 @@ export namespace fungl
 
                 triangles_ = std::move(other.triangles_);
                 materials_ = std::move(other.materials_);
+                curves_ = std::move(other.curves_);
                 clips_ = std::move(other.clips_);
                 error_ = std::move(other.error_);
                 shared_ = std::exchange(other.shared_, std::nullopt);
@@ -85,6 +90,7 @@ export namespace fungl
         {
             triangles_.clear();
             materials_.clear();
+            curves_.clear();
             clips_.clear();
             error_.reset();
             shared_.reset();
@@ -114,6 +120,9 @@ export namespace fungl
         }
 
     private:
+        friend struct Arc;
+        friend struct Ellipse;
+        friend struct detail::RenderGeometry;
         friend struct Line;
         friend struct Triangle;
         friend class RenderList;
@@ -335,6 +344,23 @@ export namespace fungl
             appendQuad<Stored>(vertices, source);
         }
 
+        // A retained drawable can mix hard meshes, textured quads and curves.
+        // Only curves with inherited edges need an alternate geometry on replay.
+        struct Curve
+        {
+            std::size_t first;
+            std::size_t end;
+            std::array<Vertex, 4> quad;
+        };
+
+        [[nodiscard]] static constexpr auto curveQuad(Point center, Point radii, Color color) noexcept -> std::array<Vertex, 4>
+        {
+            const auto a = center - radii;
+            const auto c = center + radii;
+            const auto vertex = [&](float x, float y) { return Vertex{.x = x, .y = y, .color = color}; };
+            return {vertex(a.x, a.y), vertex(c.x, a.y), vertex(c.x, c.y), vertex(a.x, c.y)};
+        }
+
         auto drawAnalytic(const std::array<Vertex, 4>& vertices, detail::MaterialRun::Analytic shape) -> void
         {
             if (activeRun_ != nullptr && !activeRun_->shader.isBuiltin())
@@ -395,6 +421,7 @@ export namespace fungl
         mutable std::vector<detail::Triangle> triangles_;
         mutable std::optional<Transform2D> shared_;
         std::vector<detail::MaterialRun> materials_;
+        std::vector<Curve> curves_;
         std::vector<detail::ClipRun> clips_;
         const detail::ClipRun* activeRun_{};
         std::optional<EdgeMode> edges_{EdgeMode::Hard};

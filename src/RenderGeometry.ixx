@@ -3,6 +3,7 @@ export module fungl:render_geometry;
 import std;
 import :bounds;
 import :draw_list;
+import :edge_mode;
 import :error;
 import :graphics;
 import :point;
@@ -26,9 +27,19 @@ namespace fungl::detail
             Point center;
             Color color;
             std::vector<Point> contour;
+            float inheritedRadius{};
         };
 
         std::variant<DrawList, Quad, Fan> data;
+        std::unique_ptr<RenderGeometry> smooth = nullptr;
+
+        [[nodiscard]] auto inheritsCurveEdges() const noexcept -> bool;
+        auto prepareSmooth() -> void;
+
+        [[nodiscard]] auto selected(EdgeMode edges) const noexcept -> const RenderGeometry&
+        {
+            return edges == EdgeMode::Smooth && smooth ? *smooth : *this;
+        }
 
         [[nodiscard]] auto status() const -> std::expected<void, Error>
         {

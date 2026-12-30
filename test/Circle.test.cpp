@@ -50,11 +50,25 @@ UNIT_TEST_F(Circle, IncreasesDetailWithRadiusUpToTheSegmentLimit)
     EXPECT_EQ(std::size(list_.triangles()), 1024U);
 }
 
+UNIT_TEST_F(Circle, SmoothFillUsesOneQuadAtTheRequestedRadius)
+{
+    constexpr fungl::Circle circle{
+        .center = {.x = -2.5F, .y = 3}, .radius = 200.25F, .color = {.r = 1, .g = 0.5F, .a = 0.75F}, .edges = fungl::EdgeMode::Smooth};
+    list_.draw(circle);
+    const auto triangles = list_.triangles();
+    ASSERT_EQ(std::size(triangles), 2U);
+    test::ExpectVertex(triangles.front().front(),
+                       {.x = circle.center.x - circle.radius, .y = circle.center.y - circle.radius, .color = circle.color});
+    EXPECT_FLOAT_EQ(triangles.front().back().x, circle.center.x + circle.radius);
+    EXPECT_FLOAT_EQ(triangles.front().back().y, circle.center.y + circle.radius);
+}
+
 UNIT_TEST_F(Circle, IgnoresInvalidRadii)
 {
     list_.draw(fungl::Circle{});
     list_.draw(fungl::Circle{.radius = -1});
     list_.draw(fungl::Circle{.radius = std::numeric_limits<float>::quiet_NaN()});
+    list_.draw(fungl::Circle{.radius = -1, .edges = fungl::EdgeMode::Smooth});
     EXPECT_TRUE(std::empty(list_.triangles()));
 }
 

@@ -10,8 +10,9 @@ graph dependency.
 | Input | Owned data | Snapshot generation |
 | --- | --- | --- |
 | Plain filled rectangle | Four corners and color | Emit two triangles across the same diagonal as immediate drawing. |
-| Plain filled circle | Center, closed contour and color | Emit a triangle fan from the saved edges. |
-| Other drawables | Local triangles and texture runs | Copy the triangles, transforming positions if needed. |
+| Hard-edged filled circle | Center, closed contour and color | Emit a triangle fan from the saved edges. |
+| Smooth circle or ellipse, any arc | Two triangles with shape parameters | Transform the quad and preserve the parameters. |
+| Other drawables | Local triangles and material runs | Copy the triangles, transforming positions if needed. |
 
 The private overloads in [RenderList.cpp](../src/RenderList.cpp) select compact capture
 only for the exact built-in types. The corner and contour math is shared with
@@ -25,6 +26,14 @@ thread builds a table on first use and shares it across its render lists. Every
 capture applies the current center and radius, skips collapsed edges and closes
 the contour with the exact starting point. Immediate drawing computes the same
 directions directly. Transform edits reuse the captured contour.
+
+Circles and ellipses that inherit their edge mode keep the hard mesh and
+record enough information to replace it with a quad. The first smooth
+draw builds and caches that alternative, including any surrounding geometry
+from a composite drawable. Changing modes rebuilds the snapshot layout for
+lists with these curves. Earlier queued draws keep their own snapshots.
+When all views use smooth edges, set `edges` on the shape to capture only
+the quad.
 
 A derived type or wrapper always receives an empty, private `DrawList`. It can draw
 nested shapes, inspect the contiguous triangle view, clear it, edit the retained list

@@ -4,6 +4,77 @@ import std;
 
 namespace fungl::detail
 {
+    auto RenderGeometry::inheritsCurveEdges() const noexcept -> bool
+    {
+        if (const auto* list = std::get_if<DrawList>(&data))
+        {
+            return !std::empty(list->curves_);
+        }
+
+        const auto* fan = std::get_if<Fan>(&data);
+        return fan != nullptr && fan->inheritedRadius > 0;
+    }
+
+    // Build a compact alternative only on first smooth replay. Preserve the
+    // hard mesh for custom fill shaders and never replay user callbacks.
+    auto RenderGeometry::prepareSmooth() -> void
+    {
+        if (smooth || !inheritsCurveEdges())
+        {
+            return;
+        }
+
+        DrawList result;
+
+        if (const auto* fan = std::get_if<Fan>(&data))
+        {
+            result.draw(Circle{.center = fan->center, .radius = fan->inheritedRadius, .color = fan->color, .edges = EdgeMode::Smooth});
+        }
+        else if (const auto* list = std::get_if<DrawList>(&data))
+        {
+            const auto source = list->triangles();
+            auto runs = MaterialRuns(*list);
+            auto error = ErrorTriangle(*list);
+            std::size_t first{};
+            const auto copyUntil = [&](std::size_t end)
+            {
+                const auto skipped = first - std::size(result.triangles_);
+                const auto range = source.subspan(first, end - first);
+                result.triangles_.insert(std::end(result.triangles_), std::begin(range), std::end(range));
+
+                while (!std::empty(runs) && runs.front().firstTriangle < end)
+                {
+                    auto run = runs.front();
+                    run.firstTriangle -= skipped;
+                    result.materials_.push_back(std::move(run));
+                    runs = runs.subspan(1);
+                }
+            };
+
+            for (const auto& curve : list->curves_)
+            {
+                copyUntil(curve.first);
+                result.drawAnalytic(curve.quad, {.edges = EdgeMode::Smooth});
+                first = curve.end;
+
+                if (first <= ErrorTriangle(*list))
+                {
+                    error = ErrorTriangle(*list) - first + std::size(result.triangles_);
+                }
+            }
+
+            copyUntil(std::size(source));
+
+            if (list->error_)
+            {
+                result.error_ = std::make_shared<const DrawList::RecordedError>(
+                    DrawList::RecordedError{.diagnostic = list->error_->diagnostic, .triangle = error});
+            }
+        }
+
+        smooth = std::make_unique<RenderGeometry>(RenderGeometry{.data = std::move(result)});
+    }
+
     auto RenderGeometry::count() const noexcept -> std::size_t
     {
         if (const auto* list = std::get_if<DrawList>(&data))
