@@ -15,10 +15,12 @@ endforeach()
 target_link_options(fungl-tests PRIVATE -fprofile-instr-generate)
 
 set(coverage_dependencies fungl-tests)
-if(TARGET fungl-allocation-tests)
-    target_link_options(fungl-allocation-tests PRIVATE -fprofile-instr-generate)
-    list(APPEND coverage_dependencies fungl-allocation-tests)
-endif()
+foreach(target IN ITEMS fungl-allocation-tests fungl-metal-allocation-tests)
+    if(TARGET ${target})
+        target_link_options(${target} PRIVATE -fprofile-instr-generate)
+        list(APPEND coverage_dependencies ${target})
+    endif()
+endforeach()
 
 set(coverage_dir "${PROJECT_BINARY_DIR}/coverage")
 add_custom_target(llvm-coverage

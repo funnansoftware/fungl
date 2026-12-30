@@ -2149,10 +2149,14 @@ Include [Test.h](test/Test.h) and use `UNIT_TEST(Suite, Name)` or
 fixture class name. The macros add the suite prefixes used by the test presets.
 The native executable also accepts `--gtest_filter=UNIT_*` or `--gtest_filter=GPU_*`.
 
-Native static builds include a separate `fungl-allocation-tests` executable.
-CTest runs it with the same unit and GPU filters. It checks scene rollback,
-window lifetime, draw-list growth and the frame after a failed `display()`
-with a one-shot allocation failure.
+Native static builds include `fungl-allocation-tests`. These tests fail one
+allocation at a time to check scene rollback, window lifetime, draw-list
+growth and the frame after a failed `display()`. On Apple platforms the
+render texture check runs in `fungl-metal-allocation-tests` so the test
+allocator cannot interrupt Metal's shader compiler. Building
+`fungl-allocation-tests` builds both executables there. CTest uses the
+same unit and GPU filters for all allocation tests.
+
 The static GPU suite [compares rendered pixels](test/SceneRendering.test.cpp)
 against equivalent flat geometry on the same backend. It checks fitted roots,
 nested clips, texture runs and retained scenes at multiple pixel densities.
