@@ -48,6 +48,10 @@ export namespace fungl
                 {
                     return;
                 }
+
+                // Whole tiles do not change the picture. Small coordinates keep the precision of a float.
+                rect.x %= width;
+                rect.y %= height;
             }
             else if (rect.x < 0 || rect.y < 0 || rect.x > width - rect.width || rect.y > height - rect.height)
             {

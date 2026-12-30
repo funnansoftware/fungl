@@ -171,19 +171,22 @@ GPU_TEST(Sprite, AcceptsRegionsBeyondARepeatingTexture)
         const auto& first = triangles[2 * i].front();
         const auto& corner = triangles[(2 * i) + 1].front();
         const auto& opposite = triangles[2 * i][2];
-        EXPECT_FLOAT_EQ(first.texCoord.x, static_cast<float>(rect.x));
-        EXPECT_FLOAT_EQ(first.texCoord.y, static_cast<float>(rect.y));
-        EXPECT_FLOAT_EQ(corner.texCoord.x, static_cast<float>(rect.x));
-        EXPECT_FLOAT_EQ(opposite.texCoord.x, static_cast<float>(rect.x + rect.width));
-        EXPECT_FLOAT_EQ(opposite.texCoord.y, static_cast<float>(rect.y + rect.height));
+        // Whole tiles are dropped from the offset.
+        const auto x = rect.x % 64;
+        const auto y = rect.y % 3;
+        EXPECT_FLOAT_EQ(first.texCoord.x, static_cast<float>(x));
+        EXPECT_FLOAT_EQ(first.texCoord.y, static_cast<float>(y));
+        EXPECT_FLOAT_EQ(corner.texCoord.x, static_cast<float>(x));
+        EXPECT_FLOAT_EQ(opposite.texCoord.x, static_cast<float>(x + rect.width));
+        EXPECT_FLOAT_EQ(opposite.texCoord.y, static_cast<float>(y + rect.height));
     }
 
     // Flipping reverses the sampling direction of the whole region.
     list.clear();
     list.draw(fungl::Sprite{.texture = *repeating, .source = sources.back(), .flipX = true});
     ASSERT_EQ(std::size(list.triangles()), 2U);
-    EXPECT_FLOAT_EQ(list.triangles().front().front().texCoord.x, -90);
-    EXPECT_FLOAT_EQ(list.triangles().front()[2].texCoord.x, -100);
+    EXPECT_FLOAT_EQ(list.triangles().front().front().texCoord.x, -26);
+    EXPECT_FLOAT_EQ(list.triangles().front()[2].texCoord.x, -36);
 
     // Invalid extents and unrepresentable corners still draw nothing.
     list.clear();
