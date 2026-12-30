@@ -1,17 +1,17 @@
 # fungl development roadmap
 
-**Starting point** — Build [Pixel Painter](../example/README.md#pixel-painter)
-with `--target pixelpainter`. Resize the window and press **W** to save the
-whole frame. Compare it with **V** for the preview and **S** for the artwork.
+**Starting point** — Build [Scene Editor](../example/README.md#scene-editor)
+with `--target sceneeditor`. Drag the sticker with one finger, add another
+to pinch and rotate, then lift either finger and keep dragging.
 
-**Next game PR** — Try [touch gestures](#controls-and-animation) in
-[Scene Editor](../example/README.md#scene-editor) using contact IDs and snapshots.
+**Next game check** — Repeat the [multi-view scene benchmark](multi-view-scene-benchmark.md)
+on Direct3D 12 and Vulkan before choosing a rendering optimization.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Audio and controller checks, gestures and scene benchmarks | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
+| [2. Game readiness](#2-game-readiness) | Hardware checks and scene benchmarks | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -201,9 +201,16 @@ the pinned `emsdk` submodule.
   physical gamepad and keyboard on desktop and in a browser. Check a
   direction held throughout, a release while away and a held launch button.
   Record which platforms require a fresh key press.
-- [ ] **Touch gestures.** If a sample needs pan, pinch or rotation, build it
-  on contact IDs and snapshots first. Verify finger replacement, cancellation
-  and duplicate synthetic mouse input before promoting a reusable API.
+- [x] **[Touch gestures](../example/README.md#scene-editor).**
+  [Scene Editor](../example/sceneeditor/SceneEditor.cpp) uses contact IDs
+  and snapshots to pan, pinch and rotate a sprite. [Editor tests](../test/SceneEditor.test.cpp)
+  cover finger replacement, cancellation, scale limits and duplicate
+  emulated mouse input. With simulated touches, a 1.5× pinch and a 90°
+  turn matched the reference frame pixel for pixel on Direct3D 12 and
+  Vulkan. On WebGPU, the board stayed unchanged when a finger took over
+  or the gesture was canceled.
+- [ ] Try the gestures on a physical touchscreen. Check that lifting one
+  finger lets the other keep dragging and that switching away ends the gesture.
 - [x] **[Sprite animation](https://github.com/funnansoftware/fungl/pull/34).** [SpriteAnimation](../src/SpriteAnimation.ixx)
   plays [source rectangles with individual durations](../src/SpriteFrame.ixx)
   in the core `fungl` module. [Simulated time tests](../test/SpriteAnimation.test.cpp)
@@ -252,7 +259,7 @@ the pinned `emsdk` submodule.
   cover pending draws, row alignment, transparency, additive colors and PNG
   round trips. [Pixel Painter](../example/pixelpainter/Painter.cpp) renders the
   current preview only on export, including edits since the last window draw.
-- [x] **[Window screenshots](../README.md#window-screenshots).** Opt in with
+- [x] **[Window screenshots](https://github.com/funnansoftware/fungl/pull/46).** Opt in with
   `WindowOptions::enableScreenshots`. `RenderWindow::capture()` copies the last
   presented frame at its original pixel size, including the fitted layout and
   bars. [Window tests](../test/Window.test.cpp) check resizing, pending draws

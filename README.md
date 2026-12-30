@@ -616,6 +616,12 @@ To follow a finger across frames, keep its `device` and `finger` IDs.
 `input.released(device, finger)` and `input.canceled(device, finger)`
 to check which transitions occurred during this poll or wait.
 
+[Scene Editor](example/sceneeditor/SceneEditor.cpp) tracks the first two
+fingers on the same device to move, resize and rotate a sprite. When a
+finger lifts, it reads the remaining contacts with `input.touch()` and
+maps them back to the sprite's local coordinates. This lets another
+finger take over without a jump.
+
 `touchesPressed()`, `touchesReleased()` and `touchesCanceled()` return
 read-only spans of `TouchState` snapshots. A quick tap appears in both
 the press and release lists even after it has left `touches()`. Each

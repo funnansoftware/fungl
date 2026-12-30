@@ -53,16 +53,24 @@ you'll select it through the transparent corner.
 
 | Control | Action |
 | --- | --- |
-| Left click and drag | Select the top item and move it from the point you grabbed |
-| Click empty space | Clear the selection |
+| Drag with one finger or the left mouse button | Select the top item and move it from the point you grabbed |
+| Add a second finger anywhere on the board | Move both fingers to pan the item, pinch to resize it or twist to rotate it |
+| Tap or click empty space | Clear the selection |
 | **R** | Rotate the selection clockwise by 15 degrees |
 | **F** | Bring the selection to the front |
 | **H** | Hide the selection |
 | **A** | Show all items |
 
+Try holding one corner of a postcard still while moving your second
+finger in an arc. The postcard turns around the held corner. You can
+scale it from ¼ to 4 times its original size. Lift either finger to
+continue dragging with the other. If a third finger is already on the
+board, it takes over without moving the card.
+
 Drag a card to the edge of the board to see the frame stop at the clip.
-Resizing the window or switching away ends the drag. The example draws
-its own [artwork](sceneeditor/Artwork.cpp) and keeps edits in memory.
+Resizing the window, switching away or canceling an active touch ends
+the gesture. The example draws its own [artwork](sceneeditor/Artwork.cpp)
+and keeps edits in memory.
 
 ## [Meteor Courier](meteorcourier/main.cpp)
 
@@ -360,7 +368,9 @@ Press Ctrl+C in the terminal to stop the server.
   of the screenshot. All three use [the same PNG writer](pixelpainter/exportPng.cpp).
 - **Scene Editor** [picks sprites](sceneeditor/SceneEditor.cpp) in reverse
   painter order. A custom circle test lets clicks pass through the sticker's
-  corners. The [board](sceneeditor/main.cpp) uses the same viewport and
+  corners. The editor tracks contacts by device and finger ID and reads
+  [touch snapshots](../README.md#querying-input-state) when the pair changes.
+  The [board](sceneeditor/main.cpp) uses the same viewport and
   camera for drawing and pointer mapping. The frame uses
   [scene bounds](../README.md#scene-picking-and-bounds) after clipping.
 - **Meteor Courier** [maps keyboard and gamepad input](meteorcourier/Controls.cpp)

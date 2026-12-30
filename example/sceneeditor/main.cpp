@@ -109,30 +109,14 @@ namespace
             Label(window, {.x = static_cast<float>(size.width) - statusWidth, .y = top}, scale, Mint, status);
         }
 
-        const auto* commands = size.width < narrowWidth ? "DRAG   R ROTATE   F FRONT   H HIDE   A ALL"
-                                                        : "DRAG TO MOVE   [R] ROTATE   [F] FRONT   [H] HIDE   [A] SHOW ALL";
-        Label(window, {.x = margin, .y = static_cast<float>(size.height - Bar) + top}, scale, Text, commands);
+        constexpr float firstLine = 9;
+        constexpr float secondLine = 31;
+        const auto footer = static_cast<float>(size.height - Bar);
+        const auto* gestures = size.width < narrowWidth ? "DRAG   PINCH   TWIST" : "DRAG TO MOVE   PINCH TO RESIZE   TWIST TO ROTATE";
+        const auto* commands = size.width < narrowWidth ? "R ROTATE   F FRONT   H HIDE   A ALL" : "[R] ROTATE   [F] FRONT   [H] HIDE   [A] SHOW ALL";
+        Label(window, {.x = margin, .y = footer + firstLine}, scale, Mint, gestures);
+        Label(window, {.x = margin, .y = footer + secondLine}, scale, Text, commands);
         return window.display();
-    }
-
-    [[nodiscard]] auto HandleMouse(SceneEditor& editor, const Mouse& event, fungl::Size size) -> std::expected<void, fungl::Error>
-    {
-        const auto view = fungl::ViewMapping{size}.nested(Board(size));
-
-        if (event.type == Mouse::Type::ButtonPressed && event.button == Mouse::Button::Left)
-        {
-            editor.press(event.position, size, view);
-        }
-        else if (event.type == Mouse::Type::Moved)
-        {
-            return editor.drag(event.position, size, view);
-        }
-        else if (event.type == Mouse::Type::ButtonReleased && event.button == Mouse::Button::Left)
-        {
-            editor.endDrag();
-        }
-
-        return {};
     }
 
     [[nodiscard]] auto Edit(fungl::Window& window, SceneEditor& editor) -> std::expected<void, fungl::Error>
@@ -145,7 +129,8 @@ namespace
                 {
                     window.close();
                 }
-                else if (event.type == WindowEvent::Type::LostFocus || event.type == WindowEvent::Type::Resized)
+                else if (event.type == WindowEvent::Type::LostFocus || event.type == WindowEvent::Type::Resized
+                         || event.type == WindowEvent::Type::Minimized || event.type == WindowEvent::Type::Hidden)
                 {
                     editor.endDrag();
                 }
@@ -156,7 +141,16 @@ namespace
 
                 return {};
             },
-            [&](const Mouse& event) { return window.size().and_then([&](fungl::Size size) { return HandleMouse(editor, event, size); }); },
+            [&](const Mouse& event)
+            {
+                return window.size().and_then([&](fungl::Size size)
+                                              { return editor.mouse(event, size, fungl::ViewMapping{size}.nested(Board(size))); });
+            },
+            [&](const fungl::EventTouch& event)
+            {
+                return window.size().and_then([&](fungl::Size size)
+                                              { return editor.touch(event, window.input(), size, fungl::ViewMapping{size}.nested(Board(size))); });
+            },
             [&](const Key& event) -> std::expected<void, fungl::Error>
             {
                 if (event.type == Key::Type::Pressed && !event.repeat)
