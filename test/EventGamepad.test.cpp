@@ -381,6 +381,23 @@ GPU_TEST_F(EventGamepad, FindsConnectedGamepadsAfterTheHostConsumedTheirEvents)
     EXPECT_EQ(events.front().type, Event::Type::Connected);
 }
 
+GPU_TEST_F(EventGamepad, SkipsAGamepadThatIsGoneBeforeItsEventIsRead)
+{
+    std::vector<Event> events;
+    window().handleEvent(collect(events));
+    ASSERT_TRUE(attachGamepad()) << SDL_GetError();
+    ASSERT_TRUE(SDL_DetachVirtualJoystick(device())) << SDL_GetError();
+    const auto polled = window().processEvents();
+    ASSERT_TRUE(polled) << polled.error().message;
+    EXPECT_TRUE(std::empty(events));
+    expectNotConnected(window(), device());
+
+    ASSERT_TRUE(attachGamepad()) << SDL_GetError();
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_EQ(std::size(events), 1U);
+    EXPECT_EQ(events.front().type, Event::Type::Connected);
+}
+
 GPU_TEST_F(EventGamepad, NewWindowReceivesExistingConnections)
 {
     ASSERT_TRUE(attachGamepad()) << SDL_GetError();
