@@ -46,7 +46,20 @@ namespace fungl::detail
 
         [[nodiscard]] auto sameSource(const MaterialRun& other) const noexcept -> bool
         {
-            return source == other.source;
+            // Keep comparisons in the draw loop free of throwing variant access.
+            if (const auto* shape = analytic())
+            {
+                const auto* next = other.analytic();
+                return next != nullptr && *shape == *next;
+            }
+
+            if (const auto* mask = std::get_if<std::shared_ptr<const TextMask>>(&source))
+            {
+                const auto* next = std::get_if<std::shared_ptr<const TextMask>>(&other.source);
+                return next != nullptr && *mask == *next;
+            }
+
+            return source.index() == other.source.index() && texture() == other.texture();
         }
     };
 
