@@ -4,6 +4,7 @@ import std;
 import fungl;
 import :node_id;
 import :node_info;
+import :pick;
 
 export namespace fungl::scene
 {
@@ -61,6 +62,12 @@ export namespace fungl::scene
 
         [[nodiscard]] auto node(NodeId id) const -> std::expected<NodeInfo, Error>;
         [[nodiscard]] auto children(NodeId parent) const -> std::expected<std::vector<NodeId>, Error>;
+        // Local geometry is independent of visibility. Window bounds include the view, placement and clipping.
+        [[nodiscard]] auto localBounds(NodeId leaf) const -> std::expected<Bounds, Error>;
+        [[nodiscard]] auto bounds(NodeId id, Size windowSize, const ViewMapping& view) const -> std::expected<Bounds, Error>;
+        // Test visible leaves front to back. A custom test can reject a local box hit and try the next leaf.
+        [[nodiscard]] auto pick(Point position, Size windowSize, const ViewMapping& view,
+                                const std::function<bool(NodeId, Point)>& accepts = {}) const -> std::optional<Pick>;
         [[nodiscard]] auto contains(NodeId id) const noexcept -> bool;
         [[nodiscard]] auto size() const noexcept -> std::size_t;
         [[nodiscard]] auto empty() const noexcept -> bool;

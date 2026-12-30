@@ -283,6 +283,62 @@ GPU_TEST(Scene, OptimizedStarsReduceBindsWithoutRepackingOrMutatingQueuedDraws)
     ASSERT_NO_FATAL_FAILURE(CompareFrames("stars-replay", *window, *reference, {384, 192}));
 }
 
+GPU_TEST(Scene, PicksTheVisibleSpriteAtEachPixelCenterAcrossNestedViews)
+{
+    constexpr fungl::Size size{.width = 64, .height = 48};
+    constexpr fungl::Pixel red{.r = 255};
+    constexpr fungl::Pixel blue{.b = 255};
+    auto target = fungl::RenderTexture::create(size);
+    const auto back = SolidTexture(red);
+    const auto front = SolidTexture(blue);
+    ASSERT_TRUE(target && back && front);
+    fungl::scene::Scene scene;
+    const auto card = scene.add(scene.root(), fungl::Sprite{.texture = *back, .position = {.x = 8, .y = 8}, .size = {.width = 20, .height = 14}});
+    const auto pane = scene.addGroup(scene.root());
+    ASSERT_TRUE(card && pane);
+    const auto tile = scene.add(*pane, fungl::Sprite{.texture = *front, .size = StarSize});
+    ASSERT_TRUE(tile);
+    ASSERT_TRUE(scene.setTransform(*tile, {.tx = 10, .ty = 9}));
+    ASSERT_TRUE(scene.setViewport(*pane, fungl::Viewport{.position = {.x = 20, .y = 10}, .size = {.width = 36, .height = 28}}));
+    ASSERT_TRUE(scene.setCamera(*pane, fungl::Camera{.position = fungl::Point{.x = 14, .y = 12}, .zoom = 2}));
+    target->clear();
+    const fungl::RenderScope board{*target,
+                                   {.transform = {.tx = 2, .ty = 2},
+                                    .viewport = fungl::Viewport{.position = {.x = 8, .y = 4}, .size = {.width = 44, .height = 36}},
+                                    .camera = fungl::Camera{.zoom = 2}}};
+    const auto view = target->viewMapping();
+    ASSERT_TRUE(view);
+    target->draw(scene);
+    ASSERT_TRUE(target->display());
+    const auto frame = target->capture();
+    ASSERT_TRUE(frame) << frame.error().message;
+    EXPECT_EQ(scene.bounds(*tile, size, *view), (fungl::Bounds{.left = 38, .top = 22, .right = 52, .bottom = 40}));
+
+    auto picked = fungl::Image::create(size);
+    ASSERT_TRUE(picked);
+
+    for (const auto y : std::views::iota(0, size.height))
+    {
+        for (const auto x : std::views::iota(0, size.width))
+        {
+            const fungl::Point center{.x = static_cast<float>(x) + 0.5F, .y = static_cast<float>(y) + 0.5F};
+
+            if (const auto hit = scene.pick(center, size, *view))
+            {
+                ASSERT_TRUE(picked->setPixel(x, y, hit->id == *tile ? blue : red));
+            }
+        }
+    }
+
+    ASSERT_TRUE(std::ranges::contains(frame->pixels(), red));
+    ASSERT_TRUE(std::ranges::contains(frame->pixels(), blue));
+
+    if (!std::ranges::equal(frame->pixels(), picked->pixels()))
+    {
+        ReportDifference("picking", *frame, *picked);
+    }
+}
+
 GPU_TEST(Scene, RenderTextureMatchesDirectDrawingWithTextAndMixedSprites)
 {
     auto window = fungl::RenderWindow::create();

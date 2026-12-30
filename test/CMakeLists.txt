@@ -179,6 +179,13 @@ if(TARGET meteorcourier)
     endif()
 endif()
 
+if(TARGET sceneeditor)
+    target_sources(${discovery_target} PRIVATE
+        SceneEditor.test.cpp
+        ../example/sceneeditor/SceneEditor.cpp
+    )
+endif()
+
 if(TARGET pixelpainter)
     target_sources(${discovery_target} PRIVATE
         Layout.test.cpp

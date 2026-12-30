@@ -3,6 +3,7 @@
 fungl is a C++23 window and drawing library. Use `import fungl` to access its
 public API. Explore the [working examples](example/README.md) to animate
 a bouncing ball, launch fireworks, [pour sand](example/README.md#falling-sand),
+[arrange postcards](example/README.md#scene-editor),
 [edit a large document](example/README.md#text-editor) or paint a spaceship and fly it in
 [Meteor Courier](example/README.md#meteor-courier) with optional
 [sound effects](#sound-effects) and [streaming music](#streaming-music).
@@ -1694,6 +1695,40 @@ To move related objects together, link `fungl::scene` and use
 ordered groups, local transforms and inherited visibility over one retained list.
 Use [group cameras and viewports](docs/scene-graph.md#inherited-cameras-and-viewports)
 to draw a scrolling world, a clipped minimap and a fixed HUD in one scene.
+
+### Scene picking and bounds
+
+Use `Scene::pick()` to find the frontmost visible leaf under a pointer.
+Pass the event position and current window size in window units, along
+with the mapping used to draw the scene. The result includes the node ID
+and the point in the drawable's local coordinates. Keeping that point
+lets [Scene Editor](example/README.md#scene-editor) drag a rotated postcard
+without snapping its center to the pointer.
+
+```cpp
+// The scene and pointer use the same responsive window and board state.
+const auto view = fungl::ViewMapping{size}.nested(board);
+
+if (const auto hit = scene.pick(pointer, size, view))
+{
+    selected = hit->id;
+    grab = hit->local;
+}
+```
+
+For a fixed logical size or a stack of scopes, get the mapping from
+`window->viewMapping()` inside the active scope. For a draw with its own
+`RenderState`, apply that state with `mapping->nested(state)`.
+
+- `scene.localBounds(leaf)` returns the captured geometry's box before
+  node placement, even when the leaf is hidden.
+- `scene.bounds(id, size, view)` returns a clipped, axis-aligned box in
+  window units. A group's box encloses its visible children. Draw a
+  selection frame in window coordinates after leaving the board scope.
+- `scene.pick(pointer, size, view, accepts)` lets a custom test reject
+  a hit and try the next leaf. The default uses the local box, including
+  transparent texels. See [custom hit shapes](docs/scene-graph.md#picking-and-bounds)
+  for a circular sticker.
 
 ### Applying a fragment shader
 

@@ -19,6 +19,43 @@ namespace fungl::detail
         return 2;
     }
 
+    auto RenderGeometry::localBounds() const noexcept -> Bounds
+    {
+        // Inspect the capture only on demand, before any scene or view transform.
+        constexpr float limit = std::numeric_limits<float>::max();
+        Bounds box{.left = limit, .top = limit, .right = -limit, .bottom = -limit};
+        const auto include = [&](const auto& point)
+        {
+            if (!std::isfinite(point.x) || !std::isfinite(point.y))
+            {
+                return false;
+            }
+
+            box.left = std::min(box.left, point.x);
+            box.top = std::min(box.top, point.y);
+            box.right = std::max(box.right, point.x);
+            box.bottom = std::max(box.bottom, point.y);
+            return true;
+        };
+
+        bool valid{};
+
+        if (const auto* list = std::get_if<DrawList>(&data))
+        {
+            valid = std::ranges::all_of(list->triangles() | std::views::join, include);
+        }
+        else if (const auto* quad = std::get_if<Quad>(&data))
+        {
+            valid = std::ranges::all_of(quad->corners, include);
+        }
+        else if (const auto* fan = std::get_if<Fan>(&data))
+        {
+            valid = include(fan->center) && std::ranges::all_of(fan->contour, include);
+        }
+
+        return valid && !box.empty() ? box : Bounds{};
+    }
+
     auto RenderGeometry::textures() const noexcept -> std::span<const TextureRun>
     {
         if (const auto* list = std::get_if<DrawList>(&data))

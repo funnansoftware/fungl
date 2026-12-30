@@ -150,7 +150,7 @@ dependency.
 target_link_libraries(game PRIVATE fungl::scene)
 ```
 
-The module `fungl.scene` exports `Scene`, `NodeId`, `NodeInfo` and `RenderOrder`
+The module `fungl.scene` exports `Scene`, `NodeId`, `NodeInfo`, `Pick` and `RenderOrder`
 in `fungl::scene`. A scene is default constructible, move-only and usable without a window. Edits take IDs
 so callers can keep a reference to a node across a scene move without storing the
 address of its owner. These are the public operations on `Scene`.
@@ -175,6 +175,10 @@ auto clear() noexcept -> void;
 
 [[nodiscard]] auto node(NodeId id) const -> std::expected<NodeInfo, Error>;
 [[nodiscard]] auto children(NodeId parent) const -> std::expected<std::vector<NodeId>, Error>;
+[[nodiscard]] auto localBounds(NodeId leaf) const -> std::expected<Bounds, Error>;
+[[nodiscard]] auto bounds(NodeId id, Size windowSize, const ViewMapping& view) const -> std::expected<Bounds, Error>;
+[[nodiscard]] auto pick(Point position, Size windowSize, const ViewMapping& view,
+                        const std::function<bool(NodeId, Point)>& accepts = {}) const -> std::optional<Pick>;
 [[nodiscard]] auto contains(NodeId id) const noexcept -> bool;
 [[nodiscard]] auto size() const noexcept -> std::size_t;
 [[nodiscard]] auto empty() const noexcept -> bool;
@@ -273,6 +277,72 @@ auto Draw(fungl::Window& window, const fungl::scene::Scene& scene, fungl::Point 
   The view depends on the draw. `window.viewMapping()` describes the window
   stack and cannot select a group inside a submitted scene. For an interactive
   pane that needs pointer mapping, use a window scope and capture its mapping.
+
+### Picking and bounds
+
+Use the same view for a draw and a query. Save `window.viewMapping()`
+inside the scope that draws the scene, or construct `ViewMapping{size}`
+for a responsive root and `ViewMapping{size, logicalSize}` for a fixed
+layout. Apply a draw's extra state with `view.nested(state)`. Pass the
+current window size to the query so logical fitting and letterboxing
+follow a resize. Rebuild the mapping if the layout or camera changes.
+
+`scene.pick(pointer, size, view)` returns the first visible leaf in
+reverse painter order whose local box contains the pointer. The result
+is a [Pick](../src/scene/Pick.ixx) with the leaf's `id` and the point
+`local` before node transforms. A miss returns `std::nullopt`. The query
+uses the current scene, including edits since the last display. It keeps
+logical sibling order even for optimized groups. Keep overlapping layers
+in painter order when visual stacking matters.
+
+The query follows inherited cameras and intersected viewport clips.
+It uses [ViewMapping::toLocal](../src/ViewMapping.cpp) and the inverse
+world transform before checking the half-open local box. A pointer on
+the left or top edge counts. A pointer on the right or bottom edge does
+not. Hidden subtrees are skipped. A singular placement skips the affected
+leaf, but a nested viewport can still start a fresh coordinate system.
+
+The default test includes gaps in a drawable and transparent pixels in
+a sprite. It doesn't read GPU textures or evaluate shaders. For a more
+specific shape, supply a predicate that accepts a node ID and a local
+point. Return false to keep looking behind that candidate. For example,
+the [editor](../example/sceneeditor/SceneEditor.cpp) centers a round
+sticker at its local origin.
+
+```cpp
+auto PickLayer(const fungl::scene::Scene& scene, fungl::scene::NodeId sticker,
+               fungl::Point pointer, fungl::Size size, const fungl::ViewMapping& view)
+    -> std::optional<fungl::scene::Pick>
+{
+    constexpr float radius = 76;
+    const auto accepts = [sticker](fungl::scene::NodeId id, fungl::Point local)
+    {
+        return id != sticker || fungl::LengthSquared(local) < radius * radius;
+    };
+    return scene.pick(pointer, size, view, accepts);
+}
+```
+
+Use `scene.localBounds(leaf)` for the box enclosing the captured vertices
+even if the leaf is hidden. A sprite's own origin and rotation are already
+part of the capture. Use a node transform for rotation when the local box
+should turn with the sprite. Passing a group to `localBounds` gives
+`InvalidOperation`. Both bounds queries reject stale or foreign IDs with
+`InvalidNodeId`.
+
+`scene.bounds(id, size, view)` encloses the four projected corners of
+each visible leaf's local box, clips each result to the view and combines
+them for a group. This gives a conservative axis-aligned selection frame
+in window units. It can include empty corners and parts covered by other
+leaves. Empty geometry, hidden leaves, noninvertible transforms and boxes
+fully outside the clip contribute an empty `Bounds`. For a box outside
+the scene graph, use `view.toWindow(box, size, transform)` directly.
+
+Queries walk the tree without recursion and inspect captured vertices
+on demand. They never call the drawable again. The default pick stops
+at the first match. With a predicate, the scene collects box hits first
+and then calls application code in order, skipping IDs removed during
+the query. Changes to geometry or stacking take effect on the next query.
 
 ### Inherited shaders
 

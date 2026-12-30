@@ -1,19 +1,18 @@
 # fungl development roadmap
 
-**Starting point** — Build [Meteor Courier](../example/README.md#meteor-courier)
-with the [Windows shared Release preset](../README.md#windows). Launch,
-hold a direction on the D-pad and switch windows. Return and press **Space**
-to resume. The ship should follow the held direction without a second tap.
+**Starting point** — Build [Scene Editor](../example/README.md#scene-editor)
+with `--target sceneeditor`. Pick a postcard through a corner of the round
+sticker, rotate it with **R** and drag it to the edge of the board.
 
-**Next game PR** — Try [picking and bounds](#rendering-and-scene-tools)
-in a small editor example. Start with overlapping sprites and a transformed
-view. Check which visible sprite a click selects before adding a scene API.
+**Next game PR** — [Measure scene rendering](#rendering-and-scene-tools)
+with two views of one scene. Compare unchanged frames, a moving camera and
+bursts of nested edits before deciding whether to share more upload work.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Audio and controller checks, gestures, assets and rendering tools | Push to Talk, Meteor Courier and Pixel Painter |
+| [2. Game readiness](#2-game-readiness) | Audio and controller checks, gestures, assets and rendering tools | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -190,7 +189,7 @@ the pinned `emsdk` submodule.
   pulse per lost heart on the steering pad. Pickups and shielded collisions
   should give no pulse. Unplug the pad during a hit and keep flying with
   the keyboard. Check that play continues when rumble is unavailable.
-- [x] **[Held controls after focus changes](../README.md#held-controls-after-focus-changes).**
+- [x] **[Held controls after focus changes](https://github.com/funnansoftware/fungl/pull/40).**
   Opt in with `WindowOptions::restoreHeldInput` to restore reported keys,
   mouse buttons and filtered gamepad readings before the focus callback.
   [Meteor Courier](../example/meteorcourier/Controls.cpp) restores steering
@@ -255,10 +254,18 @@ the pinned `emsdk` submodule.
   resizing, display scaling and occlusion should affect the result. The private
   [test helper](../test/support/WindowTestAccess.cpp) replays draws into a
   separate target and can see textures changed after presentation.
-- [ ] **Picking and bounds.** Build an editor example with
-  [`ViewMapping::toLocal()`](../src/ViewMapping.ixx) and inverse node transforms.
-  Include clipping, hidden nodes, overlapping layers, singular transforms
-  and custom hit shapes. Decide how much belongs in `fungl.scene`.
+- [x] **[Picking and bounds](scene-graph.md#picking-and-bounds).**
+  `fungl.scene` picks the frontmost matching leaf and reports local and
+  clipped window bounds. [Scene Editor](../example/sceneeditor/main.cpp)
+  uses a custom circular hit test, drags from the grabbed point and
+  tracks rotation, visibility and layer order. [Scene tests](../test/Scene.test.cpp)
+  cover inverse placement, hidden groups, clipping and singular transforms.
+  [Editor tests](../test/SceneEditor.test.cpp) exercise selection and drag.
+  A [pixel comparison](../test/SceneRendering.test.cpp) checks picks
+  against overlapping sprites rendered through nested views. It passed
+  on Direct3D 12 and Vulkan. Scene Editor built with static and shared
+  Windows libraries and for WebAssembly. Check pointer interaction in
+  a WebGPU browser alongside the [other examples](../example/README.md#webassembly).
 - [ ] **Measure before optimizing.** Benchmark one scene drawn in two views
   and bursts of nested edits. Use the [scene notes](scene-graph.md#open-questions)
   to evaluate shared uploads, culling or batched edits. Preserve painter

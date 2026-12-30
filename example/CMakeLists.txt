@@ -15,6 +15,7 @@ set(example_targets
     pixelpainter
     meteorcourier
     pushtotalk
+    sceneeditor
     texteditor
     experiment
 )

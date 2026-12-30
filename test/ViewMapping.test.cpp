@@ -62,6 +62,25 @@ UNIT_TEST(ViewMapping, RejectsSingularNonfiniteAndUnrepresentableInverses)
     EXPECT_FALSE(mapping.toLocal({1, 2}, WindowSize));
 }
 
+UNIT_TEST(ViewMapping, ProjectsAllFourCornersThroughTheSameClippedLogicalView)
+{
+    constexpr Size window{.width = 200, .height = 140};
+    constexpr Size logical{.width = 100, .height = 50};
+    constexpr Viewport pane{.position = {.x = 15, .y = 10}, .size = {.width = 30, .height = 20}};
+    constexpr Transform2D skew{.xx = 1, .xy = -1, .yx = 1, .yy = 1, .tx = 5};
+    constexpr fungl::Bounds box{.right = 20, .bottom = 10};
+    const fungl::ViewMapping root{window, logical};
+    const auto mapping = root.nested({.viewport = pane});
+    EXPECT_EQ(mapping.size(), pane.size);
+    EXPECT_EQ(mapping.toLocal({30, 40}, window), Point{});
+    EXPECT_EQ(mapping.toWindow(box, window, skew), (fungl::Bounds{.left = 30, .top = 40, .right = 80, .bottom = 80}));
+    EXPECT_EQ(mapping.toWindow(box, logical, skew), (fungl::Bounds{.left = 15, .top = 10, .right = 40, .bottom = 30}));
+    EXPECT_TRUE(mapping.toWindow(box, window, Transform2D::scaling(0, 1)).empty());
+    EXPECT_TRUE(mapping.toWindow(box, {}, skew).empty());
+    EXPECT_TRUE(mapping.toWindow({}, window).empty());
+    EXPECT_TRUE(root.nested({.camera = Camera{.zoom = Invalid}}).toWindow(box, window).empty());
+}
+
 UNIT_TEST(ViewMapping, FitsRootAndExcludesMarginsWithHalfOpenEdges)
 {
     const auto [fit, scissor] = test::MapRoot(WindowSize, Design, WindowSize);

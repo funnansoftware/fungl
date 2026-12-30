@@ -7,6 +7,7 @@ target_sources(fungl_scene
         Module.ixx
         NodeId.ixx
         NodeInfo.ixx
+        Pick.ixx
         Scene.ixx
 )
 target_link_libraries(fungl_scene PUBLIC fungl)
