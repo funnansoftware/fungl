@@ -5,10 +5,11 @@ camera motion. When geometry changed, **both views uploaded the same
 vertices**. Moving one tile cost 12 KiB per view. Moving all 16,384
 rectangles cost 3 MiB per view.
 
-The largest measured difference came from editing the tree. With two
-views, moving four nested groups per tile took **331 µs more per completed
-frame** than applying the same motion once per tile. Both paths produced
-identical pixels and uploaded 6 MiB per frame.
+With two views, moving four nested groups per tile instead of applying the
+same motion once per tile added **711.5 µs per completed frame on Direct3D 12**
+and **713.6 µs on Vulkan**. The [Metal run](#metal-results) on a different
+machine measured 331 µs. On each backend, both paths produced identical
+pixels and uploaded 6 MiB per frame.
 
 ## Run the benchmark
 
@@ -27,15 +28,19 @@ SDL_GPU_DRIVER=metal ./build/arm64-macos-clang-release/test/fungl-scene-benchmar
 
 On [Linux](../README.md#linux), substitute `linux-clang-release` and
 `SDL_GPU_DRIVER=vulkan`. On [Windows](../README.md#windows), use a
-Developer PowerShell and repeat the run with each available backend.
+Developer PowerShell. To reproduce the [Windows results](#windows-results),
+collect three runs per backend, one process at a time.
 
 ```powershell
 cmake --preset windows-release
-cmake --build --preset windows-release --target fungl-scene-benchmark
-$env:SDL_GPU_DRIVER = "direct3d12"
-.\build\windows-release\test\fungl-scene-benchmark.exe
-$env:SDL_GPU_DRIVER = "vulkan"
-.\build\windows-release\test\fungl-scene-benchmark.exe
+cmake --build --preset windows-release --target fungl-scene-benchmark fungl-tests fungl-allocation-tests
+foreach ($run in 1..3) {
+    foreach ($driver in 'direct3d12', 'vulkan') {
+        $env:SDL_GPU_DRIVER = $driver
+        .\build\windows-release\test\fungl-scene-benchmark.exe --csv > "build/$driver-$run.csv"
+        if ($LASTEXITCODE -ne 0) { throw "Benchmark failed for $driver on run $run" }
+    }
+}
 ```
 
 The default output gives medians. `--csv` writes the 112 individual
@@ -105,6 +110,40 @@ edits. Recording took 196.3 and 190.4 µs respectively. Nested edits took
 longer in all 24 pairs. Small timing differences deserve caution. For
 example, the two-view still case had run medians from 113 to 140 µs.
 
+## Windows results
+
+AMD Ryzen 9 9950X3D, Radeon RX 9070 XT, Windows 11 Pro build 26300,
+MSVC 19.51.36257, static Release, SDL 3.5.3, revision `778c519`.
+SDL reported driver 32.0.32031.5009 for Direct3D 12 and AMD 26.12.1
+(LLPC) for Vulkan. Both backends matched the Metal table's vertex byte
+counts in every block. Each view issued one draw and at most one upload.
+
+Each column reports microseconds per completed frame. For each backend,
+the one-view and two-view columns give the median of 24 block means
+across three runs. **Added** is the median of the 24 differences between
+two views and one view, paired by run, case and block.
+
+| Case | D3D12, 1 view | D3D12, 2 views | D3D12 added | Vulkan, 1 view | Vulkan, 2 views | Vulkan added |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 5,053.0 | 6,560.1 | 1,576.2 | 4,994.3 | 6,240.7 | 1,119.6 |
+| Still | 630.4 | 622.6 | −11.1 | 289.5 | 275.9 | −19.3 |
+| Pan | 401.8 | 391.2 | −1.7 | 293.0 | 254.3 | −23.2 |
+| Center | 352.1 | 364.6 | 8.3 | 263.8 | 309.7 | 47.0 |
+| Corner | 343.6 | 415.7 | 55.8 | 319.5 | 298.3 | −7.8 |
+| Groups | 667.3 | 787.2 | 135.7 | 597.8 | 692.1 | 92.5 |
+| Nested | 1,360.8 | 1,480.2 | 125.7 | 1,337.0 | 1,408.3 | 102.2 |
+
+The two-view nested case took longer than the groups case in all 24
+pairs on each backend. Most of the extra time went into editing the
+scene. The median paired increase in edit time was 729.0 µs on Direct3D 12
+and 731.4 µs on Vulkan. Recording time changed by 1.1 µs and −0.9 µs,
+respectively.
+
+The small negative differences for still frames and camera motion varied
+in sign across blocks. For example, the two-view still case had run
+medians of 566–663 µs on Direct3D 12 and 257–298 µs on Vulkan. There is
+no consistent evidence that adding a view speeds up these cases.
+
 ## What to investigate next
 
 1. **Repeated edits.** Where the final pose is known, apply it once.
@@ -126,5 +165,5 @@ edits. The [workload tests](../test/SceneWorkload.test.cpp) check page
 sizes, visible panes, restoration and identical final pixels for the two
 dense motions. Run them with the matching GPU preset after building
 `fungl-tests` and `fungl-allocation-tests`, filtering with
-`-R 'GPU_(Scene\.TwoViewsReuse|SceneWorkload\.)'`. These measurements cover
-Metal. Repeat them on Direct3D 12 and Vulkan before choosing a renderer change.
+`-R 'GPU_(Scene\.TwoViewsReuse|SceneWorkload\.)'`. All three tests passed
+on both Direct3D 12 and Vulkan.

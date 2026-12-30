@@ -4,14 +4,15 @@
 with `--target sceneeditor`. Drag the sticker with one finger, add another
 to pinch and rotate, then lift either finger and keep dragging.
 
-**Next game check** — Repeat the [multi-view scene benchmark](multi-view-scene-benchmark.md)
-on Direct3D 12 and Vulkan before choosing a rendering optimization.
+**Next game investigation** — The [multi-view results](multi-view-scene-benchmark.md#windows-results)
+favor testing batched scene edits first. Compare a prototype with the
+existing nested edits and check that both views still produce the same pixels.
 For desktop applications, start with [text composition](#text-composition-and-caret-placement).
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Hardware checks and scene benchmarks | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
+| [2. Game readiness](#2-game-readiness) | Hardware checks and scene edit costs | Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -278,13 +279,13 @@ the pinned `emsdk` submodule.
   Windows libraries and for WebAssembly. Check pointer interaction in
   a WebGPU browser alongside the [other examples](../example/README.md#webassembly).
 - [x] **[Multi-view scene benchmark](multi-view-scene-benchmark.md).**
-  One and two views reused geometry on unchanged frames and camera moves.
-  Two views uploaded changed vertices twice. On Metal, four nested edits
-  per tile cost more than applying the same motion once. The [pixel tests](../test/SceneRendering.test.cpp)
+  Metal, Direct3D 12 and Vulkan reused geometry on unchanged frames and
+  camera moves. Two views uploaded changed vertices twice. Four nested
+  edits per tile cost more than applying the same motion once in every
+  paired block. The [pixel tests](../test/SceneRendering.test.cpp)
   check painter order and the [workload tests](../test/SceneWorkload.test.cpp)
-  check sparse updates and equivalent motion. Repeat the measurements on
-  Direct3D 12 and Vulkan before choosing shared uploads, culling or batched
-  edits. Add shader inputs only for a demonstrated effect beyond the
+  check sparse updates and equivalent motion. Add shader inputs only
+  for a demonstrated effect beyond the
   [current shader API](shaders.md).
 
 ## 3. Application readiness
