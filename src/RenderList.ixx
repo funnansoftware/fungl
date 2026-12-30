@@ -82,12 +82,14 @@ export namespace fungl
             {
                 return {.data = detail::RenderGeometry::Stroke{.geometry = object.preparedStroke(), .color = object.color}};
             }
-
-            // Detach the spare before a custom drawable can update or clear this list.
-            auto list = takeCapture();
-            // Defer inherited edge settings until the list is drawn into a view.
-            list.submit(object, nullptr, nullptr, std::nullopt);
-            return {.data = std::move(list)};
+            else
+            {
+                // Detach the spare before a custom drawable can update or clear this list.
+                auto list = takeCapture();
+                // Defer inherited edge settings until the list is drawn into a view.
+                list.submit(object, nullptr, nullptr, std::nullopt);
+                return {.data = std::move(list)};
+            }
         }
 
         [[nodiscard]] auto capture(const Rectangle& object) -> detail::RenderGeometry;
