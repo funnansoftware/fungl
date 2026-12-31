@@ -5,7 +5,13 @@
     const wasm = document.currentScript.dataset.wasm;
     const canvas = document.getElementById('canvas');
     const fail = error => vscode.postMessage({ error: String(error) });
-    const print = log => vscode.postMessage({ log });
+    // Asyncify can report exit code zero after a suspended test fails.
+    // Keep the first GoogleTest failure even if the final canvas looks right.
+    let failedTest;
+    const print = log => {
+        if (/^\[\s*FAILED\s*\]/.test(log)) failedTest ??= log;
+        vscode.postMessage({ log });
+    };
     window.addEventListener('error', event => fail(event.message || 'Webview resource failed to load'), true);
     window.addEventListener('unhandledrejection', event => fail(event.reason));
     if (!navigator.gpu) return fail('WebGPU is unavailable in VS Code');
@@ -105,12 +111,14 @@
 
     window.Module = {
         canvas,
+        arguments: ['--gtest_color=no'],
         locateFile: (name, base) => name.endsWith('.wasm') ? wasm : base + name,
         print,
         printErr: print,
         onAbort: fail,
         onExit: code => {
-            if (code) fail('GoogleTest exited with code ' + code);
+            if (failedTest) fail(failedTest);
+            else if (code) fail('GoogleTest exited with code ' + code);
             else checkFrame();
         }
     };

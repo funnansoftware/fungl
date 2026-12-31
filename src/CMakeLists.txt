@@ -57,7 +57,9 @@ set(shader_stages vertex fragment textured premultiplied mask smoothVertex hardV
 
 if(EMSCRIPTEN)
     fungl_shader(triangleWgsl wgsl)
-    fungl_shader(pathWgsl wgsl SOURCE Path.slang)
+    # Slang needs a vertex output to assign WGSL locations to the flat
+    # AnalyticInputs fields that the path fragment passes to helpers.
+    fungl_shader(pathWgsl wgsl -DPATH_WGSL -entry smoothVertexMain -entry pathMain)
     target_link_options(fungl INTERFACE -sASYNCIFY -sASYNCIFY_STACK_SIZE=131072)
 elseif(APPLE)
     # Compile each entry separately so its Metal resource slots start at 0.

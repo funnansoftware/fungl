@@ -15,6 +15,8 @@ configure_file(support/TestFont.cpp.in TestFont.cpp @ONLY)
 # exercises transitive DLL staging on every Windows shared test build.
 add_executable(fungl-tests
     Event.test.cpp
+    FillRendering.test.cpp
+    GradientRendering.test.cpp
     Triangle.test.cpp
     support/TriangleWithBase.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp"
@@ -50,7 +52,8 @@ else()
 endif()
 
 if(EMSCRIPTEN)
-    # The WebGPU test runs in a webview. Discover the unit tests separately in Node.js.
+    # The WebGPU tests run in a webview. Discover the unit tests separately in Node.js.
+    target_link_libraries(fungl-tests PRIVATE fungl::vector)
     add_subdirectory(vscode)
     add_executable(fungl-unit-tests "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp")
     target_link_libraries(fungl-unit-tests PRIVATE fungl::assets fungl::scene fungl::audio GTest::gtest_main)
@@ -70,8 +73,6 @@ else()
         EventText.test.cpp
         EventTouch.test.cpp
         EventWindow.test.cpp
-        FillRendering.test.cpp
-        GradientRendering.test.cpp
         LineRendering.test.cpp
         Microphone.test.cpp
         RenderScope.test.cpp
