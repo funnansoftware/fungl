@@ -8,11 +8,25 @@
         "../config/release.json",
         "../config/tests.json",
         "../config/vcpkg.json",
+        "../host/arm64-macos.json",
         "../host/linux.json",
         "../host/windows.json",
         "../target/wasm32-emscripten.json"
     ],
     "configurePresets": [
+        {
+            "name": "arm64-macos-emcc-release",
+            "inherits": [
+                "config-binaryDir",
+                "config-release",
+                "config-ninja",
+                "config-tests",
+                "config-vcpkg",
+                "compiler-emcc",
+                "host-arm64-macos",
+                "target-wasm32-emscripten"
+            ]
+        },
         {
             "name": "windows-emcc-debug",
             "inherits": ["config-binaryDir", "config-debug", "config-ninja", "config-tests", "config-vcpkg", "compiler-emcc", "host-windows", "target-wasm32-emscripten"]
@@ -50,6 +64,10 @@
     ],
     "buildPresets": [
         {
+            "name": "arm64-macos-emcc-release",
+            "configurePreset": "arm64-macos-emcc-release"
+        },
+        {
             "name": "windows-emcc-debug",
             "configurePreset": "windows-emcc-debug"
         },
@@ -67,6 +85,19 @@
         }
     ],
     "testPresets": [
+        {
+            "name": "arm64-macos-emcc-release",
+            "configurePreset": "arm64-macos-emcc-release",
+            "inherits": "test-all"
+        },
+        {
+            "name": "arm64-macos-emcc-release-unit",
+            "inherits": ["arm64-macos-emcc-release", "test-unit"]
+        },
+        {
+            "name": "arm64-macos-emcc-release-gpu",
+            "inherits": ["arm64-macos-emcc-release", "test-gpu"]
+        },
         {
             "name": "windows-emcc-debug",
             "configurePreset": "windows-emcc-debug",

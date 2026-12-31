@@ -1515,8 +1515,8 @@ to move a retained contact, replace it with a prepared path or rebuild it.
 It draws smooth primitives and tessellated paths side by side, then checks
 both against the same reference. The [results](docs/path-benchmark.md#completed-frame-time)
 cover Direct3D 12, Vulkan, Metal and WebGPU at 1080p, 1440p and 4K.
-Build `fungl-path-benchmark` with the native static test build. Pass
-`--check` to run just the image comparisons.
+Build `fungl-path-benchmark` with a native or [WebGPU](#webgpu-benchmarks)
+static test build. Pass `--check` to run just the image comparisons.
 
 ### Smooth circles, ellipses and arcs
 
@@ -2583,12 +2583,58 @@ SDK in `emsdk/` without requiring a preconfigured shell.
 
 For Bash, use `./emsdk/emsdk install 6.0.9`, `./emsdk/emsdk activate 6.0.9`
 and `source ./emsdk/emsdk_env.sh`. The Linux host presets are
-`linux-emcc-debug` and `linux-emcc-release`.
+`linux-emcc-debug` and `linux-emcc-release`. On Apple Silicon use
+`arm64-macos-emcc-release`.
 
 The manifest enables SDL3's `webgpu` feature only for Emscripten.
 `SDL3::SDL3` supplies Emdawnwebgpu, and fungl enables Asyncify for SDL's
 WebGPU calls. After presenting a frame, `RenderWindow::display()` yields until
 the next browser animation frame.
+
+### WebGPU benchmarks
+
+The [instrument AA](docs/instrument-antialiasing.md) and
+[vector path](docs/path-benchmark.md) benchmarks use the same C++ workloads
+and CSV formats as their native builds. Set up [WebAssembly](#webassembly)
+first. The [runner](test/benchmark/webgpu.py) needs Python 3.10 or later
+and a current Chrome or Chromium browser with hardware WebGPU support.
+It uses the Python standard library and runs independently of VS Code.
+
+Run from the repository root with other GPU work idle. On Linux, substitute
+`linux-emcc-release` for the Apple Silicon preset.
+
+```sh
+preset=arm64-macos-emcc-release
+cmake --preset "$preset"
+cmake --build --preset "$preset" --target fungl-aa-benchmark fungl-path-benchmark
+bin=build/$preset/test
+out=build/webgpu
+mkdir -p "$out"
+python3 test/benchmark/webgpu.py "$bin/fungl-aa-benchmark.js" \
+  --images "$out/panel" >"$out/panel.csv" 2>"$out/panel.log"
+python3 test/benchmark/webgpu.py "$bin/fungl-aa-benchmark.js" --lines \
+  --images "$out/lines" >"$out/lines.csv" 2>"$out/lines.log"
+python3 test/benchmark/webgpu.py "$bin/fungl-path-benchmark.js" \
+  --images "$out/paths" >"$out/paths.csv" 2>"$out/paths.log"
+```
+
+In Windows Developer PowerShell 7.4 or newer, use the same arguments
+with the Windows build. This example checks path images without timing
+the workload.
+
+```powershell
+cmake --preset windows-emcc-release
+cmake --build --preset windows-emcc-release --target fungl-aa-benchmark fungl-path-benchmark
+$bin = "build/windows-emcc-release/test"
+python test/benchmark/webgpu.py "$bin/fungl-path-benchmark.js" --check --images build/webgpu/check
+```
+
+Keep each generated `.js` file beside its `.wasm` file. Pass `--browser PATH`
+to select a browser executable. Each invocation starts a temporary profile
+and a loopback server, sets `SDL_GPU_DRIVER=webgpu` and rejects fallback
+adapters. Check the exit status and the adapter log on stderr. The runner
+checks the row and image counts before writing raw CSV to stdout. Omit
+`--images` to skip PNG export. Use separate output paths for repeat runs.
 
 ## Code analysis
 
@@ -2676,8 +2722,8 @@ Download the `llvm-coverage` artifact to view the reports.
 
 Linux GPU tests run with Xvfb and Mesa's software Vulkan driver. The other
 platforms build independently of the Linux image. The WebAssembly job
-also builds the WebGPU test executable. Run the Windows
-and VS Code GPU checks locally with the presets below.
+also builds the WebGPU test executable and both offscreen benchmarks.
+Run the Windows and VS Code GPU checks locally with the presets below.
 
 The workflows cache vcpkg binaries per preset. If a job fails, check its
 step output and the available configuration, dependency and test logs in
@@ -2757,6 +2803,8 @@ queues all four input types and checks that dispatch resumes in order after
 a handler returns an error. The [fill](test/FillRendering.test.cpp) and
 [gradient](test/GradientRendering.test.cpp) tests read back offscreen pixels
 to check winding, edge coverage, color stops and retained edits.
+The AA and path workload tests check the same rendering and reference
+code as the [benchmarks](#webgpu-benchmarks) without timing thresholds.
 
 The triangle test checks blend order, clearing, triangle gradient, line thickness, rounded
 rectangle corners and all four outlines, including the translucent join
@@ -2773,7 +2821,9 @@ The other fits only when the renderer falls back to painter order.
 
 CTest launches and closes the test host. Only the WebGPU suite requires VS Code with
 WebGPU support. If CMake cannot locate it, set `FUNGL_VSCODE_EXECUTABLE`
-to the path of the desktop executable.
+to the path of the desktop executable. On macOS the GPU preset launches
+the app directly at 1× scale for the fixed 640 × 400 canvas checks.
+This setting applies only to the isolated test window.
 
 ```powershell
 cmake --preset windows-emcc-debug

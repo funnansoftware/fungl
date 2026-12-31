@@ -351,19 +351,29 @@ build/arm64-macos-clang-release/test/fungl-path-benchmark --images build/path-be
 build/arm64-macos-clang-release/test/fungl-tests '--gtest_filter=UNIT_PathBenchmark.*:GPU_PathBenchmark.*'
 ```
 
-The [checked-in benchmark target](../test/CMakeLists.txt) is native-only.
-For WebGPU we used a local Emscripten Release target linked to
-`fungl::vector`. It compiled the same [main, geometry and workload](../test/benchmark/paths)
-with [Instrument.cpp](../test/benchmark/aa/Instrument.cpp) and
-[Quality.cpp](../test/benchmark/aa/Quality.cpp). We enabled the native
-test build's render counters, used the project's built-in WGSL shaders
-and kept the [SDL idle-wait fix](instrument-antialiasing.md#webgpu-idle-waits).
+### Run the WebGPU path benchmark
 
-A cross-origin isolated page on localhost ran the executable in a fresh
-headless Chrome profile with GPU acceleration enabled. It set
-`SDL_GPU_DRIVER=webgpu`, rejected fallback adapters, collected stdout
-as CSV and copied the PNGs from the in-memory filesystem after exit.
-The completed times include the browser yielding during idle waits.
+Follow the [WebGPU setup](../README.md#webgpu-benchmarks) and use the
+same `fungl-path-benchmark` target with the Emscripten Release preset.
+
+```sh
+cmake --preset arm64-macos-emcc-release
+cmake --build --preset arm64-macos-emcc-release --target fungl-path-benchmark
+paths=build/arm64-macos-emcc-release/test/fungl-path-benchmark.js
+mkdir -p build/path-benchmark
+python3 test/benchmark/webgpu.py "$paths" --images build/path-benchmark/webgpu \
+  >build/path-benchmark/webgpu.csv 2>build/path-benchmark/webgpu.log
+```
+
+Check the hardware adapter in the log. A complete run produces 1,536
+timing rows and 18 quality rows. Pass `--check` to collect only the
+quality rows. With `--images`, both modes save the same 39 PNGs.
+
+The published WebGPU timings used a local Emscripten target. The
+[project target](../test/CMakeLists.txt) now builds the same workload
+with the same render counters, built-in WGSL shaders and
+[SDL idle-wait fix](instrument-antialiasing.md#webgpu-idle-waits).
+Completed times include the browser yielding during idle waits.
 
 **Check the path shader before timing.** Compiling the fragment alone
 with Slang 2026.23.1 left flat interpolation attributes without locations

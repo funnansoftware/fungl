@@ -41,7 +41,7 @@ target_sources(${PROJECT_NAME}
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 
-if(BUILD_ENABLE_TESTS AND NOT BUILD_SHARED_LIBS AND NOT EMSCRIPTEN)
+if(BUILD_ENABLE_TESTS AND NOT BUILD_SHARED_LIBS)
     target_compile_definitions(fungl PRIVATE FUNGL_RENDER_STATS)
 endif()
 
