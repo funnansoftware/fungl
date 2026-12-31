@@ -24,15 +24,15 @@ export extern "C++" namespace fungl::vector
     private:
         friend class fungl::RenderList;
 
-        Stroke(detail::PreparedStroke geometry, Color tint) noexcept : color{tint}, geometry_{std::move(geometry)}
+        Stroke(detail::PreparedPath geometry, Color tint) noexcept : color{tint}, geometry_{std::move(geometry)}
         {
         }
 
-        [[nodiscard]] auto preparedStroke() const noexcept -> const detail::PreparedStroke&
+        [[nodiscard]] auto preparedPath() const noexcept -> const detail::PreparedPath&
         {
             return geometry_;
         }
 
-        detail::PreparedStroke geometry_;
+        detail::PreparedPath geometry_;
     };
 }

@@ -34,7 +34,7 @@ export import :outline_point;
 export import :overloaded;
 export import :pixel;
 export import :point;
-export import :prepared_stroke;
+export import :prepared_path;
 export import :present_mode;
 export import :rectangle;
 export import :render_id;

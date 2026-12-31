@@ -5,6 +5,7 @@ import fungl;
 
 export extern "C++" namespace fungl::vector
 {
+    class Fill;
     class Stroke;
 
     class Path
@@ -43,12 +44,54 @@ export extern "C++" namespace fungl::vector
         }
 
     private:
+        friend class Fill;
         friend class Stroke;
 
         struct Segment
         {
             Point end;
             std::variant<std::monostate, Point, std::array<Point, 2>> controls;
+
+            [[nodiscard]] auto controlPoints() const noexcept -> std::span<const Point>
+            {
+                if (const auto* control = std::get_if<Point>(&controls))
+                {
+                    return {control, 1};
+                }
+
+                if (const auto* pair = std::get_if<std::array<Point, 2>>(&controls))
+                {
+                    return *pair;
+                }
+
+                return {};
+            }
+
+            [[nodiscard]] auto cubic(Point start) const noexcept -> std::optional<std::array<Point, 4>>
+            {
+                const auto finite = [](Point point) { return std::isfinite(point.x) && std::isfinite(point.y); };
+                const auto points = controlPoints();
+
+                if (!finite(end) || !std::ranges::all_of(points, finite))
+                {
+                    return std::nullopt;
+                }
+
+                if (std::size(points) == 2)
+                {
+                    return std::array{start, points.front(), points.back(), end};
+                }
+
+                // An endpoint control traces the line at varying speed.
+                // Otherwise elevate to a cubic with the same point at every t.
+                if (!std::empty(points) && points.front() != start && points.front() != end)
+                {
+                    constexpr float weight = 2.0F / 3.0F;
+                    return std::array{start, Lerp(start, points.front(), weight), Lerp(end, points.front(), weight), end};
+                }
+
+                return std::array{start, start, end, end};
+            }
         };
 
         struct Contour

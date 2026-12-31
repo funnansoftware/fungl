@@ -1375,6 +1375,54 @@ Caps and joins follow the curve tangents. A curve can return to its
 start and still draw a loop. Call `close()` to join the ends. A curve
 whose controls and endpoints all coincide contributes no geometry.
 
+### Path fills
+
+Use [`Fill::create`](src/vector/Fill.ixx) to prepare a solid interior
+from the same `fv::Path` you use for a [stroke](#reusable-stroked-paths).
+For example, a second contour can cut a window in a track symbol.
+
+```cpp
+fv::Path track;
+track.moveTo({0, -16}).lineTo({11, 10}).lineTo({0, 5}).lineTo({-11, 10}).close();
+track.moveTo({0, -7}).lineTo({4, 2}).lineTo({-4, 2}).close();
+
+auto symbol = fv::Fill::create(track, {
+    .color = {0, 1, 1},
+    .rule = fv::FillRule::EvenOdd,
+    .edges = fungl::EdgeMode::Smooth,
+});
+
+if (!symbol)
+{
+    std::cerr << symbol.error().message << '\n';
+    return 1;
+}
+
+window->draw(*symbol, {.transform = fungl::Transform2D::translation({120, 80})});
+```
+
+[`FillStyle`](src/vector/FillStyle.ixx) defaults to white and inherits
+the edge mode from the draw or scope. Choose `EdgeMode::Smooth` for
+anti-aliasing. The [fill rule](src/vector/FillRule.ixx) applies to all
+contours together, including overlaps and self-intersections.
+
+- `NonZero` (default) counts crossings in opposite directions with
+  opposite signs. Reverse an inner contour to make a hole.
+- `EvenOdd` fills regions with an odd number of crossings. A nested
+  contour makes a hole in either direction.
+
+Fills close each open contour without changing the path. A stroke of
+that path still has open ends. A translucent fill blends once across
+the whole region. Draw the stroke afterward for a visible border.
+
+Copies, render lists and scenes share the prepared shape. Change
+`color` on a copy to highlight one track. Scene bounds include holes
+and empty corners. Both edge modes use a [built-in shader](docs/shaders.md#fragment-shaders).
+Prefer compact symbols for [paths with many edges](docs/hybrid-retained-renderer.md#capture-local-geometry-once).
+`ErrorCode::InvalidFill` reports nonfinite coordinates or colors,
+unrepresentable bounds, invalid style values, excessive edge counts or a path with no
+non-collinear contour.
+
 ### Smooth circles, ellipses and arcs
 
 Set `edges` on a shape, a draw or a whole instrument. A smooth circle or

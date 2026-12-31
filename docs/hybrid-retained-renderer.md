@@ -13,6 +13,7 @@ graph dependency.
 | Hard-edged filled circle | Center, closed contour and color | Emit a triangle fan from the saved edges. |
 | Smooth circle or ellipse, any arc | Two triangles with shape parameters | Transform the quad and preserve the parameters. |
 | [Vector stroke](../src/vector/Stroke.ixx) | Shared segment quads and one color per capture | Write two triangles per segment with the captured tint and transformed positions. |
+| [Vector fill](../src/vector/Fill.ixx) | Shared boundary curves, one bounding quad and one color per capture | Transform the quad and keep its reference to the local curves. |
 | Other drawables | Local triangles and material runs | Copy the triangles, transforming positions if needed. |
 
 The private overloads in [RenderList.cpp](../src/RenderList.cpp) select compact capture
@@ -36,7 +37,7 @@ lists with these curves. Earlier queued draws keep their own snapshots.
 When all views use smooth edges, set `edges` on the shape to capture only
 the quad.
 
-Direct captures of a vector stroke share its [prepared geometry](../src/PreparedStroke.ixx)
+Direct captures of a vector stroke share its [prepared geometry](../src/PreparedPath.ixx)
 even across lists. Each segment carries its endpoints, two opposite bounding
 corners and the neighboring directions. The [shader](../src/Stroke.slang)
 uses those directions to split a join between adjacent segments. Pixel
@@ -56,6 +57,19 @@ refines the curve parameter with four Newton steps. The resulting normal
 gives the distance and pixel gradient for the same coverage calculation
 as a straight stroke. Neither camera zoom nor display scaling requires
 recapturing the path.
+
+[Fill preparation](../src/vector/Fill.cpp) splits curves at extrema in
+both axes and normalizes them to the bounding quad. The [target](../src/FillBindings.cpp)
+uploads the edges once per live fill and shares the buffer across
+instances and views. Recoloring a copy only changes its vertex tint.
+
+The [fill shader](../src/PathFill.slang) counts signed ray crossings
+in local coordinates. It tests the pixel center for hard edges and for
+smooth pixels away from the boundary. Where the boundary can cross a
+pixel, smooth mode evaluates the winding rule at 64 positions across
+the physical pixel and blends once. The work grows with the projected
+area of the quad and the number of edges. A single path with widely
+separated contours can cover a large empty area between them.
 
 A derived type or wrapper always receives an empty, private `DrawList`. It can draw
 nested shapes, inspect the contiguous triangle view, clear it, edit the retained list

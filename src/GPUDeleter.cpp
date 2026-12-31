@@ -22,5 +22,7 @@ namespace fungl::detail
         }
     };
 
+    // Share these owners so clang-tidy sees one deleter specialization across partitions.
+    using GPUBuffer = std::unique_ptr<SDL_GPUBuffer, GPUDeleter<SDL_GPUBuffer, SDL_ReleaseGPUBuffer>>;
     using GPUTransfer = std::unique_ptr<SDL_GPUTransferBuffer, GPUDeleter<SDL_GPUTransferBuffer, SDL_ReleaseGPUTransferBuffer>>;
 }

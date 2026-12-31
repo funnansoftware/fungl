@@ -11,6 +11,7 @@ target_sources(${PROJECT_NAME}
         Context.cpp
         Face.cpp
         File.cpp
+        FillBindings.cpp
         Frame.cpp
         GamepadEvent.cpp
         GPUDeleter.cpp
@@ -56,13 +57,16 @@ set(shader_stages vertex fragment textured premultiplied mask smoothVertex hardV
 
 if(EMSCRIPTEN)
     fungl_shader(triangleWgsl wgsl)
+    fungl_shader(pathWgsl wgsl SOURCE PathFill.slang)
     target_link_options(fungl INTERFACE -sASYNCIFY -sASYNCIFY_STACK_SIZE=131072)
 elseif(APPLE)
     # Compile each entry separately so its Metal resource slots start at 0.
+    fungl_shader(pathMsl metal SOURCE PathFill.slang -entry pathMain)
     foreach(stage IN LISTS shader_stages)
         fungl_shader(${stage}Msl metal -entry ${stage}Main)
     endforeach()
 else()
+    fungl_shader(pathSpirv spirv SOURCE PathFill.slang -entry pathMain -profile spirv_1_3 -fvk-use-entrypoint-name)
     foreach(stage IN LISTS shader_stages)
         fungl_shader(${stage}Spirv spirv -entry ${stage}Main -profile spirv_1_3
             -fvk-use-entrypoint-name)
@@ -73,6 +77,7 @@ else()
         find_package(directx-dxc CONFIG REQUIRED)
         set(dxc_dir "$<TARGET_FILE_DIR:Microsoft::DirectXShaderCompiler>")
         target_compile_definitions(fungl PRIVATE FUNGL_HAS_DXIL)
+        fungl_shader(pathDxil dxil SOURCE PathFill.slang -entry pathMain -profile sm_6_0 -dxc-path "${dxc_dir}")
         foreach(stage IN LISTS shader_stages)
             fungl_shader(${stage}Dxil dxil -entry ${stage}Main -profile sm_6_0 -DSEPARATE_SAMPLER -dxc-path "${dxc_dir}")
         endforeach()
@@ -126,7 +131,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         Overloaded.ixx
         Pixel.ixx
         Point.ixx
-        PreparedStroke.ixx
+        PreparedPath.ixx
         PresentMode.ixx
         Rectangle.ixx
         RenderGeometry.ixx

@@ -3,12 +3,14 @@ module;
 #include <SDL3/SDL.h>
 #include <cstddef>
 #ifdef __EMSCRIPTEN__
+#include "pathWgsl.h"
 #include "triangleWgsl.h"
 #elifdef __APPLE__
 #include "fragmentMsl.h"
 #include "hardMsl.h"
 #include "hardVertexMsl.h"
 #include "maskMsl.h"
+#include "pathMsl.h"
 #include "premultipliedMsl.h"
 #include "smoothMsl.h"
 #include "smoothVertexMsl.h"
@@ -19,6 +21,7 @@ module;
 #include "hardSpirv.h"
 #include "hardVertexSpirv.h"
 #include "maskSpirv.h"
+#include "pathSpirv.h"
 #include "premultipliedSpirv.h"
 #include "smoothSpirv.h"
 #include "smoothVertexSpirv.h"
@@ -29,6 +32,7 @@ module;
 #include "hardDxil.h"
 #include "hardVertexDxil.h"
 #include "maskDxil.h"
+#include "pathDxil.h"
 #include "premultipliedDxil.h"
 #include "smoothDxil.h"
 #include "smoothVertexDxil.h"
@@ -44,6 +48,7 @@ import :clip_rect;
 import :clip_run;
 import :draw_list;
 import :error;
+import :fill_bindings;
 import :frame;
 import :render_state;
 import :render_snapshot;
@@ -93,7 +98,8 @@ namespace fungl::detail
             SmoothVertex,
             HardVertex,
             Smooth,
-            Hard
+            Hard,
+            Path
         };
 
         [[nodiscard]] auto CreateShader(SDL_GPUDevice* device, ShaderEntry entry) -> std::expected<GPUShader, Error>
@@ -101,31 +107,31 @@ namespace fungl::detail
             // Each table follows the order of ShaderEntry.
             const auto index = std::to_underlying(entry);
             constexpr std::array names{"vertexMain",       "fragmentMain",   "texturedMain", "maskMain", "premultipliedMain",
-                                       "smoothVertexMain", "hardVertexMain", "smoothMain",   "hardMain"};
+                                       "smoothVertexMain", "hardVertexMain", "smoothMain",   "hardMain", "pathMain"};
             using Bytecode = std::span<const Uint8>;
             SDL_GPUShaderCreateInfo info{};
 #ifdef __EMSCRIPTEN__
-            const Bytecode code{triangleWgsl};
+            const auto code = entry == ShaderEntry::Path ? Bytecode{pathWgsl} : Bytecode{triangleWgsl};
             info.format = ShaderFormats;
 #elifdef __APPLE__
-            const std::array msl{Bytecode{vertexMsl},     Bytecode{fragmentMsl},      Bytecode{texturedMsl},
-                                 Bytecode{maskMsl},       Bytecode{premultipliedMsl}, Bytecode{smoothVertexMsl},
-                                 Bytecode{hardVertexMsl}, Bytecode{smoothMsl},        Bytecode{hardMsl}};
+            const std::array msl{Bytecode{vertexMsl},        Bytecode{fragmentMsl},     Bytecode{texturedMsl},   Bytecode{maskMsl},
+                                 Bytecode{premultipliedMsl}, Bytecode{smoothVertexMsl}, Bytecode{hardVertexMsl}, Bytecode{smoothMsl},
+                                 Bytecode{hardMsl},          Bytecode{pathMsl}};
             const auto code = msl[index];
             info.format = ShaderFormats;
 #else
-            const std::array spirv{Bytecode{vertexSpirv},     Bytecode{fragmentSpirv},      Bytecode{texturedSpirv},
-                                   Bytecode{maskSpirv},       Bytecode{premultipliedSpirv}, Bytecode{smoothVertexSpirv},
-                                   Bytecode{hardVertexSpirv}, Bytecode{smoothSpirv},        Bytecode{hardSpirv}};
+            const std::array spirv{Bytecode{vertexSpirv},        Bytecode{fragmentSpirv},     Bytecode{texturedSpirv},   Bytecode{maskSpirv},
+                                   Bytecode{premultipliedSpirv}, Bytecode{smoothVertexSpirv}, Bytecode{hardVertexSpirv}, Bytecode{smoothSpirv},
+                                   Bytecode{hardSpirv},          Bytecode{pathSpirv}};
             auto code = spirv[index];
             info.format = SDL_GPU_SHADERFORMAT_SPIRV;
 #ifdef FUNGL_HAS_DXIL
 
             if ((SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) == 0)
             {
-                const std::array dxil{Bytecode{vertexDxil},     Bytecode{fragmentDxil},      Bytecode{texturedDxil},
-                                      Bytecode{maskDxil},       Bytecode{premultipliedDxil}, Bytecode{smoothVertexDxil},
-                                      Bytecode{hardVertexDxil}, Bytecode{smoothDxil},        Bytecode{hardDxil}};
+                const std::array dxil{Bytecode{vertexDxil},        Bytecode{fragmentDxil},     Bytecode{texturedDxil},   Bytecode{maskDxil},
+                                      Bytecode{premultipliedDxil}, Bytecode{smoothVertexDxil}, Bytecode{hardVertexDxil}, Bytecode{smoothDxil},
+                                      Bytecode{hardDxil},          Bytecode{pathDxil}};
                 code = dxil[index];
                 info.format = SDL_GPU_SHADERFORMAT_DXIL;
             }
@@ -138,6 +144,7 @@ namespace fungl::detail
             info.entrypoint = names[index];
             info.stage = vertex ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT;
             info.num_uniform_buffers = vertex ? 1 : 0;
+            info.num_storage_buffers = entry == ShaderEntry::Path ? 1 : 0;
             info.num_samplers = entry == ShaderEntry::Textured || entry == ShaderEntry::Mask || entry == ShaderEntry::Premultiplied ? 1 : 0;
 
             GPUShader shader{SDL_CreateGPUShader(device, &info), {device}};
@@ -254,9 +261,15 @@ namespace fungl::detail
             return pipelines;
         }
 
-        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, ShaderTarget format, ShaderEntry entry) -> std::expected<BlendPipelines, Error>
+        struct Stages
         {
-            auto fragment = CreateShader(device, entry);
+            ShaderEntry fragment{ShaderEntry::Fill};
+            ShaderEntry vertex{ShaderEntry::Vertex};
+        };
+
+        [[nodiscard]] auto CreatePipelines(SDL_GPUDevice* device, ShaderTarget format, Stages stages) -> std::expected<BlendPipelines, Error>
+        {
+            auto fragment = CreateShader(device, stages.fragment);
 
             if (!fragment)
             {
@@ -264,15 +277,8 @@ namespace fungl::detail
             }
 
             // Render textures already include source alpha in their RGB channels.
-            const auto source = entry == ShaderEntry::Premultiplied ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_SRC_ALPHA;
-            auto vertex = ShaderEntry::Vertex;
-
-            if (entry == ShaderEntry::Smooth || entry == ShaderEntry::Hard)
-            {
-                vertex = entry == ShaderEntry::Smooth ? ShaderEntry::SmoothVertex : ShaderEntry::HardVertex;
-            }
-
-            return CreatePipelines(device, format, *fragment, source, vertex);
+            const auto source = stages.fragment == ShaderEntry::Premultiplied ? SDL_GPU_BLENDFACTOR_ONE : SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+            return CreatePipelines(device, format, *fragment, source, stages.vertex);
         }
 
         [[nodiscard]] auto InputFor(const MaterialRun* run) noexcept -> ShaderInput
@@ -301,7 +307,7 @@ namespace fungl::detail
 
     [[nodiscard]] extern auto CreateFillPipelines(SDL_GPUDevice* device, ShaderTarget format) -> std::expected<BlendPipelines, Error>
     {
-        return CreatePipelines(device, format, ShaderEntry::Fill);
+        return CreatePipelines(device, format, {.fragment = ShaderEntry::Fill});
     }
 
     // Each render target owns its pipelines, frame and upload caches.
@@ -375,6 +381,7 @@ namespace fungl::detail
             }
 
             textures_.discardUnused();
+            fills_.discardUnused();
             needsUpload_ = !frame_.empty();
         }
 
@@ -478,6 +485,7 @@ namespace fungl::detail
                 if (needsUpload_)
                 {
                     textures_ = {};
+                    fills_.clear();
                     clearBuffers();
                 }
 
@@ -606,6 +614,7 @@ namespace fungl::detail
             Frame::FragmentBinding fragment;
             SDL_GPUGraphicsPipeline* pipeline{};
             const MaterialRun* texture{};
+            const FillEdges* path{};
             const VertexBuffer* buffer{};
             const VertexBuffer* bound{};
             std::size_t offset{};
@@ -720,17 +729,25 @@ namespace fungl::detail
 
             if (shape != nullptr)
             {
-                pipeline = shape->edges.value_or(edges) == EdgeMode::Smooth ? smooth_[mode].get() : hard_[mode].get();
+                const auto& analytic = shape->path ? pathPipelines_ : shapePipelines_;
+                pipeline = shape->edges.value_or(edges) == EdgeMode::Smooth ? analytic.smooth[mode].get() : analytic.hard[mode].get();
             }
 
             if (state.pipeline != pipeline)
             {
                 state.pipeline = pipeline;
                 state.texture = nullptr;
+                state.path = nullptr;
                 SDL_BindGPUGraphicsPipeline(state.pass, pipeline);
 #ifdef FUNGL_RENDER_STATS
                 ++stats_.pipelineBinds;
 #endif
+            }
+
+            if (shape != nullptr && shape->path && state.path != shape->path.get())
+            {
+                fills_.bind(state.pass, shape->path);
+                state.path = shape->path.get();
             }
 
             if (texture != nullptr && (state.texture == nullptr || !state.texture->sameSource(*texture)))
@@ -955,32 +972,42 @@ namespace fungl::detail
             return prepareMaterials(device, commands, MaterialRuns(list));
         }
 
-        [[nodiscard]] auto prepareAnalytic(SDL_GPUDevice* device, const MaterialRun::Analytic& shape) -> std::expected<void, Error>
+        [[nodiscard]] auto prepareAnalytic(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, const MaterialRun::Analytic& shape)
+            -> std::expected<void, Error>
         {
+            auto& pipelines = shape.path ? pathPipelines_ : shapePipelines_;
+
             // Replaying an unchanged retained buffer with a new edge mode
             // skips upload, so prepare every variant the capture can use.
-            if (!smooth_.front() && shape.edges != EdgeMode::Hard)
+            if (!pipelines.smooth.front() && shape.edges != EdgeMode::Hard)
             {
-                auto created = CreatePipelines(device, target_, ShaderEntry::Smooth);
+                auto created = CreatePipelines(
+                    device, target_, {.fragment = shape.path ? ShaderEntry::Path : ShaderEntry::Smooth, .vertex = ShaderEntry::SmoothVertex});
 
                 if (!created)
                 {
                     return std::unexpected{std::move(created.error())};
                 }
 
-                smooth_ = std::move(*created);
+                pipelines.smooth = std::move(*created);
             }
 
-            if (!hard_.front() && !shape.canFill && shape.edges != EdgeMode::Smooth)
+            if (!pipelines.hard.front() && !shape.canFill && shape.edges != EdgeMode::Smooth)
             {
-                auto created = CreatePipelines(device, target_, ShaderEntry::Hard);
+                auto created = CreatePipelines(device, target_,
+                                               {.fragment = shape.path ? ShaderEntry::Path : ShaderEntry::Hard, .vertex = ShaderEntry::HardVertex});
 
                 if (!created)
                 {
                     return std::unexpected{std::move(created.error())};
                 }
 
-                hard_ = std::move(*created);
+                pipelines.hard = std::move(*created);
+            }
+
+            if (shape.path)
+            {
+                return fills_.prepare(device, commands, shape.path);
             }
 
             return {};
@@ -993,7 +1020,7 @@ namespace fungl::detail
             {
                 if (const auto* shape = run.analytic())
                 {
-                    if (auto result = prepareAnalytic(device, *shape); !result)
+                    if (auto result = prepareAnalytic(device, commands, *shape); !result)
                     {
                         return result;
                     }
@@ -1011,7 +1038,7 @@ namespace fungl::detail
                 }
 
                 const auto entry = input == ShaderInput::Text ? ShaderEntry::Mask : ShaderEntry::Textured;
-                auto created = CreatePipelines(device, target_, premultiplied ? ShaderEntry::Premultiplied : entry);
+                auto created = CreatePipelines(device, target_, {.fragment = premultiplied ? ShaderEntry::Premultiplied : entry});
 
                 if (!created)
                 {
@@ -1120,8 +1147,16 @@ namespace fungl::detail
         // Built-in pipelines use the same ShaderInput indices as custom programs.
         PipelineTable pipelines_;
         BlendPipelines premultiplied_;
-        BlendPipelines smooth_;
-        BlendPipelines hard_;
+
+        struct AnalyticPipelines
+        {
+            BlendPipelines smooth;
+            BlendPipelines hard;
+        };
+
+        AnalyticPipelines shapePipelines_;
+        AnalyticPipelines pathPipelines_;
+        FillBindings fills_;
         TextureBindings textures_;
         VertexBuffer vertices_;
         Color clearColor_{};
