@@ -573,7 +573,7 @@ namespace fungl::detail
                     {
                         const auto& view = layer.views->ranges[draw.view];
                         const auto* material = draw.material == std::dynamic_extent ? nullptr : &buffer.layout->materials[draw.material];
-                        applyView(state, view.transform);
+                        state.transform = view.transform;
                         drawRange(state, view.clip, ShaderAccess::get(view.shader), view.blend, material, draw.first, draw.end, view.edges);
                     }
 
@@ -588,7 +588,7 @@ namespace fungl::detail
                 }
                 else
                 {
-                    applyView(state, layer.transform);
+                    state.transform = layer.transform;
 #ifdef FUNGL_PAGE_CULLING
                     if (drawVisiblePages(state, layer))
                     {
@@ -618,6 +618,8 @@ namespace fungl::detail
             std::optional<ClipRect> previousClip;
             bool initialized{};
             bool visible{true};
+            bool shaderMask{};
+            Transform2D transform;
             Frame::ViewBinding view;
             Frame::FragmentBinding fragment;
             SDL_GPUGraphicsPipeline* pipeline{};
@@ -681,17 +683,34 @@ namespace fungl::detail
             }
         };
 
-        auto applyView(PassState& state, const Transform2D& view) noexcept -> void
+        auto applyView(PassState& state, const std::optional<ClipRect>& clip) noexcept -> void
         {
-            if (state.view.change(view))
+            if (state.view.change(state.transform, clip))
             {
-                const auto t = state.fit ? *state.fit * view : view;
+                const auto t = state.fit ? *state.fit * state.transform : state.transform;
                 // Reach every sample of a partially covered pixel. Otherwise
                 // MSAA would attenuate coverage a second time during resolve.
                 constexpr float rasterMargin = 0.01F;
                 const float padding = (target_.samples == SDL_GPU_SAMPLECOUNT_1 ? 0.5F : 1.0F) + rasterMargin;
                 const auto width = static_cast<float>(state.size.width);
                 const auto height = static_cast<float>(state.size.height);
+                std::array<float, 4> circle{};
+                state.shaderMask = false;
+
+                if (state.view.mask != nullptr)
+                {
+                    const auto [x, y, rx, ry] = state.root.maskPixels(*state.view.mask, state.pixels);
+                    // Fall back to double-precision chords if a float loses the
+                    // pixel center or the squared radius would underflow.
+                    constexpr double limit = 1.0 / std::numeric_limits<float>::epsilon();
+
+                    if (std::abs(x) < limit && std::abs(y) < limit && rx < limit && ry < limit && rx * rx >= std::numeric_limits<float>::min())
+                    {
+                        circle = {static_cast<float>(x), static_cast<float>(y), static_cast<float>(rx), static_cast<float>(rx / ry)};
+                        state.shaderMask = true;
+                    }
+                }
+
                 const std::array transform{2.0F / width,
                                            -2.0F / height,
                                            static_cast<float>(state.pixels.width) / width,
@@ -703,12 +722,70 @@ namespace fungl::detail
                                            t.tx,
                                            t.ty,
                                            padding,
-                                           0.0F};
+                                           0.0F,
+                                           circle[0],
+                                           circle[1],
+                                           circle[2],
+                                           circle[3]};
                 SDL_PushGPUVertexUniformData(state.commands, 0, std::data(transform), static_cast<Uint32>(std::span{transform}.size_bytes()));
 #ifdef FUNGL_RENDER_STATS
                 ++stats_.vertexPushes;
 #endif
             }
+        }
+
+        // Custom shaders have no mask input. For them and additional ancestor
+        // circles, intersect horizontal chords at pixel centers and coalesce
+        // identical rows. Disjoint scissors preserve blending and draw order.
+        static auto drawMasked(PassState& state, const ClipRect::Mask* mask, const auto& draw) noexcept -> void
+        {
+            const auto [x, y, width, height] = state.current;
+            constexpr double pixelCenter = 0.5;
+            SDL_Rect band{};
+            const auto flush = [&]
+            {
+                if (band.w > 0)
+                {
+                    SDL_SetGPUScissor(state.pass, &band);
+                    draw();
+                }
+            };
+
+            for (int row = y; row < y + height; ++row)
+            {
+                int left = x;
+                int right = x + width;
+
+                for (const auto* circle = mask; circle != nullptr && left < right; circle = circle->parent.get())
+                {
+                    const auto [cx, cy, rx, ry] = state.root.maskPixels(*circle, state.pixels);
+                    const auto dy = std::abs(row + pixelCenter - cy);
+
+                    if (dy > ry)
+                    {
+                        right = left;
+                        break;
+                    }
+
+                    const auto half = std::sqrt((ry - dy) * (ry + dy)) * (rx / ry);
+                    left = static_cast<int>(std::clamp<double>(std::ceil(cx - half - pixelCenter), left, right));
+                    right = static_cast<int>(std::clamp<double>(std::floor(cx + half - pixelCenter) + 1, left, right));
+                }
+
+                if (band.x == left && band.w == right - left)
+                {
+                    ++band.h;
+                }
+                else
+                {
+                    flush();
+                    band = {.x = left, .y = row, .w = right - left, .h = 1};
+                }
+            }
+
+            flush();
+            const SDL_Rect restore{.x = x, .y = y, .w = width, .h = height};
+            SDL_SetGPUScissor(state.pass, &restore);
         }
 
         auto drawRange(PassState& state, const std::optional<ClipRect>& clip, const BoundShader* shader, BlendMode blend, const MaterialRun* material,
@@ -718,6 +795,8 @@ namespace fungl::detail
             {
                 return;
             }
+
+            applyView(state, clip);
 
             if (shader != nullptr && state.fragment.change(*shader))
             {
@@ -757,7 +836,7 @@ namespace fungl::detail
                 if (const auto offset = paths_.bind(state.pass, shape->path))
                 {
                     const std::array<Uint32, 4> location{*offset};
-                    SDL_PushGPUFragmentUniformData(state.commands, 0, std::data(location), sizeof(location));
+                    SDL_PushGPUFragmentUniformData(state.commands, 0, std::data(location), static_cast<Uint32>(std::span{location}.size_bytes()));
                     // A later custom shader must restore its parameters in slot zero.
                     state.fragment = {};
 #ifdef FUNGL_RENDER_STATS
@@ -777,24 +856,48 @@ namespace fungl::detail
 #endif
             }
 
+            drawPrimitives(state, shape != nullptr, shader == nullptr, first, end);
+        }
+
+        auto drawPrimitives(PassState& state, bool instanced, bool builtin, std::size_t first, std::size_t end) noexcept -> void
+        {
             constexpr Uint32 verticesPerTriangle = std::tuple_size_v<Triangle>;
             // An odd number of preceding triangles is not an integral instance
             // offset. Rebase the buffer so vertex IDs always start at zero.
-            state.bind(shape != nullptr ? first : 0);
+            state.bind(instanced ? first : 0);
 
-            if (shape != nullptr)
+            const auto draw = [&]
             {
-                SDL_DrawGPUPrimitives(state.pass, 2 * verticesPerTriangle, static_cast<Uint32>((end - first) / 2), 0, 0);
+                if (instanced)
+                {
+                    SDL_DrawGPUPrimitives(state.pass, 2 * verticesPerTriangle, static_cast<Uint32>((end - first) / 2), 0, 0);
+                }
+                else
+                {
+                    const auto offset = static_cast<Uint32>(first * verticesPerTriangle);
+                    const auto count = static_cast<Uint32>((end - first) * verticesPerTriangle);
+                    SDL_DrawGPUPrimitives(state.pass, count, 1, offset, 0);
+                }
+#ifdef FUNGL_RENDER_STATS
+                ++stats_.draws;
+#endif
+            };
+
+            const auto* mask = state.view.mask;
+
+            if (state.shaderMask && builtin)
+            {
+                mask = mask->parent.get();
+            }
+
+            if (mask != nullptr)
+            {
+                drawMasked(state, mask, draw);
             }
             else
             {
-                const auto offset = static_cast<Uint32>(first * verticesPerTriangle);
-                const auto count = static_cast<Uint32>((end - first) * verticesPerTriangle);
-                SDL_DrawGPUPrimitives(state.pass, count, 1, offset, 0);
+                draw();
             }
-#ifdef FUNGL_RENDER_STATS
-            ++stats_.draws;
-#endif
         }
 
 #ifdef FUNGL_PAGE_CULLING
@@ -823,7 +926,7 @@ namespace fungl::detail
             // Empty segments leave the previous transform in place.
             if (!std::empty(SubmittedTriangles(list)))
             {
-                applyView(state, SubmittedTransform(list));
+                state.transform = SubmittedTransform(list);
                 drawBatch(state, buffer, std::size(SubmittedTriangles(list)), MaterialRuns(list), ClipRuns(list), {}, {});
             }
         }
@@ -1107,7 +1210,7 @@ namespace fungl::detail
 
                 if (!std::empty(views) && views.front().firstTriangle == first)
                 {
-                    applyView(state, views.front().transform);
+                    state.transform = views.front().transform;
                     layerClip = views.front().clip;
                     layerShader = ShaderAccess::get(views.front().shader);
                     layerBlend = views.front().blend;

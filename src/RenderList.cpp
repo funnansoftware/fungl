@@ -670,7 +670,7 @@ namespace fungl
             if (view.clip && !detail::IsFinite(*view.clip))
             {
                 schedule.errorTriangle = first.offset;
-                schedule.error = Error{.code = ErrorCode::InvalidClip, .message = "Scene viewport edges must be finite"};
+                schedule.error = Error{.code = ErrorCode::InvalidClip, .message = "Scene viewport edges and mask must be finite"};
                 break;
             }
 

@@ -815,9 +815,10 @@ namespace fungl::scene
             return valid;
         }
 
-        if (viewport && (!std::isfinite(viewport->position.x) || !std::isfinite(viewport->position.y)))
+        if (viewport
+            && (!std::isfinite(viewport->position.x) || !std::isfinite(viewport->position.y) || (viewport->mask && !viewport->mask->finite())))
         {
-            return std::unexpected{Error{.code = ErrorCode::InvalidClip, .message = "Scene::setViewport requires a finite position"}};
+            return std::unexpected{Error{.code = ErrorCode::InvalidClip, .message = "Scene::setViewport requires a finite position and mask"}};
         }
 
         const auto& node = state_->nodes[group.slot_];

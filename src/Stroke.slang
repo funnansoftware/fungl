@@ -118,5 +118,6 @@ AnalyticInputs projectStroke(Quad quad, uint index, bool pad)
     output.handles = handles;
     output.path = float3(quad.witness.zw, pad ? 1.0 : 0.0);
     output.localBasis = quad.axis.x * local + quad.axis.y * float4(-local.zw, local.xy);
+    output.mask = viewportMask;
     return output;
 }

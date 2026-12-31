@@ -302,6 +302,10 @@ auto Draw(fungl::Window& window, const fungl::scene::Scene& scene, fungl::Point 
   It resets inherited placement and camera, then applies the group's local
   transform and camera. Ancestor clips and visibility still apply. Assigning
   the two fields in either order produces the same view.
+- A [circular mask](../README.md#circular-viewport-masks) is relative to
+  the viewport's unclipped origin. Child viewports intersect all inherited
+  rectangles and circles. To remove only the local mask, pass the same
+  viewport with `mask` set to `std::nullopt`.
 - `NodeInfo::worldTransform` describes placement inside the nearest viewport.
   The view depends on the draw. `window.viewMapping()` describes the window
   stack and cannot select a group inside a submitted scene. For an interactive
@@ -325,6 +329,8 @@ logical sibling order even for optimized groups. Keep overlapping layers
 in painter order when visual stacking matters.
 
 The query follows inherited cameras and intersected viewport clips.
+A pointer on a circle's rim counts if it also lies inside every other
+clip. A clipped part of a symbol lets a pick reach a leaf behind it.
 It uses [ViewMapping::toLocal](../src/ViewMapping.cpp) and the inverse
 world transform before checking the half-open local box. A pointer on
 the left or top edge counts. A pointer on the right or bottom edge does
@@ -513,7 +519,7 @@ keeps the state it captured.
   IDs with `InvalidOperation` and validate local views immediately. Errors in
   composed views are reported in visible painter order at `display()`.
   Nonfinite transform or camera values and nonpositive camera zoom produce
-  `ErrorCode::InvalidTransform`. Nonfinite viewport edges produce
+  `ErrorCode::InvalidTransform`. Nonfinite viewport edges or mask parameters produce
   `ErrorCode::InvalidClip`. Finite shear, reflection and singular object
   matrices are valid. `display()` reports the first error in draw order.
   A rejected retained draw still seals the current segment if recording
@@ -629,7 +635,7 @@ An edit returning an error makes no change of its own.
 | Default, stale or foreign node ID, including a parent or sibling target | `ErrorCode::InvalidNodeId` |
 | Child of a leaf, view or render order on a leaf, invalid render order, geometry update of a group, non-sibling ordering target, cycle or forbidden root edit | `ErrorCode::InvalidOperation` |
 | Nonfinite local or composed transform, nonfinite camera pose or nonpositive zoom | `ErrorCode::InvalidTransform` |
-| Nonfinite viewport position | `ErrorCode::InvalidClip` |
+| Nonfinite viewport position, mask center or radius | `ErrorCode::InvalidClip` |
 | Blend mode outside `BlendMode` | `ErrorCode::InvalidBlendMode` |
 | Text preparation during add | Keep the leaf. `display()` reports the error if that capture is visible in the submitted frame. |
 | Text preparation during update | Forward the original error immediately and keep the previous capture. |
@@ -771,6 +777,14 @@ view. At submission it resolves the groups against the draw state and maps
 those IDs to triangle offsets in the current layout. Adjacent ranges with
 identical transforms, clips, shader bindings and blend modes merge. A texture run can cross a view boundary
 and a view can span multiple texture runs. Both use one retained vertex stream.
+
+The [renderer](../src/TriangleRenderer.cpp) fits the innermost circle to
+the target in physical pixels. Built-in shaders test that circle in the
+fragment stage. For additional circles, or all circles with a custom shader,
+the renderer intersects each row with the circles and combines identical
+rows into scissor rectangles. These rectangles never overlap, so a translucent
+symbol blends once. Each rectangle adds a draw per material. Prefer a
+single circular mask around the panel when possible.
 
 The list caches two resolved schedules so two alternating views can reuse them.
 Each queued layer owns its schedule. Editing a camera, changing a shader or blend mode, or

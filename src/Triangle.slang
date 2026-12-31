@@ -7,6 +7,7 @@ cbuffer WindowTransform : register(b0, space1)
     float4 linear;
     float2 translation;
     float coveragePadding;
+    float4 viewportMask;
 };
 
 float4 clipPosition(float2 mapped)
@@ -25,6 +26,8 @@ struct Interpolants
     float4 position : SV_Position;
     float4 color : COLOR0;
     float2 texCoord : TEXCOORD0;
+    // A separate semantic keeps TEXCOORD0 at WGSL location 1 for custom fragments.
+    nointerpolation float4 mask : VIEWPORT0;
 };
 
 [shader("vertex")]
@@ -35,12 +38,14 @@ Interpolants vertexMain(float2 position : TEXCOORD0, float4 color : TEXCOORD1, f
     output.position = clipPosition(mapped);
     output.color = color;
     output.texCoord = texCoord;
+    output.mask = viewportMask;
     return output;
 }
 
 [shader("fragment")]
 float4 fragmentMain(Interpolants input) : SV_Target0
 {
+    clipViewport(input.position.xy, input.mask);
     return input.color;
 }
 
@@ -93,7 +98,10 @@ float4 sampleTexels(float2 texCoord)
 [shader("fragment")]
 float4 texturedMain(Interpolants input) : SV_Target0
 {
-    return input.color * sampleTexels(input.texCoord);
+    // Sample before discarding so the texture derivatives stay well defined.
+    float4 texel = sampleTexels(input.texCoord);
+    clipViewport(input.position.xy, input.mask);
+    return input.color * texel;
 }
 
 // A rendered texture already includes coverage. Only the tint's alpha still
@@ -102,13 +110,17 @@ float4 texturedMain(Interpolants input) : SV_Target0
 float4 premultipliedMain(Interpolants input) : SV_Target0
 {
     float4 tint = float4(input.color.rgb * input.color.a, input.color.a);
-    return tint * sampleTexels(input.texCoord);
+    float4 texel = sampleTexels(input.texCoord);
+    clipViewport(input.position.xy, input.mask);
+    return tint * texel;
 }
 
 // Text uses the red channel of a single-channel coverage mask as alpha.
 [shader("fragment")]
 float4 maskMain(Interpolants input) : SV_Target0
 {
-    return input.color * float4(1.0, 1.0, 1.0, sampleTexels(input.texCoord).r);
+    float coverage = sampleTexels(input.texCoord).r;
+    clipViewport(input.position.xy, input.mask);
+    return input.color * float4(1.0, 1.0, 1.0, coverage);
 }
 #endif

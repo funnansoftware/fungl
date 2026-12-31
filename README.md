@@ -2249,6 +2249,39 @@ local transforms together. If any edit fails, the entire scene stays unchanged.
 Use [group cameras and viewports](docs/scene-graph.md#inherited-cameras-and-viewports)
 to draw a scrolling world, a clipped minimap and a fixed HUD in one scene.
 
+### Circular viewport masks
+
+Set [`Viewport::mask`](src/Viewport.ixx) to clip an instrument to a circle.
+The center and radius use logical units relative to the pane's top-left
+corner. The mask stays in place as the camera pans, rotates or zooms.
+
+```cpp
+constexpr fungl::Viewport radar{
+    .position = {32, 16},
+    .size = {320, 240},
+    .mask = fungl::CircleMask{.center = {160, 120}, .radius = 112},
+};
+
+{
+    const fungl::RenderScope panel{*window, {.viewport = radar, .edges = fungl::EdgeMode::Smooth}};
+    window->draw(rangeRings);
+    window->draw(sweep);
+    window->draw(tracks);
+}
+```
+
+Only the part inside the viewport rectangle and every enclosing mask
+is visible. A track crossing the rim stays pickable on the inside. The
+mask includes pixel centers on the rim and excludes those outside it.
+`EdgeMode::Smooth` smooths the shapes within the panel. The mask itself
+uses a hard boundary.
+
+Save `window->viewMapping()` inside the scope to map pointer positions
+with the same clip. For a scene group, pass `radar` to
+[`scene.setViewport`](docs/scene-graph.md#inherited-cameras-and-viewports).
+`scene.pick()` applies the group's mask before testing its children.
+Omit `mask` for a rectangular pane. A zero or negative radius clips everything.
+
 ### Scene picking and bounds
 
 Use `Scene::pick()` to find the frontmost visible leaf under a pointer.
@@ -2376,8 +2409,9 @@ check `result.error().code` for a [fungl error code](src/Error.ixx) and
 returns a zero size and polling and presenting do nothing.
 
 An invalid camera or nonfinite object transform produces `InvalidTransform`.
-Zoom must be finite and positive. A nonfinite viewport edge produces
-`InvalidClip`. A blend mode outside `BlendMode` produces `InvalidBlendMode`.
+Zoom must be finite and positive. A nonfinite viewport edge, mask center
+or radius produces `InvalidClip`. A blend mode outside `BlendMode` produces
+`InvalidBlendMode`.
 Drawing reports these errors through `display()`. An empty pane
 clips all pixels and still runs drawable callbacks.
 

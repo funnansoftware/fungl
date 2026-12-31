@@ -8,6 +8,7 @@ namespace
 {
     using fungl::Bounds;
     using fungl::Camera;
+    using fungl::CircleMask;
     using fungl::ErrorCode;
     using fungl::Point;
     using fungl::ShaderBinding;
@@ -306,6 +307,62 @@ UNIT_TEST(Scene, NestedViewportRestartsASingularParentButKeepsItsClip)
     ExpectPick(scene.pick({.x = clipped.left, .y = clipped.top}, larger, view), *leaf, localCorner);
     EXPECT_FALSE(scene.pick({.x = 31, .y = 36}, larger, view));
     EXPECT_FALSE(scene.pick({.x = 72, .y = 36}, larger, view));
+}
+
+UNIT_TEST(Scene, CircleMaskKeepsPartialSymbolsAndPassesClippedHitsToTheLayerBehind)
+{
+    Scene scene;
+    const ViewMapping view{Canvas};
+    const auto background = scene.add(scene.root(), fungl::Rectangle{.size = Canvas});
+    const auto pane = scene.addGroup(scene.root());
+    ASSERT_TRUE(background && pane);
+    constexpr Viewport radar{
+        .position = {.x = 10, .y = 20}, .size = {.width = 60, .height = 40}, .mask = CircleMask{.center = {.x = 25, .y = 20}, .radius = 15}};
+    ASSERT_TRUE(scene.setViewport(*pane, radar));
+    const auto symbol = scene.add(*pane, Box);
+    const auto corner = scene.add(*pane, fungl::Rectangle{.position = {.x = 10, .y = 5}, .size = {.width = 3, .height = 3}});
+    ASSERT_TRUE(symbol && corner);
+    ASSERT_TRUE(scene.setTransform(*symbol, {.tx = 35, .ty = 15}));
+
+    // The symbol extends past the rim at (50, 40). The small corner lies entirely outside the disk.
+    EXPECT_EQ(scene.localBounds(*symbol), Box.bounds());
+    const auto visible = scene.bounds(*symbol, Canvas, view);
+    ASSERT_TRUE(visible);
+    EXPECT_TRUE(visible->encloses({.left = 45, .top = 36, .right = 49, .bottom = 44}));
+    EXPECT_EQ(scene.bounds(*corner, Canvas, view), Bounds{});
+    EXPECT_EQ(scene.bounds(*pane, Canvas, view), *visible);
+    constexpr Point inside{.x = 49, .y = 40};
+    constexpr Point rim{.x = 50, .y = 40};
+    constexpr Point outside{.x = 51, .y = 40};
+    constexpr Point clipped{.x = 21, .y = 26};
+    constexpr Point origin{.x = 45, .y = 35};
+    EXPECT_TRUE(visible->contains(rim));
+    ExpectPick(scene.pick(inside, Canvas, view), *symbol, inside - origin);
+    ExpectPick(scene.pick(rim, Canvas, view), *symbol, rim - origin);
+    ExpectPick(scene.pick(outside, Canvas, view), *background, outside);
+    ExpectPick(scene.pick(clipped, Canvas, view), *background, clipped);
+
+    ASSERT_TRUE(scene.setViewport(*pane, Viewport{.position = radar.position, .size = radar.size}));
+    ExpectPick(scene.pick(outside, Canvas, view), *symbol, outside - origin);
+    ExpectPick(scene.pick(clipped, Canvas, view), *corner);
+}
+
+UNIT_TEST(Scene, NonpositiveCircleRadiusClipsTheEntireGroupIncludingTheCenter)
+{
+    Scene scene;
+    const ViewMapping view{Canvas};
+    const auto root = scene.root();
+    ASSERT_TRUE(scene.add(root, Box));
+    constexpr Point center{.x = 10, .y = 5};
+
+    for (const auto radius : {0.0F, -1.0F})
+    {
+        const Viewport pane{.size = Canvas, .mask = CircleMask{.center = center, .radius = radius}};
+        ASSERT_TRUE(scene.setViewport(root, pane));
+        ExpectLocalView(scene, root, pane, {});
+        EXPECT_FALSE(scene.pick(center, Canvas, view));
+        EXPECT_EQ(scene.bounds(root, Canvas, view), Bounds{});
+    }
 }
 
 UNIT_TEST(Scene, PicksThroughACameraOnlyGroupAndReturnsToTheOuterView)
@@ -849,6 +906,13 @@ UNIT_TEST(Scene, InvalidViewEditsPreserveThePreviousOverridesAndEmptyPanesAreVal
          {Viewport{.position = {.x = nan, .y = 0}}, Viewport{.position = {.x = 0, .y = infinity}, .size = {.width = 10, .height = 10}}})
     {
         ExpectError(scene.setViewport(root, pane), ErrorCode::InvalidClip);
+        ExpectLocalView(scene, root, Inset, Follow);
+    }
+
+    for (const auto mask : {CircleMask{.center = {.x = nan}, .radius = 10}, CircleMask{.center = {.y = infinity}, .radius = 10},
+                            CircleMask{.radius = nan}, CircleMask{.radius = -infinity}})
+    {
+        ExpectError(scene.setViewport(root, Viewport{.size = Canvas, .mask = mask}), ErrorCode::InvalidClip);
         ExpectLocalView(scene, root, Inset, Follow);
     }
 

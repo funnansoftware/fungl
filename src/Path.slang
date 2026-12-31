@@ -79,6 +79,7 @@ float4 sampleGradient(uint index, float2 point)
 [shader("fragment")]
 float4 pathMain(AnalyticInputs input) : SV_Target0
 {
+    clipViewport(input.position.xy, input.mask);
     bool fill = input.style.x == fillKind;
     float coverage;
 

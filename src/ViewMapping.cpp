@@ -41,7 +41,7 @@ namespace fungl::detail
         return {.xx = scale, .yy = scale, .tx = static_cast<float>(x_ / denominator_), .ty = static_cast<float>(y_ / denominator_)};
     }
 
-    auto RootMapping::scissor(std::optional<ClipRect> clip, Size pixels) const noexcept -> std::array<int, 4>
+    auto RootMapping::scissor(const std::optional<ClipRect>& clip, Size pixels) const noexcept -> std::array<int, 4>
     {
         if (!Positive(window_) || !Positive(extent_) || !Positive(pixels) || (clip && !IsFinite(*clip)))
         {
@@ -79,6 +79,20 @@ namespace fungl::detail
         return {left, top, std::max(right - left, 0), std::max(bottom - top, 0)};
     }
 
+    auto RootMapping::maskPixels(const ClipRect::Mask& mask, Size pixels) const noexcept -> std::array<double, 4>
+    {
+        if (!Positive(window_) || !Positive(extent_) || !Positive(pixels))
+        {
+            return {};
+        }
+
+        // A circle in window units can have different horizontal and vertical pixel radii.
+        const auto width = denominator_ * window_.width;
+        const auto height = denominator_ * window_.height;
+        return {((mask.x * numerator_) + x_) * pixels.width / width, ((mask.y * numerator_) + y_) * pixels.height / height,
+                mask.radius * numerator_ * pixels.width / width, mask.radius * numerator_ * pixels.height / height};
+    }
+
     auto RootMapping::toRoot(Point point, const std::optional<ClipRect>& clip) const noexcept -> std::optional<Point>
     {
         if (!Positive(window_) || !Positive(extent_) || !std::isfinite(point.x) || !std::isfinite(point.y))
@@ -94,9 +108,20 @@ namespace fungl::detail
             return std::nullopt;
         }
 
-        if (clip && (!IsFinite(*clip) || x < clip->left || y < clip->top || x >= clip->right || y >= clip->bottom))
+        if (clip)
         {
-            return std::nullopt;
+            if (!IsFinite(*clip) || x < clip->left || y < clip->top || x >= clip->right || y >= clip->bottom)
+            {
+                return std::nullopt;
+            }
+
+            for (const auto* mask = clip->mask.get(); mask != nullptr; mask = mask->parent.get())
+            {
+                if (std::hypot(x - mask->x, y - mask->y) > mask->radius)
+                {
+                    return std::nullopt;
+                }
+            }
         }
 
         return Point{.x = static_cast<float>(x), .y = static_cast<float>(y)};
@@ -112,20 +137,52 @@ namespace fungl::detail
         // Clip before fitting. Even a finite offscreen coordinate can overflow when scaled.
         const double width = extent_.width;
         const double height = extent_.height;
-        const auto pane = clip.value_or(ClipRect{.right = width, .bottom = height});
-        const auto left = std::max<double>({0, pane.left, bounds.left});
-        const auto top = std::max<double>({0, pane.top, bounds.top});
-        const auto right = std::min<double>({width, pane.right, bounds.right});
-        const auto bottom = std::min<double>({height, pane.bottom, bounds.bottom});
+        const ClipRect root{.right = width, .bottom = height};
+        const auto& pane = clip ? *clip : root;
+        auto left = std::max<double>({0, pane.left, bounds.left});
+        auto top = std::max<double>({0, pane.top, bounds.top});
+        const auto rightLimit = std::min<double>({width, pane.right, bounds.right});
+        const auto bottomLimit = std::min<double>({height, pane.bottom, bounds.bottom});
+        auto right = rightLimit;
+        auto bottom = bottomLimit;
 
         if (right <= left || bottom <= top)
         {
             return {};
         }
 
+        // The widest chord across each axis is at the nearest point to the center.
+        for (const auto* mask = pane.mask.get(); mask != nullptr; mask = mask->parent.get())
+        {
+            const auto dx = std::max({left - mask->x, mask->x - right, 0.0});
+            const auto dy = std::max({top - mask->y, mask->y - bottom, 0.0});
+            const auto radius = mask->radius;
+
+            if (std::hypot(dx, dy) > radius)
+            {
+                return {};
+            }
+
+            const auto halfWidth = std::sqrt((radius - dy) * (radius + dy));
+            const auto halfHeight = std::sqrt((radius - dx) * (radius + dx));
+            left = std::max(left, mask->x - halfWidth);
+            right = std::min(right, mask->x + halfWidth);
+            top = std::max(top, mask->y - halfHeight);
+            bottom = std::min(bottom, mask->y + halfHeight);
+        }
+
         const auto horizontal = [&](double x) { return static_cast<float>(((x * numerator_) + x_) / denominator_); };
         const auto vertical = [&](double y) { return static_cast<float>(((y * numerator_) + y_) / denominator_); };
-        const Bounds result{.left = horizontal(left), .top = vertical(top), .right = horizontal(right), .bottom = vertical(bottom)};
+        Bounds result{.left = horizontal(left), .top = vertical(top), .right = horizontal(right), .bottom = vertical(bottom)};
+
+        // A circle includes its rim, even at a single tangent point. Advance the
+        // half-open edges one float toward the original box, never beyond it.
+        if (pane.mask)
+        {
+            result.right = std::nextafter(result.right, horizontal(rightLimit));
+            result.bottom = std::nextafter(result.bottom, vertical(bottomLimit));
+        }
+
         return result.empty() ? Bounds{} : result;
     }
 
@@ -151,7 +208,7 @@ namespace fungl
     {
     }
 
-    auto ViewMapping::nested(RenderState state) const noexcept -> ViewMapping
+    auto ViewMapping::nested(RenderState state) const -> ViewMapping
     {
         // Keep the factors separate so a replacement camera preserves the model.
         const detail::ResolvedState parent{

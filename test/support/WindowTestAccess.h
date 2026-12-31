@@ -58,9 +58,8 @@ namespace test
     // Bytes in the staging buffers for large and small updates.
     extern "C++" [[nodiscard]] auto StagingBytes(const fungl::Texture& texture) -> std::array<std::size_t, 2>;
     extern "C++" [[nodiscard]] auto ResolveMapping(fungl::Size windowSize, std::optional<fungl::Size> logicalSize,
-                                                   std::initializer_list<fungl::RenderState> states = {}) noexcept -> fungl::ViewMapping;
+                                                   std::initializer_list<fungl::RenderState> states = {}) -> fungl::ViewMapping;
     extern "C++" [[nodiscard]] auto PresentWait(std::chrono::nanoseconds elapsed, float refreshRate) noexcept -> std::chrono::nanoseconds;
     extern "C++" [[nodiscard]] auto MapRoot(fungl::Size windowSize, std::optional<fungl::Size> logicalSize, fungl::Size pixels,
-                                            std::optional<fungl::Viewport> viewport = {}) noexcept
-        -> std::pair<fungl::Transform2D, std::array<int, 4>>;
+                                            std::optional<fungl::Viewport> viewport = {}) -> std::pair<fungl::Transform2D, std::array<int, 4>>;
 }

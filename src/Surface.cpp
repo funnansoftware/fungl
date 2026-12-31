@@ -120,8 +120,9 @@ namespace fungl
                 return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_GetWindowSize");
             }
 
-            // A responsive root can change under a long-lived scope. Rebuild
-            // only the active stack. Previously submitted draws own their views.
+            // A responsive root can change under a long-lived scope. The first
+            // viewport resets placement and camera and fixes its own extent.
+            // Its clip is independent of the root until presentation.
             const auto extent = logicalSize.value_or(dimensions);
 
             if (extent != root.extent && extent.width > 0 && extent.height > 0)
@@ -131,6 +132,11 @@ namespace fungl
 
                 for (auto& entry : states)
                 {
+                    if (entry.local.viewport)
+                    {
+                        break;
+                    }
+
                     entry.resolved = detail::ResolveState(*parent, entry.local);
                     parent = &entry.resolved;
                 }

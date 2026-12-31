@@ -65,6 +65,36 @@ GPU_TEST(Shader, CustomFillAcceptsHardMeshesAndRejectsAnalyticCoverage)
     EXPECT_EQ(rejected.error().code, fungl::ErrorCode::IncompatibleShader);
 }
 
+GPU_TEST(Shader, CircularViewportClipsCustomFragmentsOnceAndRestoresTheScissor)
+{
+    constexpr fungl::Size size{.width = 16, .height = 12};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    const auto shader = test::CreateEffect(*target, true);
+    ASSERT_TRUE(shader) << shader.error().message;
+    constexpr std::array green{0.0F, 1.0F, 0.0F, 0.5F};
+    const auto binding = shader->bind(std::as_bytes(std::span{green}));
+    ASSERT_TRUE(binding) << binding.error().message;
+    constexpr fungl::Viewport pane{.size = size, .mask = fungl::CircleMask{.center = {.x = 7.5F, .y = 5.5F}, .radius = 5}};
+    target->draw(fungl::Rectangle{.size = size}, {.viewport = pane, .shader = *binding});
+    target->draw(fungl::Rectangle{.size = {.width = 1, .height = 1}, .color = {.r = 1}});
+    ASSERT_TRUE(target->display());
+    const auto frame = target->capture();
+    ASSERT_TRUE(frame) << frame.error().message;
+
+    for (int y = 0; y < size.height; ++y)
+    {
+        for (int x = 0; x < size.width; ++x)
+        {
+            const auto pixel = frame->getPixel(x, y);
+            ASSERT_TRUE(pixel);
+            const bool inside = ((x - 7) * (x - 7)) + ((y - 5) * (y - 5)) <= 25;
+            EXPECT_EQ(pixel->r, x == 0 && y == 0 ? 255 : 0);
+            EXPECT_NEAR(pixel->g, inside ? 128 : 0, 1);
+        }
+    }
+}
+
 GPU_TEST(Shader, SceneBindingSurvivesClosingTheWindowThatCreatedIt)
 {
     fungl::scene::Scene scene;

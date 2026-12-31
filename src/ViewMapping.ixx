@@ -25,7 +25,8 @@ namespace fungl::detail
         RootMapping(Size windowSize, std::optional<Size> logicalSize) noexcept;
 
         [[nodiscard]] auto transform() const noexcept -> Transform2D;
-        [[nodiscard]] auto scissor(std::optional<ClipRect> clip, Size pixels) const noexcept -> std::array<int, 4>;
+        [[nodiscard]] auto scissor(const std::optional<ClipRect>& clip, Size pixels) const noexcept -> std::array<int, 4>;
+        [[nodiscard]] auto maskPixels(const ClipRect::Mask& mask, Size pixels) const noexcept -> std::array<double, 4>;
         [[nodiscard]] auto toRoot(Point point, const std::optional<ClipRect>& clip) const noexcept -> std::optional<Point>;
         [[nodiscard]] auto toWindow(Bounds bounds, const std::optional<ClipRect>& clip) const noexcept -> Bounds;
 
@@ -59,7 +60,7 @@ export namespace fungl
         [[nodiscard]] auto toLocal(Point point, Size currentWindowSize) const noexcept -> std::optional<Point>;
 
         // Follow the same placement, viewport and camera rules as a nested RenderScope.
-        [[nodiscard]] auto nested(RenderState state) const noexcept -> ViewMapping;
+        [[nodiscard]] auto nested(RenderState state) const -> ViewMapping;
         // Enclose the transformed corners in window units and clip to the visible view.
         [[nodiscard]] auto toWindow(Bounds box, Size currentWindowSize, Transform2D transform = {}) const noexcept -> Bounds;
 
