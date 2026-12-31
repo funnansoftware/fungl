@@ -24,6 +24,8 @@ export namespace fungl
         Point position{};
         Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F};
         int scale{1};
+        // Mask texels per unscaled font unit. The built-in bitmap atlas stays fixed.
+        float rasterScale{1.0F};
         TextLayoutOptions layoutOptions{};
         // NOLINTEND(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
 

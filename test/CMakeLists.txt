@@ -17,6 +17,7 @@ add_executable(fungl-tests
     Event.test.cpp
     FillRendering.test.cpp
     GradientRendering.test.cpp
+    TextScaleRendering.test.cpp
     support/TriangleWithBase.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp"
 )

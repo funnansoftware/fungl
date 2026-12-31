@@ -111,7 +111,7 @@ namespace fungl::detail
         // A reused mask may have moved to another row or acquired a different alignment.
         std::unordered_map<std::string_view, const Line*> cached;
 
-        if (font != nullptr && previous != nullptr
+        if (font != nullptr && previous != nullptr && previous->rasterScale == rasterScale
             && (std::size(previous->lines) > 1 || options != previous->options || source.find_first_of("\r\n") != std::string::npos))
         {
             cached.reserve(std::size(previous->lines));
@@ -131,7 +131,7 @@ namespace fungl::detail
                 line = *found->second;
                 line.content = content;
                 line.top = top;
-                return Size{.width = line.rect.width, .height = line.rect.height};
+                return line.size;
             }
 
             const auto measured = font != nullptr ? MeasureLine(font, content) : MeasureBitmap(content);
@@ -143,7 +143,7 @@ namespace fungl::detail
 
             line.content = content;
             line.top = top;
-            line.rect = {.width = measured->width, .height = measured->height};
+            line.size = *measured;
             return measured;
         };
         auto bounds = LayoutLines(source, font, options, append);
@@ -157,7 +157,7 @@ namespace fungl::detail
 
         for (auto& line : lines)
         {
-            line.left = Align(size.width - line.rect.width, options.alignment);
+            line.left = Align(size.width - line.size.width, options.alignment);
         }
 
         return {};
@@ -184,14 +184,14 @@ namespace fungl::detail
 
         for (const auto& line : lines)
         {
-            auto carets = font != nullptr ? FontStops(font, line.content, line.rect.width) : FixedStops(line.content, BitmapFont::Advance);
+            auto carets = font != nullptr ? FontStops(font, line.content, line.size.width) : FixedStops(line.content, BitmapFont::Advance);
 
             if (!carets)
             {
                 return std::unexpected{std::move(carets.error())};
             }
 
-            if (carets->stops.back() > limit || line.rect.height > limit)
+            if (carets->stops.back() > limit || line.size.height > limit)
             {
                 return TextTooLarge();
             }
@@ -209,7 +209,7 @@ namespace fungl::detail
             result.lines_.push_back({.start = offset,
                                      .length = length,
                                      .position = position,
-                                     .size = {.width = line.rect.width * scale, .height = line.rect.height * scale},
+                                     .size = {.width = line.size.width * scale, .height = line.size.height * scale},
                                      .baseline = position.y + (static_cast<float>(ascent + carets->top) * static_cast<float>(scale))});
             result.stops_.push_back(std::move(carets->stops));
             offset += length;

@@ -14,6 +14,16 @@ import :text_lines;
 
 namespace fungl
 {
+    namespace
+    {
+        [[nodiscard]] auto ValidFontSize(float size) noexcept -> bool
+        {
+            // SDL_ttf stores the point size in fixed-point units.
+            constexpr int unitsPerPoint = 64;
+            return size > 0 && std::isfinite(size) && double{size} * unitsPerPoint <= std::numeric_limits<int>::max();
+        }
+    }
+
     Font::Font(std::shared_ptr<Face> face) noexcept : face_{std::move(face)}
     {
     }
@@ -57,10 +67,7 @@ namespace fungl
 
     auto Font::fromStream(std::shared_ptr<Face> face, float size) -> std::expected<Font, Error>
     {
-        // SDL_ttf stores the point size in fixed-point units.
-        constexpr int unitsPerPoint = 64;
-
-        if (size <= 0 || !std::isfinite(size) || double{size} * unitsPerPoint > std::numeric_limits<int>::max())
+        if (!ValidFontSize(size))
         {
             return std::unexpected{Error{.code = ErrorCode::FontLoadFailed, .message = "Invalid font size"}};
         }
@@ -80,6 +87,40 @@ namespace fungl
         }
 
         return Font{std::move(face)};
+    }
+
+    auto Font::Face::rasterFont(float scale) -> std::expected<TTF_Font*, Error>
+    {
+        if (scale == 1 || !TTF_FontIsScalable(handle.get()))
+        {
+            return handle.get();
+        }
+
+        const float size = TTF_GetFontSize(handle.get()) * scale;
+
+        if (!ValidFontSize(size))
+        {
+            return detail::TextTooLarge();
+        }
+
+        // Keep the original face and its glyph cache at the layout size. Labels
+        // at the same density can share the second cache across edits.
+        if (!scaled)
+        {
+            scaled.reset(TTF_CopyFont(handle.get()));
+
+            if (!scaled)
+            {
+                return detail::SDLError(ErrorCode::TextRenderingFailed, "TTF_CopyFont");
+            }
+        }
+
+        if (!TTF_SetFontSize(scaled.get(), size))
+        {
+            return detail::SDLError(ErrorCode::TextRenderingFailed, "TTF_SetFontSize");
+        }
+
+        return scaled.get();
     }
 
     auto Font::measure(std::string_view utf8, TextLayoutOptions options) const -> std::expected<Size, Error>

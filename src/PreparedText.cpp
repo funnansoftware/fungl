@@ -30,6 +30,7 @@ namespace fungl::detail
             std::string_view content;
             int left{};
             int top{};
+            Size size{}; // Logical extent before Text::scale.
             TextureRect rect{};
             std::shared_ptr<const TextMask> mask;
             bool visible{};
@@ -38,11 +39,12 @@ namespace fungl::detail
         // The line views always point into this layout's own immutable source.
         std::string source;
         TextLayoutOptions options;
+        float rasterScale{1.0F};
         Size size{};
         std::vector<Glyph> glyphs;
         std::vector<Line> lines;
 
-        PreparedText(std::string_view text, TextLayoutOptions settings) : source{text}, options{settings}
+        PreparedText(std::string_view text, TextLayoutOptions settings, float density = 1.0F) : source{text}, options{settings}, rasterScale{density}
         {
         }
 
@@ -58,6 +60,7 @@ namespace fungl::detail
 
     private:
         auto loadBitmap() -> void;
+        [[nodiscard]] auto measureMasks(TTF_Font* font) -> std::expected<void, Error>;
         [[nodiscard]] static auto renderLine(TTF_Font* font, Line& line, TextMask& mask) -> std::expected<void, Error>;
     };
 }
