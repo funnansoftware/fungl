@@ -1508,6 +1508,14 @@ spans all contours, curves and dashes, even with a fixed pixel width.
   Use finite coordinates and a positive, representable axis length or radius.
   Invalid styles return `InvalidFill` or `InvalidStroke` at creation.
 
+### Measuring path updates
+
+The [path benchmark](docs/path-benchmark.md) measures how much it costs
+to move a retained contact, replace it with a prepared path or rebuild it.
+It draws smooth primitives and tessellated paths side by side, then checks
+both against the same reference. Build `fungl-path-benchmark` with the
+native static test build. Pass `--check` to run just the image comparisons.
+
 ### Smooth circles, ellipses and arcs
 
 Set `edges` on a shape, a draw or a whole instrument. A smooth circle or

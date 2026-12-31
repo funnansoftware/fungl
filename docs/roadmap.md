@@ -151,7 +151,7 @@ to decide which drawing and layout features belong in fungl.
    - [x] Compare the [panel and smooth lines](instrument-antialiasing.md) on Metal
      and WebGPU with the Direct3D 12 and Vulkan results.
    - [ ] Choose a default edge mode across backends.
-3. [ ] **Vector paths.**
+3. [x] **Vector paths.**
    - [x] Add [reusable stroked paths](../README.md#reusable-stroked-paths)
      in the optional `fungl.vector` module. Share symbol geometry across tracks.
      [Test](../test/StrokeRendering.test.cpp) caps, joins, translucent seams,
@@ -170,8 +170,9 @@ to decide which drawing and layout features belong in fungl.
      and strokes. [Test](../test/GradientRendering.test.cpp) color stops,
      transparency, transformed dashes and retained edits on Direct3D 12
      and Vulkan.
-   - [ ] Measure the cost of updating paths. Compare analytic primitives
-     with tessellated paths in the same frame.
+   - [x] [Measure path updates](path-benchmark.md) for retained, prebuilt
+     and rebuilt geometry. Compare analytic primitives with tessellated
+     paths in the same frame on Direct3D 12 and Vulkan.
 4. [ ] **Clipping and masks.** Clip a sweep, range rings and moving tracks to a
    circular scope inside a rectangular viewport. Match pointer hit tests to
    the visible mask, including nested clips and partially visible symbols.
