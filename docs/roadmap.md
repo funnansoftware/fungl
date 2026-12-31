@@ -1,13 +1,11 @@
 # fungl development roadmap
 
-**Current game priority** — Build the [instrument display benchmark](instrument-antialiasing.md)
-with `--target fungl-aa-benchmark`. Use its moving radar scope and pitch ladder
-to guide [instrument rendering and layout](#instrument-rendering-and-layout).
-[Smooth lines](../README.md#line-edges-widths-and-caps),
-[curves](../README.md#smooth-circles-ellipses-and-arcs) and
-[reusable stroked paths](../README.md#reusable-stroked-paths) are available now.
-The [four-backend comparison](instrument-antialiasing.md#completed-frame-time)
-is complete. The default edge mode remains an open decision.
+**Current game priority** — Add clipping and masks for
+[cockpit instruments](#instrument-rendering-and-layout). Use the radar
+scope from the [instrument benchmark](instrument-antialiasing.md)
+(`--target fungl-aa-benchmark`) to check that drawing and pointer hit
+tests agree at the circular boundary. Keep `EdgeMode::Hard` as the library
+default and set `EdgeMode::Smooth` on each [panel's `RenderScope`](../README.md#line-edges-widths-and-caps).
 
 **Next game checks** — Try [Scene Editor gestures](#controls-and-animation)
 on a physical touchscreen and check gamepad and audio behavior in
@@ -139,7 +137,7 @@ to decide which drawing and layout features belong in fungl.
    shader coverage and 2×2 supersampling on Direct3D 12, Vulkan, Metal and
    WebGPU. Measure completed frame time, edge error and error in the change
    between frames at 1080p, 1440p and 4K. Keep image readback outside the timing loop.
-2. [ ] **Smooth instrument primitives.**
+2. [x] **Smooth instrument primitives.**
    - [x] Implement [analytic lines](../README.md#line-edges-widths-and-caps)
      with inherited edge settings, local and physical pixel widths, and flat,
      square and round caps. [Test](../test/LineRendering.test.cpp) zoom,
@@ -148,9 +146,11 @@ to decide which drawing and layout features belong in fungl.
    - [x] Extend coverage to [circles, ellipses and arcs](../README.md#smooth-circles-ellipses-and-arcs).
      [Test](../test/CurveRendering.test.cpp) fractional positions, slow
      rotations, thin strokes and translucent overlaps on Direct3D 12 and Vulkan.
-   - [x] Compare the [panel and smooth lines](instrument-antialiasing.md) on Metal
-     and WebGPU with the Direct3D 12 and Vulkan results.
-   - [ ] Choose a default edge mode across backends.
+   - [x] Compare the [panel and smooth lines](instrument-antialiasing.md) on
+     [Metal and WebGPU](https://github.com/funnansoftware/fungl/pull/62)
+     with the Direct3D 12 and Vulkan results.
+   - [x] Keep `EdgeMode::Hard` as the default on all four backends. Use
+     `EdgeMode::Smooth` for [instrument panels](instrument-antialiasing.md).
 3. [x] **Vector paths.**
    - [x] Add [reusable stroked paths](../README.md#reusable-stroked-paths)
      in the optional `fungl.vector` module. Share symbol geometry across tracks.
@@ -181,7 +181,8 @@ to decide which drawing and layout features belong in fungl.
    Check [text layout](#text-layout-and-editing) as labels move and resize.
 6. [ ] **Instrument Panel example.** Turn the benchmark into an interactive
    radar and primary flight display with animated tracks and a moving horizon.
-   Use [viewports and cameras](../README.md#moving-the-view) for each portal.
+   Give each portal a [viewport and camera](../README.md#moving-the-view)
+   and set `EdgeMode::Smooth` on its [render scope](../README.md#line-edges-widths-and-caps).
    A range change should move tracks while the marker size, line weight and
    label size stay readable. Test at several portal sizes and pixel densities.
 7. [ ] **Portal layout.** Let players move, dock and resize panels. Route focus,

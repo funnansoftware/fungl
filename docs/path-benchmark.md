@@ -251,6 +251,10 @@ The two public vector representations both use the analytic renderer.
 The cubic quarters approximate a circle, so even exact evaluation can
 produce a small difference from the ideal ring.
 
+The analytic primitives, vector strokes and vector fills all explicitly
+select `EdgeMode::Smooth`. For a direct comparison with the library's
+`EdgeMode::Hard` default, see the [line benchmark](instrument-antialiasing.md#smooth-lines).
+
 ## Measuring edits
 
 | CSV mode | IDs edited per frame | Operation |

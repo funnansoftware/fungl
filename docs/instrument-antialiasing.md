@@ -1,9 +1,30 @@
 # Anti-aliasing for cockpit instruments
 
+**fungl defaults to `EdgeMode::Hard` on Direct3D 12, Vulkan, Metal and
+WebGPU. Use `EdgeMode::Smooth` for instrument panels.** Set it once on
+the [panel's `RenderScope`](../README.md#line-edges-widths-and-caps) so
+moving tracks, range rings and pitch lines inherit it. Individual shapes
+can still request hard edges for pixel-aligned marks.
+
+The [public line benchmark](#smooth-lines) measured about 95% less motion
+error with smooth edges at 1080p, 1440p and 4K on all four backends.
+The largest increase in median completed frame time for 254 lines was
+1.74 µs on WebGPU at 1080p. Keeping hard edges as the library default
+preserves existing pixel coverage and [custom fill shader support](shaders.md#fragment-shaders)
+for circles, ellipses and local-width lines with flat or square caps.
+
+In the [radar contact benchmark](path-benchmark.md), smooth circles and
+lines had the shortest frame time and lowest errors when rebuilding all
+48 contacts. That benchmark compares different ways to draw the same
+symbol. It does not isolate the cost of smoothing vector strokes or fills.
+
+## Completed frame time
+
 [Smooth lines](#smooth-lines), [circles, ellipses and arcs](../README.md#smooth-circles-ellipses-and-arcs)
-now use analytic coverage in the built-in renderer. The original panel
-comparison below measured prototype rings. The [curve rendering tests](../test/CurveRendering.test.cpp)
-exercise the public shapes separately.
+use analytic coverage in the built-in renderer. The original panel
+comparison below measured prototype rings. The
+[curve rendering tests](../test/CurveRendering.test.cpp) exercise the
+public shapes separately.
 
 **The analytic prototype had the lowest image and motion errors at all
 three sizes on all four backends.** On the Apple M4 at 4K it reduced
@@ -13,13 +34,10 @@ times fell from 48.26 to **32.08 µs on Direct3D 12** and from 49.09 to
 **29.88 µs on Vulkan**. These measurements include recording and submitting
 the strokes. They exclude game simulation, text and presentation.
 
-The [default edge mode](roadmap.md#instrument-rendering-and-layout) remains
-an open decision. Coverage fringes are still a candidate for arbitrary
-paths, where a closed-form distance may be harder to compute. A 4×
-multisampled target is also useful for existing triangle geometry that
-has no shape-specific shader.
-
-## Completed frame time
+Coverage fringes are still a candidate for arbitrary paths, where a
+closed-form distance may be harder to compute. A 4× multisampled target
+is also useful for existing triangle geometry that has no shape-specific
+shader.
 
 Values are **median microseconds per completed frame** over 32 blocks.
 Lower is better. Compare methods within a column. The two machines have
