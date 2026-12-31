@@ -247,9 +247,15 @@ if(TARGET instrumentpanel)
     set(panel_model
         ../example/instrumentpanel/InstrumentPanel.cpp
         ../example/instrumentpanel/PanelLayout.cpp
+        ../example/instrumentpanel/PortalDrag.cpp
         ../example/instrumentpanel/Track.cpp
     )
-    target_sources(${discovery_target} PRIVATE InstrumentPanel.test.cpp ${panel_model})
+    target_sources(${discovery_target} PRIVATE
+        InstrumentPanel.test.cpp
+        PanelInput.test.cpp
+        ../example/instrumentpanel/PanelInput.cpp
+        ${panel_model}
+    )
     if(EMSCRIPTEN)
         target_sources(fungl-tests PRIVATE ${panel_model})
     endif()

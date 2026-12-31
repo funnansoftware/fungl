@@ -2284,6 +2284,12 @@ clip, or a singular transform, gives no point. `mapping->size()` reports the
 captured logical extent. `Transform2D::apply` and `inverse` support additional
 object-local [hit testing](#bounds-and-hit-tests).
 
+For overlapping panes, draw the focused pane last and test it first.
+[Instrument Panel](example/README.md#arrange-the-portals) uses the current
+[layout](example/instrumentpanel/PanelLayout.cpp) to map the pointer after
+each move or resize. The [input handler](example/instrumentpanel/PanelInput.cpp)
+keeps a drag with the mouse or finger that started it, even over another pane.
+
 To move related objects together, link `fungl::scene` and use
 `import fungl.scene;` alongside `import fungl;`. The
 [optional scene graph](docs/scene-graph.md#the-optional-scene-module) provides

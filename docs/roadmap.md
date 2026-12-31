@@ -1,13 +1,14 @@
 # fungl development roadmap
 
-**Current game priority** — Add controls to [Instrument Panel](../example/README.md#instrument-panel)
-for moving, docking and resizing individual instruments. Keep each
-[view and its input mapping](#instrument-rendering-and-layout) in sync.
+**Current game priority** — Save and restore the [Instrument Panel layout](../example/README.md#arrange-the-portals)
+in [per-user storage](#files-and-storage). Check the restored positions
+after changing window size or orientation.
 Check [text at display scale](../README.md#text-at-display-scale) by moving
 the paused example between monitors with different pixel densities.
 
-**Next game checks** — Try [Scene Editor gestures](#controls-and-animation)
-on a physical touchscreen and check gamepad and audio behavior in
+**Next game checks** — Try [portal dragging](../example/README.md#arrange-the-portals)
+and [Scene Editor gestures](#controls-and-animation) on a physical touchscreen.
+Check gamepad and audio behavior in
 [Meteor Courier](../example/README.md#meteor-courier).
 For desktop applications, check [candidate placement](#text-composition-and-caret-placement)
 with a real IME, then work on [text layout and editing](#text-layout-and-editing).
@@ -15,7 +16,7 @@ with a real IME, then work on [text layout and editing](#text-layout-and-editing
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Instrument layout, configurable displays, hardware and browser checks | Instrument Panel, Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
+| [2. Game readiness](#2-game-readiness) | Saved layouts, configurable displays, hardware and browser checks | Instrument Panel, Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -198,9 +199,16 @@ to decide which drawing and layout features belong in fungl.
    leaves the radar unchanged. A separate Metal check compared a loaded
    font's call sign at simulated pixel densities of 1.25×, 1.5×, 2× and
    back at 1× with a fresh render at each resolution.
-7. [ ] **Portal layout.** Let players move, dock and resize panels. Route focus,
-   [pointer capture](#desktop-windows-and-application-input) and touch to the
-   intended panel. Refresh coordinate mappings whenever its bounds change.
+7. [x] **[Portal layout](../example/README.md#arrange-the-portals).** Drag a
+   title to float or dock a portal and its corner to resize it. [Placement
+   previews](../example/instrumentpanel/PortalDrag.cpp) use the same layout
+   as drawing and picking. [Input tests](../test/PanelInput.test.cpp) check
+   mouse and touch ownership, cancellation and release within the window.
+   [Layout tests](../test/InstrumentPanel.test.cpp) cover focus, overlapping
+   frames and changes in orientation. [Metal and WebGPU tests](../test/InstrumentPanelRendering.test.cpp)
+   compare the pixels restored when a covered portal returns to the front.
+   [Capture beyond the window](#desktop-windows-and-application-input) remains
+   a separate windowing task.
 8. [ ] **Persistent configuration.** Save layout, display preferences and input
    settings in [per-user storage](#files-and-storage). Restore them within the
    available area after a monitor or resolution change.

@@ -47,8 +47,31 @@ export starts a PNG download.
 ## [Instrument Panel](instrumentpanel/main.cpp)
 
 Track simulated aircraft on a north-up radar and steer the horizon on a
-primary flight display. Resize the window to see the instruments side by
-side or stacked. Each has its own camera.
+primary flight display. Each instrument occupies a **portal** with its
+own camera and controls. The two portals start side by side in a wide
+window and stack in a tall one.
+
+### Arrange the portals
+
+Drag **Traffic Radar** by its title with the left mouse button or one
+finger. The radar shrinks to give you room to move it. Release it over
+the flight display to leave it floating, or move the pointer to the
+right edge. The preview shows both portals trading places. Release to
+keep the new arrangement or press **Esc** to cancel.
+
+| Action | Controls |
+| --- | --- |
+| Move | Drag the title bar and release away from a docking edge. |
+| Dock | Drag the title to the left or right edge, or to the top or bottom in portrait. An instrument already docked there moves to the other slot. |
+| Resize | Drag the diagonal grip in the lower-right corner. The top-left corner stays fixed. A floating portal can be 60–100% of its docked size, subject to the available space. |
+| Bring to front | Click or tap a visible part of the portal, or press **Tab** to switch focus. The focused title has a bright line along its top edge. |
+| Restore the layout | Choose **Tile** or press **Home**. This keeps the current flight, selected track, range and pause state. |
+
+The pointer that starts a drag keeps control even when it crosses the
+other portal. Resizing the window or losing focus cancels an unfinished
+layout change. The layout lasts until you reset or close the example.
+
+### Use the instruments
 
 | Action | Controls |
 | --- | --- |
@@ -57,7 +80,7 @@ side or stacked. Each has its own camera.
 | Adjust pitch and bank | Drag on the flight display or use the arrow keys. Up and down change pitch. Left and right change bank. |
 | Switch between manual and automatic attitude | Choose **Auto** or **Manual**, or press **A**. Airspeed, altitude and heading continue to animate in either mode. |
 | Pause or resume | Choose **Pause** or **Resume**, or press **Space**. You can still select tracks, change range and steer while paused. |
-| Restart | Choose **Reset** or press **R** to restore the initial tracks, 40 NM range and automatic flight. |
+| Restart | Choose **Reset** or press **R** to restore the default layout, initial tracks, 40 NM range and automatic flight. |
 
 Pause at the start and switch from 40 to 80 NM. The amber diamond for
 **FL271** moves halfway toward the center. Its size, stroke width and
@@ -457,6 +480,10 @@ Press Ctrl+C in the terminal to stop the server.
   of the screenshot. All three use [the same PNG writer](pixelpainter/exportPng.cpp).
 - **Instrument Panel** uses the same [viewports and cameras](instrumentpanel/PanelLayout.cpp)
   for drawing and [pointer input](instrumentpanel/InstrumentPanel.cpp).
+  [Dragging](instrumentpanel/PortalDrag.cpp) previews both placements until
+  release. The [input handler](instrumentpanel/PanelInput.cpp) tracks the
+  initiating mouse or touch contact. The [dashboard](instrumentpanel/Dashboard.cpp)
+  draws the focused portal last and checks it first when picking.
   The [radar](instrumentpanel/Radar.cpp) positions tracks in nautical miles
   and cancels the range zoom when drawing markers and labels. Its
   [circular mask](../README.md#circular-viewport-masks) also limits picking
