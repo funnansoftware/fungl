@@ -25,6 +25,38 @@ UNIT_TEST(TextLayout, EmptyTextHasAnInsertionPointWithoutTakingSpace)
     EXPECT_TRUE(std::empty(layout->selectionRects(0, std::string_view::npos)));
 }
 
+UNIT_TEST(TextLayout, RasterScalePreservesWrappingBaselinesAndEditingCoordinates)
+{
+    const auto font = fungl::Font::create(test::FontData(), PointSize);
+    ASSERT_TRUE(font) << font.error().message;
+    fungl::Text label{*font};
+    label.text = "AB A\r\n\nVA";
+    label.layoutOptions = {.width = 3 * FontAdvance, .alignment = fungl::TextAlignment::Right};
+    constexpr fungl::Point origin{.x = 2.5F, .y = 1};
+    label.position = origin;
+    const auto original = label.layout();
+    ASSERT_TRUE(original) << original.error().message;
+
+    for (const float scale : {1.3F, 2.0F, 1.0F})
+    {
+        label.rasterScale = scale;
+        const auto layout = label.layout();
+        ASSERT_TRUE(layout) << layout.error().message;
+        EXPECT_EQ(layout->size(), original->size());
+        EXPECT_EQ(layout->lineAdvance(), original->lineAdvance());
+        EXPECT_TRUE(std::ranges::equal(layout->lines(), original->lines()));
+        EXPECT_EQ(layout->selectionRects(1, 8), original->selectionRects(1, 8));
+
+        for (const auto i : std::views::iota(0UZ, std::size(label.text)))
+        {
+            const auto position = original->positionAt(i);
+            const auto point = original->caretPosition(position);
+            EXPECT_EQ(layout->caretPosition(position), point);
+            EXPECT_EQ(layout->hitTest(point), original->hitTest(point));
+        }
+    }
+}
+
 UNIT_TEST(TextLayout, CountsCodePointsAndPreservesSpacesAndEmptyLines)
 {
     fungl::Text label;

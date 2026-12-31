@@ -38,6 +38,42 @@ namespace fungl::detail
         }
     }
 
+    auto PreparedText::measureMasks(TTF_Font* font) -> std::expected<void, Error>
+    {
+        for (auto& line : lines)
+        {
+            if (line.mask || line.size.width == 0)
+            {
+                continue;
+            }
+
+            // Hinting and rounding can change advances at the raster size.
+            // Measure the same text slice without rewrapping it.
+            auto pixels = line.size;
+
+            if (rasterScale != 1)
+            {
+                auto measured = MeasureLine(font, line.content);
+
+                if (!measured)
+                {
+                    return std::unexpected{std::move(measured.error())};
+                }
+
+                pixels = *measured;
+            }
+
+            if (auto valid = ValidateTextureSize(pixels, ErrorCode::TextRenderingFailed); !valid)
+            {
+                return valid;
+            }
+
+            line.rect = {.width = pixels.width, .height = pixels.height};
+        }
+
+        return {};
+    }
+
     // Pack adjacent changes into one upload. Each line keeps a separate source rectangle so
     // editing a single line later never requires rasterizing the rest of the group again.
     auto PreparedText::rasterize(TTF_Font* font) -> std::expected<void, Error>
@@ -48,11 +84,9 @@ namespace fungl::detail
             return {};
         }
 
-        const auto tooLarge = [](const Line& line) { return line.rect.width > MaxTextureDimension || line.rect.height > MaxTextureDimension; };
-
-        if (std::ranges::any_of(lines, tooLarge))
+        if (auto measured = measureMasks(font); !measured)
         {
-            return TextTooLarge();
+            return measured;
         }
 
         constexpr std::size_t groupLimit = 8;

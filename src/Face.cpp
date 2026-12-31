@@ -6,6 +6,7 @@ module;
 module fungl:face;
 
 import std;
+import :error;
 import :file;
 import :font;
 import :sdl_deleter;
@@ -17,7 +18,9 @@ namespace fungl
         // FreeType can read from the stream and its backing bytes until the font closes.
         std::vector<std::byte> bytes;
         detail::File stream;
-        std::unique_ptr<TTF_Font, detail::SDLDeleter<TTF_CloseFont>> handle;
+        using Handle = std::unique_ptr<TTF_Font, detail::SDLDeleter<TTF_CloseFont>>;
+        Handle handle;
+        Handle scaled;
         bool initialized{};
 
         Face() = default;
@@ -26,10 +29,13 @@ namespace fungl
         auto operator=(const Face&) -> Face& = delete;
         auto operator=(Face&&) -> Face& = delete;
 
+        [[nodiscard]] auto rasterFont(float scale) -> std::expected<TTF_Font*, Error>;
+
         ~Face()
         {
             if (initialized)
             {
+                scaled.reset();
                 handle.reset();
                 TTF_Quit();
             }

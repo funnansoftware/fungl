@@ -853,7 +853,8 @@ pauses there. `Hidden` then arrives together with `Shown` when the tab returns.
 `size()` and pointer events use window units, and a high-density screen has more
 than one pixel per unit.
 
-- `pixelDensity()` is the number of pixels per window unit.
+- `pixelDensity()` is the number of pixels per window unit. Use it for
+  [text at display scale](#text-at-display-scale).
 - `displayScale()` is the pixel density times the user's display scaling. Use it to size content.
 - `safeArea()` is the `Viewport` clear of notches, rounded corners and system bars.
 
@@ -2004,6 +2005,44 @@ Pass a `std::filesystem::path` or a `std::span<const std::byte>` of font data to
 copies the bytes, so the source can be released immediately. This is useful
 on WebAssembly, where paths refer to the application's virtual filesystem.
 Use a loaded font and its labels on the thread where it was created.
+
+### Text at display scale
+
+For a flight number or bearing drawn in window units, set `rasterScale`
+to the number of screen pixels per unscaled font unit. A 14-point label on
+a 2× display then uses a 28-point coverage mask in the same space. Its line
+breaks, baselines, caret positions and hit tests stay in the original layout.
+
+```cpp
+auto prepareLabel(fungl::RenderWindow& window, fungl::Text& label)
+    -> std::expected<void, fungl::Error>
+{
+    auto density = window.pixelDensity();
+
+    if (!density)
+    {
+        return std::unexpected{std::move(density.error())};
+    }
+
+    label.rasterScale = *density * static_cast<float>(label.scale);
+    return label.prepare();
+}
+```
+
+Call this on an open window when creating the label and after
+[`ScaleChanged`](#scale-and-safe-area). For a retained label, call
+`list.update(id, label)` to capture the new mask. Moving a track with
+`list.setTransform` reuses the captured mask. If a fixed logical layout or
+a draw transform magnifies the label, include that magnification in
+`rasterScale`. For example, a 1.5× panel on a 2× display needs a value of
+3 at `label.scale == 1`. Use `displayScale()` to choose the size of UI
+elements separately.
+
+`rasterScale` defaults to 1 and accepts finite positive values for loaded
+fonts. The built-in bitmap atlas stays fixed. Changing the value rebuilds
+the label's masks on the next preparation. Doubling it uses roughly four
+times as many mask texels. A line that exceeds the texture limit at the
+requested resolution returns `TextRenderingFailed`.
 
 ### Measurement and errors
 

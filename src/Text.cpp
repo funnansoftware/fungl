@@ -43,10 +43,17 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Font has been moved from"}};
         }
 
-        // Compare the contents even when the string's address and length are unchanged.
-        if (!layout_ || layout_->source != text || layout_->options != layoutOptions)
+        const float density = face_ ? rasterScale : 1.0F;
+
+        if (density <= 0 || !std::isfinite(density))
         {
-            auto next = std::make_shared<detail::PreparedText>(text, layoutOptions);
+            return std::unexpected{Error{.code = ErrorCode::TextRenderingFailed, .message = "Text raster scale must be finite and positive"}};
+        }
+
+        // Compare the contents even when the string's address and length are unchanged.
+        if (!layout_ || layout_->source != text || layout_->options != layoutOptions || layout_->rasterScale != density)
+        {
+            auto next = std::make_shared<detail::PreparedText>(text, layoutOptions, density);
             auto* const font = face_ ? (*face_)->handle.get() : nullptr;
 
             if (auto measured = next->measure(font, layout_.get()); !measured)
@@ -54,7 +61,14 @@ namespace fungl
                 return measured;
             }
 
-            if (auto ready = next->rasterize(font); !ready)
+            auto raster = face_ ? (*face_)->rasterFont(density) : std::expected<TTF_Font*, Error>{nullptr};
+
+            if (!raster)
+            {
+                return std::unexpected{std::move(raster.error())};
+            }
+
+            if (auto ready = next->rasterize(*raster); !ready)
             {
                 return ready;
             }
@@ -105,20 +119,21 @@ namespace fungl
             return;
         }
 
-        const auto quad = [&](int x, int y, TextureRect rect, const auto& mask)
+        const auto quad = [&](int x, int y, Size size, TextureRect rect, const auto& mask)
         {
             const Point origin{.x = position.x + static_cast<float>(x * scale), .y = position.y + static_cast<float>(y * scale)};
-            const Size extent{.width = rect.width * scale, .height = rect.height * scale};
+            const Size extent{.width = size.width * scale, .height = size.height * scale};
             list.drawQuad(DrawList::makeQuad(origin, extent, color, rect), mask);
         };
 
         if (!face_)
         {
             const auto& atlas = detail::BitmapFont::atlas();
+            constexpr Size cell{.width = detail::BitmapFont::Width, .height = detail::BitmapFont::Height};
 
             for (const auto& glyph : layout_->glyphs)
             {
-                quad(glyph.x, glyph.y, detail::BitmapFont::glyph(glyph.character), atlas);
+                quad(glyph.x, glyph.y, cell, detail::BitmapFont::glyph(glyph.character), atlas);
             }
 
             return;
@@ -128,7 +143,7 @@ namespace fungl
         {
             if (line.visible)
             {
-                quad(line.left, line.top, line.rect, line.mask);
+                quad(line.left, line.top, line.size, line.rect, line.mask);
             }
         }
     }

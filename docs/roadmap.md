@@ -1,7 +1,7 @@
 # fungl development roadmap
 
-**Current game priority** — Check text at display scale for
-[cockpit instruments](#instrument-rendering-and-layout). Use the
+**Current game priority** — Check [text at display scale](../README.md#text-at-display-scale)
+on monitors with different pixel densities. Use the
 [circular radar view](../README.md#circular-viewport-masks) to check
 flight numbers and bearings as tracks move across the rim. Keep
 `EdgeMode::Hard` as the library default and set `EdgeMode::Smooth` on
@@ -179,7 +179,16 @@ to decide which drawing and layout features belong in fungl.
    partially visible symbols and changes in display scale.
 5. [ ] **Text at display scale.** Keep flight numbers, bearings and labels
    sharp at fractional desktop scales and across mixed-density displays.
-   Check [text layout](#text-layout-and-editing) as labels move and resize.
+   - [x] Set [mask resolution](../README.md#text-at-display-scale) independently
+     of [text layout](#text-layout-and-editing). Compare [rendered labels](../test/TextScaleRendering.test.cpp)
+     with fonts drawn directly at 1.25×, 1.5×, 2× and back at 1× on Metal
+     and WebGPU. Move retained text across a circular radar mask.
+   - [ ] Move a window between displays, refresh retained labels after a
+     density change and check small digits, bearings and the degree symbol
+     during resizing. Check Direct3D 12 and Vulkan as well.
+   - [ ] If labels need continuous zoom or rotation, compare multi-channel
+     signed distance fields (MSDF) with coverage masks. Check sharp corners,
+     small numerals, atlas memory and the cost of changing labels.
 6. [ ] **Instrument Panel example.** Turn the benchmark into an interactive
    radar and primary flight display with animated tracks and a moving horizon.
    Give each portal a [viewport and camera](../README.md#moving-the-view)

@@ -148,6 +148,25 @@ UNIT_TEST(DefaultText, RejectsInvalidScalesAndRecoversWithTheSameString)
     ExpectSize(value, BitmapCharacter);
 }
 
+UNIT_TEST(DefaultText, RasterScaleKeepsTheBitmapAtlasAndGeometry)
+{
+    fungl::Text label;
+    label.text = "7";
+    fungl::DrawList list;
+    list.draw(label);
+    label.rasterScale = 2;
+    list.draw(label);
+    ASSERT_TRUE(list.status());
+    const auto triangles = list.triangles();
+    ASSERT_EQ(std::size(triangles), 4U);
+
+    for (const auto& [a, b] : std::views::zip(triangles.front(), triangles.last<2>().front()))
+    {
+        test::ExpectVertex(a, b);
+        EXPECT_EQ(a.texCoord, b.texCoord);
+    }
+}
+
 UNIT_TEST_F(Text, EmptyTextHasNoSizeOrGeometry)
 {
     const auto size = font().measure("");
@@ -168,6 +187,71 @@ UNIT_TEST_F(Text, MatchesMeasuredUtf8AndLineBreaks)
     {
         expectThreeLines(content);
     }
+}
+
+UNIT_TEST_F(Text, RasterScaleChangesOnlyTheSourceTexelsAcrossEditsAndCopies)
+{
+    constexpr float fractional = 1.25F;
+    fungl::Text label{font()};
+    label.text = "AB\nA";
+    label.scale = 2;
+    ASSERT_TRUE(label.prepare());
+    const auto original = label;
+    const auto check = [](const fungl::Text& value, float density)
+    {
+        fungl::DrawList list;
+        list.draw(value);
+        ASSERT_TRUE(list.status());
+        const auto triangles = list.triangles();
+        ASSERT_EQ(std::size(triangles), 4U);
+        const auto& first = triangles.front();
+        const auto& second = triangles.last<2>().front();
+        constexpr fungl::Vertex firstCorner{.x = 96, .y = 64};
+        constexpr fungl::Vertex secondCorner{.x = 48, .y = 128};
+        test::ExpectVertex(first.back(), firstCorner);
+        test::ExpectVertex(second.back(), secondCorner);
+        EXPECT_FLOAT_EQ(first.back().texCoord.x, 48 * density);
+        EXPECT_FLOAT_EQ(second.back().texCoord.y - second.front().texCoord.y, 32 * density);
+    };
+
+    label.rasterScale = fractional;
+    check(label, label.rasterScale);
+    label.text = "BA\nA";
+    check(label, label.rasterScale);
+    label.rasterScale = 2;
+    check(label, label.rasterScale);
+    check(original, 1);
+    label.rasterScale = 1;
+    check(label, 1);
+}
+
+UNIT_TEST_F(Text, RejectsInvalidRasterScalesAndOversizedMasksAndCanRetry)
+{
+    fungl::Text label{font()};
+    label.text = "A";
+    ASSERT_TRUE(label.prepare());
+    using Limits = std::numeric_limits<float>;
+
+    for (const auto scale : {0.0F, -1.0F, Limits::quiet_NaN(), Limits::infinity(), Limits::max()})
+    {
+        label.rasterScale = scale;
+        fungl::DrawList list;
+        list.draw(label);
+        const auto status = list.status();
+        ASSERT_FALSE(status);
+        EXPECT_EQ(status.error().code, fungl::ErrorCode::TextRenderingFailed);
+        EXPECT_TRUE(std::empty(list.triangles()));
+    }
+
+    // The logical row fits on every backend. Its 4x mask exceeds even the native limit.
+    constexpr auto characters = 200UZ;
+    label.text.assign(characters, 'A');
+    label.rasterScale = 4;
+    const auto oversized = label.prepare();
+    ASSERT_FALSE(oversized);
+    EXPECT_EQ(oversized.error().code, fungl::ErrorCode::TextRenderingFailed);
+    label.rasterScale = 1;
+    EXPECT_TRUE(label.prepare());
 }
 
 UNIT_TEST_F(Text, UsesOnlyTheSuppliedUtf8CodeUnits)
