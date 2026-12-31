@@ -318,17 +318,30 @@ build/arm64-macos-clang-release/test/fungl-aa-benchmark --images build/aa/metal 
   >build/aa/metal.csv 2>build/aa/metal.log
 ```
 
-The [CMake benchmark target](../test/CMakeLists.txt) is native-only. The
-WebGPU measurements used a local Emscripten Release target with the same
-[benchmark sources](../test/benchmark/aa), render counters and timing loop.
-It compiled `Coverage.slang` to WGSL with `fungl_shader` and set
-`description.fill.wgsl` using the [test shader pattern](../test/support/Effect.cpp).
-The [SDL overlay](../cmake/ports/sdl3) now carries the same fix used in
-that build.
+### Run the WebGPU pair
 
-A page served on localhost selected `SDL_GPU_DRIVER=webgpu` in the
-Emscripten environment and recorded the adapter used by SDL. Each run
-used a fresh Chrome profile with GPU acceleration enabled. The page passed
-`--lines` for line-only runs and `--images` with a directory on the first
-run of each pair. It collected stdout as CSV and copied the PNGs from
-the in-memory filesystem after the benchmark exited.
+Follow the [WebGPU setup](../README.md#webgpu-benchmarks) and build
+`fungl-aa-benchmark` with the Emscripten Release preset. Run the same
+workload twice between the two Metal runs. For the line-only comparison,
+add `--lines` to both commands and change the output paths.
+
+```sh
+cmake --preset arm64-macos-emcc-release
+cmake --build --preset arm64-macos-emcc-release --target fungl-aa-benchmark
+aa=build/arm64-macos-emcc-release/test/fungl-aa-benchmark.js
+mkdir -p build/aa
+python3 test/benchmark/webgpu.py "$aa" --images build/aa/webgpu \
+  >build/aa/webgpu.csv 2>build/aa/webgpu.log
+python3 test/benchmark/webgpu.py "$aa" \
+  >build/aa/webgpu-repeat.csv 2>build/aa/webgpu-repeat.log
+```
+
+Check that the two logs identify the same hardware adapter. A full panel
+run produces 384 timing rows and 96 quality rows. A line-only run produces
+162 timing rows and 36 quality rows. Pool the two runs for each workload
+as described in the [measurement protocol](#measurement-protocol).
+
+The original WebGPU measurements used a local Emscripten target. The
+[project target](../test/CMakeLists.txt) now builds the same workload
+with render counters enabled, compiles [Coverage.slang](../test/benchmark/aa/Coverage.slang)
+to WGSL and uses the [SDL idle-wait fix](#webgpu-idle-waits).

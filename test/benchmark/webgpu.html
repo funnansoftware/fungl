@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>fungl WebGPU benchmark</title>
+<canvas id="canvas"></canvas>
+<script>
+'use strict';
+
+const options = new URLSearchParams(location.search);
+const args = options.getAll('arg');
+const rows = [];
+const diagnostics = [];
+let hardware = false;
+
+async function send(name, body) {
+    const response = await fetch(name, { method: 'POST', body });
+    if (!response.ok) throw new Error('Could not save ' + name);
+}
+
+function fail(reason) {
+    send('failure', String(reason)).catch(console.error);
+}
+
+window.addEventListener('error', event => fail(event.message || 'Resource failed to load'), true);
+window.addEventListener('unhandledrejection', event => fail(event.reason));
+
+// Check the adapter requested by SDL itself. A separate probe might pick a different GPU.
+if (!navigator.gpu) {
+    fail('WebGPU is unavailable in this browser');
+} else {
+    const request = navigator.gpu.requestAdapter.bind(navigator.gpu);
+    navigator.gpu.requestAdapter = async descriptor => {
+        const adapter = await request(descriptor);
+        if (!adapter) throw new Error('No WebGPU adapter');
+        const { vendor, architecture, device, description, isFallbackAdapter } = adapter.info;
+        await send('log', JSON.stringify({ vendor, architecture, device, description, isFallbackAdapter }));
+        if (isFallbackAdapter !== false) throw new Error('A hardware WebGPU adapter is required');
+        hardware = true;
+        return adapter;
+    };
+
+    window.Module = {
+        canvas: document.getElementById('canvas'),
+        arguments: args,
+        preRun: [() => {
+            Module.ENV.SDL_GPU_DRIVER = 'webgpu';
+            Module.ENV.SDL_LOGGING = '*=error';
+        }],
+        print: line => rows.push(line),
+        printErr: line => diagnostics.push(line),
+        onAbort: fail,
+        onExit: async code => {
+            // A suspended main can exit with zero even after writing an error.
+            if (diagnostics.length) return fail(diagnostics.join('\n'));
+            if (code || !hardware || !rows.at(-1)?.includes(',quality,')) {
+                return fail('Incomplete benchmark. Exit code ' + code);
+            }
+
+            // Transfer the files only after all timing and readback work has finished.
+            if (args.includes('--images')) {
+                for (const name of Module.FS.readdir('/frames')) {
+                    if (name.endsWith('.png')) await send(name, Module.FS.readFile('/frames/' + name));
+                }
+            }
+            await send('csv', rows.join('\n') + '\n');
+        }
+    };
+
+    const script = document.createElement('script');
+    script.src = 'benchmark.js';
+    document.head.append(script);
+}
+</script>

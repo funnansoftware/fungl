@@ -1,6 +1,8 @@
 #include <cstddef>
 
-#ifdef __APPLE__
+#ifdef __EMSCRIPTEN__
+#include "coverageWgsl.h"
+#elifdef __APPLE__
 #include "coverageMsl.h"
 #else
 #include "coverageDxil.h"
@@ -16,7 +18,9 @@ namespace aa
         [[nodiscard]] auto Coverage(const fungl::RenderTarget& target) -> std::expected<fungl::ShaderBinding, fungl::Error>
         {
             fungl::Shader::Description description;
-#ifdef __APPLE__
+#ifdef __EMSCRIPTEN__
+            description.fill.wgsl = coverageWgsl;
+#elifdef __APPLE__
             description.fill.msl = coverageMsl;
 #else
             description.fill.spirv = coverageSpirv;

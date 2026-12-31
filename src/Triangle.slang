@@ -16,6 +16,10 @@ float4 clipPosition(float2 mapped)
 
 #include "Analytic.slang"
 
+#ifdef PATH_WGSL
+// Path records and the texture below both use group 2, binding 0.
+#include "Path.slang"
+#else
 struct Interpolants
 {
     float4 position : SV_Position;
@@ -107,3 +111,4 @@ float4 maskMain(Interpolants input) : SV_Target0
 {
     return input.color * float4(1.0, 1.0, 1.0, sampleTexels(input.texCoord).r);
 }
+#endif

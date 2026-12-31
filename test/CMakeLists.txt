@@ -15,7 +15,8 @@ configure_file(support/TestFont.cpp.in TestFont.cpp @ONLY)
 # exercises transitive DLL staging on every Windows shared test build.
 add_executable(fungl-tests
     Event.test.cpp
-    Triangle.test.cpp
+    FillRendering.test.cpp
+    GradientRendering.test.cpp
     support/TriangleWithBase.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp"
 )
@@ -50,7 +51,8 @@ else()
 endif()
 
 if(EMSCRIPTEN)
-    # The WebGPU test runs in a webview. Discover the unit tests separately in Node.js.
+    # The WebGPU tests run in a webview. Discover the unit tests separately in Node.js.
+    target_link_libraries(fungl-tests PRIVATE fungl::vector)
     add_subdirectory(vscode)
     add_executable(fungl-unit-tests "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp")
     target_link_libraries(fungl-unit-tests PRIVATE fungl::assets fungl::scene fungl::audio GTest::gtest_main)
@@ -70,8 +72,6 @@ else()
         EventText.test.cpp
         EventTouch.test.cpp
         EventWindow.test.cpp
-        FillRendering.test.cpp
-        GradientRendering.test.cpp
         LineRendering.test.cpp
         Microphone.test.cpp
         RenderScope.test.cpp
@@ -111,39 +111,6 @@ else()
             target_link_libraries(fungl-scene-benchmark PRIVATE fungl::scene)
             target_include_directories(fungl-scene-benchmark PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
             target_sources(fungl-tests PRIVATE SceneWorkload.test.cpp benchmark/SceneWorkload.cpp)
-
-            add_library(fungl-aa-workload OBJECT
-                benchmark/aa/Instrument.cpp
-                benchmark/aa/Quality.cpp
-                benchmark/aa/Renderer.cpp
-            )
-            target_link_libraries(fungl-aa-workload PRIVATE fungl)
-            target_include_directories(fungl-aa-workload PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
-            set(coverage_shader TARGET fungl-aa-workload SOURCE benchmark/aa/Coverage.slang -entry fragmentMain)
-            if(APPLE)
-                fungl_shader(coverageMsl metal ${coverage_shader})
-            else()
-                fungl_shader(coverageSpirv spirv ${coverage_shader} -profile spirv_1_3 -fvk-use-entrypoint-name)
-                fungl_shader(coverageDxil dxil ${coverage_shader} -profile sm_6_0
-                    -dxc-path "$<TARGET_FILE_DIR:Microsoft::DirectXShaderCompiler>")
-            endif()
-
-            add_executable(fungl-aa-benchmark benchmark/aa/main.cpp)
-            target_link_libraries(fungl-aa-benchmark PRIVATE fungl fungl-aa-workload)
-            fungl_stage_runtime(fungl-aa-benchmark)
-            target_sources(fungl-tests PRIVATE Antialiasing.test.cpp)
-            target_link_libraries(fungl-tests PRIVATE fungl-aa-workload)
-
-            add_library(fungl-path-workload OBJECT
-                benchmark/paths/Geometry.cpp
-                benchmark/paths/Workload.cpp
-            )
-            target_link_libraries(fungl-path-workload PRIVATE fungl::vector)
-            add_executable(fungl-path-benchmark benchmark/paths/main.cpp)
-            target_link_libraries(fungl-path-benchmark PRIVATE fungl::vector fungl-path-workload fungl-aa-workload)
-            fungl_stage_runtime(fungl-path-benchmark)
-            target_sources(fungl-tests PRIVATE PathBenchmark.test.cpp)
-            target_link_libraries(fungl-tests PRIVATE fungl-path-workload)
         endif()
 
         # Replacing operator new in an executable does not intercept allocations
@@ -183,6 +150,52 @@ else()
     endif()
 endif()
 
+# Both offscreen benchmarks use the same workloads on native GPUs and WebGPU.
+if(NOT BUILD_SHARED_LIBS AND (EMSCRIPTEN OR NOT CMAKE_CROSSCOMPILING))
+    add_library(fungl-aa-workload OBJECT
+        benchmark/aa/Instrument.cpp
+        benchmark/aa/Quality.cpp
+        benchmark/aa/Renderer.cpp
+    )
+    target_link_libraries(fungl-aa-workload PRIVATE fungl)
+    target_include_directories(fungl-aa-workload PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+    set(coverage_shader TARGET fungl-aa-workload SOURCE benchmark/aa/Coverage.slang -entry fragmentMain)
+    if(EMSCRIPTEN)
+        fungl_shader(coverageWgsl wgsl ${coverage_shader})
+    elseif(APPLE)
+        fungl_shader(coverageMsl metal ${coverage_shader})
+    else()
+        fungl_shader(coverageSpirv spirv ${coverage_shader} -profile spirv_1_3 -fvk-use-entrypoint-name)
+        fungl_shader(coverageDxil dxil ${coverage_shader} -profile sm_6_0
+            -dxc-path "$<TARGET_FILE_DIR:Microsoft::DirectXShaderCompiler>")
+    endif()
+
+    add_executable(fungl-aa-benchmark benchmark/aa/main.cpp)
+    target_link_libraries(fungl-aa-benchmark PRIVATE fungl fungl-aa-workload)
+
+    add_library(fungl-path-workload OBJECT
+        benchmark/paths/Geometry.cpp
+        benchmark/paths/Workload.cpp
+    )
+    target_link_libraries(fungl-path-workload PRIVATE fungl::vector)
+    add_executable(fungl-path-benchmark benchmark/paths/main.cpp)
+    target_link_libraries(fungl-path-benchmark PRIVATE fungl::vector fungl-path-workload fungl-aa-workload)
+
+    if(EMSCRIPTEN)
+        foreach(target IN ITEMS fungl-aa-benchmark fungl-path-benchmark)
+            target_link_options(${target} PRIVATE
+                -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576 -sDYNAMIC_EXECUTION=0
+                -sENVIRONMENT=web -sEXIT_RUNTIME=1 -sEXPORTED_RUNTIME_METHODS=FS,ENV
+            )
+        endforeach()
+    endif()
+
+    target_sources(fungl-tests PRIVATE Antialiasing.test.cpp PathBenchmark.test.cpp)
+    target_link_libraries(fungl-tests PRIVATE fungl-aa-workload fungl-path-workload)
+endif()
+
+# Leave the final window frame available for the WebGPU runner's canvas checks.
+target_sources(fungl-tests PRIVATE Triangle.test.cpp)
 target_link_libraries(${discovery_target} PRIVATE fungl::vector)
 target_sources(${discovery_target} PRIVATE
     Arc.test.cpp

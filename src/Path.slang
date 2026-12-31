@@ -1,5 +1,7 @@
+#ifndef PATH_WGSL
 #include "AnalyticInputs.slang"
 #include "StrokeCoverage.slang"
+#endif
 
 // A fill stores one record per edge, then an optional gradient. A gradient
 // stroke has no fill edges. Solid strokes use the regular analytic pipeline.

@@ -68,9 +68,10 @@ recapturing the path.
 
 [Fill preparation](../src/vector/Fill.cpp) splits curves at extrema in
 both axes and normalizes them to the bounding quad. The [target](../src/PathBindings.cpp)
-uploads one buffer per live path that needs fill edges or gradient stops
-and shares it across instances and views. Gradient records follow any
-fill edges. Solid strokes need no storage buffer.
+shares each path's fill edges and gradient stops across instances and
+views. Metal, WebGPU and Vulkan bind one buffer per live path with these
+records. Direct3D 12 [packs small paths into shared buffers](path-benchmark.md#why-rebuilding-fills-was-slow).
+Gradient records follow any fill edges. Solid strokes need no storage buffer.
 
 For [gradients](../README.md#gradients), the vertex shader recovers the
 mapping from pixels to local path coordinates before adjusting the stroke
