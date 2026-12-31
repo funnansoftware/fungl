@@ -162,17 +162,17 @@ to decide which drawing and layout features belong in fungl.
    - [x] Add [solid path fills](../README.md#path-fills) with nonzero and
      even-odd winding. [Test](../test/FillRendering.test.cpp) holes,
      translucent overlaps, self-intersections and smooth Bézier edges at
-     1×, 4× and 16× zoom on Direct3D 12 and Vulkan.
+     1×, 4× and 16× zoom on Direct3D 12, Vulkan, Metal and WebGPU.
    - [x] Add [dashed strokes](../README.md#dashed-strokes) with signed
      offsets. [Test](../test/StrokeRendering.test.cpp) cap placement on
      Bézier curves, closed joins and zoom on Direct3D 12 and Vulkan.
    - [x] Add [linear and radial gradients](../README.md#gradients) to fills
      and strokes. [Test](../test/GradientRendering.test.cpp) color stops,
-     transparency, transformed dashes and retained edits on Direct3D 12
-     and Vulkan.
+     transparency, transformed dashes and retained edits on Direct3D 12,
+     Vulkan, Metal and WebGPU.
    - [x] [Measure path updates](path-benchmark.md) for retained, prebuilt
      and rebuilt geometry. Compare analytic primitives with tessellated
-     paths in the same frame on Direct3D 12 and Vulkan.
+     paths in the same frame on Direct3D 12, Vulkan, Metal and WebGPU.
 4. [ ] **Clipping and masks.** Clip a sweep, range rings and moving tracks to a
    circular scope inside a rectangular viewport. Match pointer hit tests to
    the visible mask, including nested clips and partially visible symbols.

@@ -1513,8 +1513,10 @@ spans all contours, curves and dashes, even with a fixed pixel width.
 The [path benchmark](docs/path-benchmark.md) measures how much it costs
 to move a retained contact, replace it with a prepared path or rebuild it.
 It draws smooth primitives and tessellated paths side by side, then checks
-both against the same reference. Build `fungl-path-benchmark` with the
-native static test build. Pass `--check` to run just the image comparisons.
+both against the same reference. The [results](docs/path-benchmark.md#completed-frame-time)
+cover Direct3D 12, Vulkan, Metal and WebGPU at 1080p, 1440p and 4K.
+Build `fungl-path-benchmark` with the native static test build. Pass
+`--check` to run just the image comparisons.
 
 ### Smooth circles, ellipses and arcs
 
@@ -2750,9 +2752,12 @@ SDL_VIDEO_DRIVER=x11 SDL_GPU_DRIVER=vulkan xvfb-run -a ctest --preset linux-gcc-
 ```
 
 Emscripten runs unit tests in Node.js. The [WebGPU test runner](test/vscode)
-runs the [mixed input test](test/Event.test.cpp) and the triangle test in an
-isolated desktop VS Code webview. The input test queues all four input types
-and checks that dispatch resumes in order after a handler returns an error.
+uses an isolated desktop VS Code webview. The [input test](test/Event.test.cpp)
+queues all four input types and checks that dispatch resumes in order after
+a handler returns an error. The [fill](test/FillRendering.test.cpp) and
+[gradient](test/GradientRendering.test.cpp) tests read back offscreen pixels
+to check winding, edge coverage, color stops and retained edits.
+
 The triangle test checks blend order, clearing, triangle gradient, line thickness, rounded
 rectangle corners and all four outlines, including the translucent join
 at the triangle's tip. It samples the foreground, gaps and accent in multiline
