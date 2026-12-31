@@ -2,7 +2,7 @@ module;
 
 #include <SDL3/SDL.h>
 
-module fungl:fill_bindings;
+module fungl:path_bindings;
 
 import std;
 import :error;
@@ -17,33 +17,33 @@ namespace fungl::detail
 {
     // TriangleRenderer stores these bindings by value in the renderer partition.
     // NOLINTNEXTLINE(misc-use-internal-linkage)
-    class FillBindings
+    class PathBindings
     {
     public:
-        [[nodiscard]] auto prepare(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, const std::shared_ptr<const FillEdges>& edges)
+        [[nodiscard]] auto prepare(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, const std::shared_ptr<const PathRecords>& records)
             -> std::expected<void, Error>
         {
-            if (buffers_.contains(edges))
+            if (buffers_.contains(records))
             {
                 return {};
             }
 
             constexpr auto code = ErrorCode::PresentationFailed;
 
-            if (!edges || std::empty(*edges))
+            if (!records || std::empty(*records))
             {
-                return std::unexpected{Error{.code = code, .message = "Path fill has no edges"}};
+                return std::unexpected{Error{.code = code, .message = "Path buffer has no records"}};
             }
 
             // Each shader record consists of two consecutive float4 values.
             constexpr auto floatsPerRecord = 8;
-            static_assert(std::is_trivially_copyable_v<FillEdges::value_type>);
-            static_assert(sizeof(FillEdges::value_type) == floatsPerRecord * sizeof(float));
-            const auto source = std::as_bytes(std::span{*edges});
+            static_assert(std::is_trivially_copyable_v<PathRecords::value_type>);
+            static_assert(sizeof(PathRecords::value_type) == floatsPerRecord * sizeof(float));
+            const auto source = std::as_bytes(std::span{*records});
 
             if (std::size(source) > std::numeric_limits<Uint32>::max())
             {
-                return std::unexpected{Error{.code = code, .message = "Path fill exceeds the SDL GPU buffer size limit"}};
+                return std::unexpected{Error{.code = code, .message = "Path data exceeds the SDL GPU buffer size limit"}};
             }
 
             const auto bytes = static_cast<Uint32>(std::size(source));
@@ -81,13 +81,13 @@ namespace fungl::detail
             const SDL_GPUTransferBufferLocation from{.transfer_buffer = *staging, .offset = 0};
             const SDL_GPUBufferRegion to{.buffer = buffer.get(), .offset = 0, .size = bytes};
             SDL_UploadToGPUBuffer(pass.get(), &from, &to, false);
-            buffers_.emplace(edges, std::move(buffer));
+            buffers_.emplace(records, std::move(buffer));
             return {};
         }
 
-        auto bind(SDL_GPURenderPass* pass, const std::shared_ptr<const FillEdges>& edges) const -> void
+        auto bind(SDL_GPURenderPass* pass, const std::shared_ptr<const PathRecords>& records) const -> void
         {
-            auto* const buffer = buffers_.find(edges)->second.get();
+            auto* const buffer = buffers_.find(records)->second.get();
             SDL_BindGPUFragmentStorageBuffers(pass, 0, &buffer, 1);
         }
 
@@ -103,8 +103,8 @@ namespace fungl::detail
         }
 
     private:
-        // A prepared path or a retained frame owns its edges. The cache itself does not.
-        std::map<std::weak_ptr<const FillEdges>, GPUBuffer, std::owner_less<>> buffers_;
+        // A prepared path or a retained frame owns its records. The cache itself does not.
+        std::map<std::weak_ptr<const PathRecords>, GPUBuffer, std::owner_less<>> buffers_;
         StagingBuffers staging_;
     };
 }

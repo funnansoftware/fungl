@@ -7,7 +7,7 @@ extern "C++" namespace fungl::vector
 {
     namespace
     {
-        using Edge = detail::FillEdges::value_type;
+        using Edge = detail::PathRecords::value_type;
 
         [[nodiscard]] auto InvalidFill(std::string message) -> std::unexpected<Error>
         {
@@ -39,7 +39,7 @@ extern "C++" namespace fungl::vector
             }
         }
 
-        auto AppendEdge(detail::FillEdges& edges, Edge edge) -> void
+        auto AppendEdge(detail::PathRecords& edges, Edge edge) -> void
         {
             auto& [start, first, second, end] = edge;
 
@@ -110,7 +110,7 @@ extern "C++" namespace fungl::vector
                 contour.segments, [&](const auto& segment) { return onLine(segment.end) && std::ranges::all_of(segment.controlPoints(), onLine); });
         }
 
-        [[nodiscard]] auto AppendContour(detail::FillEdges& edges, const auto& contour) -> bool
+        [[nodiscard]] auto AppendContour(detail::PathRecords& edges, const auto& contour) -> bool
         {
             auto start = contour.start;
 
@@ -146,7 +146,7 @@ extern "C++" namespace fungl::vector
             return true;
         }
 
-        [[nodiscard]] auto NormalizeEdges(detail::FillEdges& edges) -> Bounds
+        [[nodiscard]] auto NormalizeEdges(detail::PathRecords& edges) -> Bounds
         {
             const auto points = edges | std::views::join;
             const auto [left, right] = std::ranges::minmax(points, {}, &Point::x);
@@ -172,7 +172,7 @@ extern "C++" namespace fungl::vector
         }
     }
 
-    auto Fill::create(const Path& path, FillStyle style) -> std::expected<Fill, Error>
+    auto Fill::create(const Path& path, const FillStyle& style) -> std::expected<Fill, Error>
     {
         const auto& [red, green, blue, alpha] = style.color;
 
@@ -186,7 +186,7 @@ extern "C++" namespace fungl::vector
             return InvalidFill("Invalid fill rule or edge mode");
         }
 
-        detail::FillEdges edges;
+        detail::PathRecords edges;
 
         for (const auto& contour : path.contours_)
         {
@@ -216,11 +216,25 @@ extern "C++" namespace fungl::vector
             return InvalidFill("Fill bounds cannot be represented");
         }
 
+        const auto count = static_cast<float>(std::size(edges));
+
+        if (style.gradient)
+        {
+            if (auto result = style.gradient->appendTo(edges, ErrorCode::InvalidFill); !result)
+            {
+                return std::unexpected{std::move(result.error())};
+            }
+        }
+
         const auto [left, top, right, bottom] = bounds;
         constexpr float fillKind = -5;
+        // Preserve the original center and half extents through CPU transforms.
+        const Point center{.x = std::midpoint(left, right), .y = std::midpoint(top, bottom)};
+        const Point extent{.x = (right - left) / 2, .y = (bottom - top) / 2};
         const std::array quad{Vertex{.x = left, .y = top, .texCoord = {.x = fillKind, .y = static_cast<float>(style.rule)}},
-                              Vertex{.x = right, .y = top, .texCoord = {.x = static_cast<float>(std::size(edges))}}, Vertex{.x = right, .y = bottom},
-                              Vertex{.x = left, .y = bottom}};
-        return Fill{detail::PreparedPath{{quad}, style.edges, std::make_shared<const detail::FillEdges>(std::move(edges))}, style.color};
+                              Vertex{.x = right, .y = top, .texCoord = {.x = count, .y = style.gradient ? 1.0F : 0.0F}},
+                              Vertex{.x = right, .y = bottom, .color = {.b = center.x, .a = center.y}},
+                              Vertex{.x = left, .y = bottom, .texCoord = extent}};
+        return Fill{detail::PreparedPath{{quad}, style.edges, std::make_shared<const detail::PathRecords>(std::move(edges))}, style.color};
     }
 }

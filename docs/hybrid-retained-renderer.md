@@ -67,9 +67,18 @@ as a straight stroke. Neither camera zoom nor display scaling requires
 recapturing the path.
 
 [Fill preparation](../src/vector/Fill.cpp) splits curves at extrema in
-both axes and normalizes them to the bounding quad. The [target](../src/FillBindings.cpp)
-uploads the edges once per live fill and shares the buffer across
-instances and views. Recoloring a copy only changes its vertex tint.
+both axes and normalizes them to the bounding quad. The [target](../src/PathBindings.cpp)
+uploads one buffer per live path that needs fill edges or gradient stops
+and shares it across instances and views. Gradient records follow any
+fill edges. Solid strokes need no storage buffer.
+
+For [gradients](../README.md#gradients), the vertex shader recovers the
+mapping from pixels to local path coordinates before adjusting the stroke
+width. The [path shader](../src/Path.slang) projects the local point onto
+the gradient axis or measures its distance from the center. A binary search
+selects the surrounding stops. It interpolates premultiplied colors, converts
+to straight alpha and applies the instance tint and edge coverage. Changing
+the tint on a copy leaves the buffer intact.
 
 The [fill shader](../src/PathFill.slang) counts signed ray crossings
 in local coordinates. It tests the pixel center for hard edges and for

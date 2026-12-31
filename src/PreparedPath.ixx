@@ -15,7 +15,7 @@ export namespace fungl::detail
         using Quad = std::array<Vertex, 4>;
 
     public:
-        PreparedPath(std::vector<Quad> quads, std::optional<EdgeMode> edges, std::shared_ptr<const FillEdges> path = nullptr)
+        PreparedPath(std::vector<Quad> quads, std::optional<EdgeMode> edges, std::shared_ptr<const PathRecords> path = nullptr)
         {
             if (!std::empty(quads))
             {

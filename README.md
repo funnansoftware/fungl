@@ -1414,7 +1414,7 @@ closing point uses the selected join there.
 
 ### Path fills
 
-Use [`Fill::create`](src/vector/Fill.ixx) to prepare a solid interior
+Use [`Fill::create`](src/vector/Fill.ixx) to prepare an interior
 from the same `fv::Path` you use for a [stroke](#reusable-stroked-paths).
 For example, a second contour can cut a window in a track symbol.
 
@@ -1459,6 +1459,54 @@ Prefer compact symbols for [paths with many edges](docs/hybrid-retained-renderer
 `ErrorCode::InvalidFill` reports nonfinite coordinates or colors,
 unrepresentable bounds, invalid style values, excessive edge counts or a path with no
 non-collinear contour.
+
+### Gradients
+
+Set `gradient` on a [fill](#path-fills) or [stroke](#reusable-stroked-paths).
+For example, light the nose of the track symbol above and fade the
+[route](#bezier-curves) as it leaves the radar center.
+
+```cpp
+auto light = fv::Gradient::linear({0, -16}, {0, 10}, {
+    {0, {0.8F, 1, 1}},
+    {0.4F, {0, 0.9F, 1}},
+    {1, {0.1F, 0.2F, 1}},
+});
+auto contact = fv::Fill::create(track, {
+    .rule = fv::FillRule::EvenOdd,
+    .edges = fungl::EdgeMode::Smooth,
+    .gradient = light,
+});
+
+auto trailFade = fv::Stroke::create(route, {
+    .thickness = 2,
+    .cap = fungl::LineCap::Round,
+    .units = fungl::StrokeUnits::Pixels,
+    .edges = fungl::EdgeMode::Smooth,
+    .dashes = {8, 5},
+    .gradient = fv::Gradient::radial({0, 0}, 90, {
+        {0, {0, 1, 1}},
+        {1, {0, 1, 1, 0}},
+    }),
+});
+```
+
+[`Gradient::linear`](src/vector/Gradient.ixx) takes a start and end point.
+`Gradient::radial` takes a center and radius. Both use local path coordinates,
+so the gradient moves, rotates and scales with the shape. One gradient
+spans all contours, curves and dashes, even with a fixed pixel width.
+
+- Each [stop](src/vector/GradientStop.ixx) pairs an offset with a color.
+  Offsets 0 and 1 correspond to the two endpoints or the center and rim.
+  Outside the stops the nearest color continues. Repeat an offset for a
+  sharp transition. The last color at that offset wins.
+- Colors interpolate with premultiplied alpha, so fading to transparent
+  keeps the visible hue. The fill or stroke `color` multiplies the result.
+  Change `color` on a copy to tint or dim it without rebuilding geometry.
+- A gradient copies its stops from a braced list, array or span. Supply at
+  least two stops with finite colors and nondecreasing offsets in [0, 1].
+  Use finite coordinates and a positive, representable axis length or radius.
+  Invalid styles return `InvalidFill` or `InvalidStroke` at creation.
 
 ### Smooth circles, ellipses and arcs
 

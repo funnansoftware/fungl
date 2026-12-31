@@ -14,7 +14,7 @@ export extern "C++" namespace fungl::vector
         // NOLINTNEXTLINE(cppcoreguidelines-non-private-member-variables-in-classes,misc-non-private-member-variables-in-classes)
         Color color;
 
-        [[nodiscard]] static auto create(const Path& path, FillStyle style = {}) -> std::expected<Fill, Error>;
+        [[nodiscard]] static auto create(const Path& path, const FillStyle& style = {}) -> std::expected<Fill, Error>;
 
         auto draw(DrawList& list) const -> void
         {

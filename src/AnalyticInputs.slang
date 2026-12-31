@@ -14,6 +14,9 @@ struct AnalyticInputs
     nointerpolation float2 ends : TEXCOORD5;
     nointerpolation float2 last : TEXCOORD6;
     nointerpolation float4 handles : TEXCOORD7;
+    // Path paint uses the original local coordinates even for pixel widths.
+    nointerpolation float3 path : TEXCOORD8; // local origin, smooth edge flag
+    nointerpolation float4 localBasis : TEXCOORD9;
 };
 
 float2 shapePoint(AnalyticInputs input)

@@ -48,7 +48,7 @@ import :clip_rect;
 import :clip_run;
 import :draw_list;
 import :error;
-import :fill_bindings;
+import :path_bindings;
 import :frame;
 import :render_state;
 import :render_snapshot;
@@ -194,7 +194,8 @@ namespace fungl::detail
                 .slot = 0, .pitch = 2 * sizeof(Triangle), .input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE, .instance_step_rate = 0};
             constexpr auto xy = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
             constexpr auto rgba = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
-            // In the two triangles ABC, ACD, D holds both Bézier handles.
+            // In ABC, ACD, D holds both Bézier handles. The spare channels
+            // of C and D preserve the local gradient frame through transforms.
             constexpr auto lastVertex = (2 * sizeof(Triangle)) - sizeof(Vertex);
             static constexpr std::array vertex{
                 SDL_GPUVertexAttribute{.location = 0, .buffer_slot = 0, .format = xy, .offset = offsetof(Vertex, x)},
@@ -210,8 +211,9 @@ namespace fungl::detail
                 SDL_GPUVertexAttribute{.location = 5, .buffer_slot = 0, .format = xy, .offset = sizeof(Vertex) + offsetof(Vertex, texCoord)},
                 SDL_GPUVertexAttribute{.location = 6, .buffer_slot = 0, .format = rgba, .offset = sizeof(Vertex) + offsetof(Vertex, color)},
                 SDL_GPUVertexAttribute{.location = 7, .buffer_slot = 0, .format = xy, .offset = (2 * sizeof(Vertex)) + offsetof(Vertex, texCoord)},
-                SDL_GPUVertexAttribute{.location = 8, .buffer_slot = 0, .format = xy, .offset = (2 * sizeof(Vertex)) + offsetof(Vertex, color)},
+                SDL_GPUVertexAttribute{.location = 8, .buffer_slot = 0, .format = rgba, .offset = (2 * sizeof(Vertex)) + offsetof(Vertex, color)},
                 SDL_GPUVertexAttribute{.location = 9, .buffer_slot = 0, .format = rgba, .offset = lastVertex + offsetof(Vertex, color)},
+                SDL_GPUVertexAttribute{.location = 10, .buffer_slot = 0, .format = xy, .offset = lastVertex + offsetof(Vertex, texCoord)},
             };
 
             return {.vertex_buffer_descriptions = analytic ? &quads : &vertices,
@@ -381,7 +383,7 @@ namespace fungl::detail
             }
 
             textures_.discardUnused();
-            fills_.discardUnused();
+            paths_.discardUnused();
             needsUpload_ = !frame_.empty();
         }
 
@@ -485,7 +487,7 @@ namespace fungl::detail
                 if (needsUpload_)
                 {
                     textures_ = {};
-                    fills_.clear();
+                    paths_.clear();
                     clearBuffers();
                 }
 
@@ -614,7 +616,7 @@ namespace fungl::detail
             Frame::FragmentBinding fragment;
             SDL_GPUGraphicsPipeline* pipeline{};
             const MaterialRun* texture{};
-            const FillEdges* path{};
+            const PathRecords* path{};
             const VertexBuffer* buffer{};
             const VertexBuffer* bound{};
             std::size_t offset{};
@@ -746,7 +748,7 @@ namespace fungl::detail
 
             if (shape != nullptr && shape->path && state.path != shape->path.get())
             {
-                fills_.bind(state.pass, shape->path);
+                paths_.bind(state.pass, shape->path);
                 state.path = shape->path.get();
             }
 
@@ -1007,7 +1009,7 @@ namespace fungl::detail
 
             if (shape.path)
             {
-                return fills_.prepare(device, commands, shape.path);
+                return paths_.prepare(device, commands, shape.path);
             }
 
             return {};
@@ -1156,7 +1158,7 @@ namespace fungl::detail
 
         AnalyticPipelines shapePipelines_;
         AnalyticPipelines pathPipelines_;
-        FillBindings fills_;
+        PathBindings paths_;
         TextureBindings textures_;
         VertexBuffer vertices_;
         Color clearColor_{};

@@ -40,7 +40,7 @@ namespace fungl::detail
             {
                 const auto program = [](const BoundShader* binding) { return binding ? binding->program.get() : nullptr; };
                 const auto input = [](const MaterialRun* run)
-                { return std::pair{run ? run->source.index() : std::variant_npos, run != nullptr && run->isPathFill()}; };
+                { return std::pair{run ? run->source.index() : std::variant_npos, run != nullptr && run->hasPathBuffer()}; };
                 return blend == other.blend && analytic == other.analytic && program(shader) == program(other.shader)
                        && input(material) == input(other.material)
                        && (shader != nullptr || IsPremultiplied(material) == IsPremultiplied(other.material));
@@ -88,7 +88,7 @@ namespace fungl::detail
                     ++pipelines;
                 }
 
-                if (next.material != nullptr && (next.material->analytic() == nullptr || next.material->isPathFill())
+                if (next.material != nullptr && (next.material->analytic() == nullptr || next.material->hasPathBuffer())
                     && (changed || !last.sameMaterial(next)))
                 {
                     ++bindings;

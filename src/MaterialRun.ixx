@@ -9,8 +9,9 @@ export import :texture;
 
 export namespace fungl::detail
 {
-    // Cubic control polygons in the local coordinates of the fill quad.
-    using FillEdges = std::vector<std::array<Point, 4>>;
+    // One buffer per prepared path. Optional gradient records follow the
+    // normalized cubic edges of a fill, or start at record zero for a stroke.
+    using PathRecords = std::vector<std::array<Point, 4>>;
 }
 
 namespace fungl::detail
@@ -25,7 +26,7 @@ namespace fungl::detail
         {
             std::optional<EdgeMode> edges;
             bool canFill{};
-            std::shared_ptr<const FillEdges> path = nullptr;
+            std::shared_ptr<const PathRecords> path = nullptr;
 
             [[nodiscard]] auto operator==(const Analytic&) const noexcept -> bool = default;
         };
@@ -47,7 +48,7 @@ namespace fungl::detail
             return std::get_if<Analytic>(&source);
         }
 
-        [[nodiscard]] auto isPathFill() const noexcept -> bool
+        [[nodiscard]] auto hasPathBuffer() const noexcept -> bool
         {
             const auto* shape = analytic();
             return shape != nullptr && shape->path != nullptr;

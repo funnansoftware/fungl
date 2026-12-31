@@ -3,6 +3,7 @@ export module fungl.vector:stroke_style;
 import std;
 import fungl;
 import :dash_pattern;
+import :gradient;
 import :line_join;
 
 export extern "C++" namespace fungl::vector
@@ -25,5 +26,7 @@ export extern "C++" namespace fungl::vector
         // NOLINTNEXTLINE(readability-redundant-member-init)
         DashPattern dashes{};
         float dashOffset{};
+        // The stroke color tints one gradient across all dashes and contours.
+        std::optional<Gradient> gradient = std::nullopt;
     };
 }

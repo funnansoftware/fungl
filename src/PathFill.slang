@@ -1,5 +1,3 @@
-#include "AnalyticInputs.slang"
-
 struct Edge
 {
     float2 start;
@@ -8,8 +6,16 @@ struct Edge
     float2 end;
 };
 
-[[vk::binding(0, 2)]]
-StructuredBuffer<Edge> pathEdges : register(t0, space2);
+Edge loadEdge(uint index)
+{
+    PathRecord record = loadRecord(index);
+    Edge edge;
+    edge.start = record.first.xy;
+    edge.first = record.first.zw;
+    edge.second = record.second.xy;
+    edge.end = record.second.zw;
+    return edge;
+}
 
 float2 evaluate(Edge edge, float t)
 {
@@ -89,11 +95,11 @@ bool inside(int count, bool evenOdd)
     return evenOdd ? (count & 1) != 0 : count != 0;
 }
 
-float coverage(AnalyticInputs input)
+float fillCoverage(AnalyticInputs input)
 {
     float2 p = shapePoint(input);
     float2 radius = 0.5 * (abs(input.basis.xz) + abs(input.basis.yw));
-    bool smooth = input.last.x != 0.0;
+    bool smooth = input.path.z != 0.0;
     bool evenOdd = input.style.y != 0.0;
     uint count = uint(input.dimensions.x);
     bool boundary = false;
@@ -101,7 +107,7 @@ float coverage(AnalyticInputs input)
 
     for (uint i = 0; i < count; ++i)
     {
-        Edge edge = pathEdges[i];
+        Edge edge = loadEdge(i);
 
         if (smooth && touchesPixel(edge, p, radius))
         {
@@ -120,31 +126,29 @@ float coverage(AnalyticInputs input)
     // Stratify the physical pixel into 8x8 cells, with one sample in each
     // of 64 rows and columns. Mirror pairs about the center and avoid both
     // diagonals. Resolve winding per sample before blending the color once.
-    static const int xOffsets[8] = {0, 5, 6, 3, 4, 1, 2, 7};
-    static const int yOffsets[8] = {7, 1, 4, 2, 5, 3, 6, 0};
+    // Pack one offset per nibble, starting with the low nibble. This keeps
+    // both permutations in registers without dynamically indexed arrays.
+    static const uint xOffsets = 0x72143650u;
+    static const uint yOffsets = 0x06352417u;
     int covered = 0;
 
-    for (int j = 0; j < 64; ++j)
+    for (uint j = 0; j < 64; ++j)
     {
-        int x = j % 8;
-        int y = j / 8;
-        float2 offset = (float2(8 * x + xOffsets[y], 8 * y + yOffsets[x]) - 31.5) / 64.0;
+        uint x = j % 8;
+        uint y = j / 8;
+        uint dx = (xOffsets >> (4 * y)) & 7;
+        uint dy = (yOffsets >> (4 * x)) & 7;
+        float2 offset = (float2(8 * x + dx, 8 * y + dy) - 31.5) / 64.0;
         float2 tap = p + input.basis.xz * offset.x + input.basis.yw * offset.y;
         int total = 0;
 
         for (uint i = 0; i < count; ++i)
         {
-            total += winding(pathEdges[i], tap);
+            total += winding(loadEdge(i), tap);
         }
 
         covered += inside(total, evenOdd) ? 1 : 0;
     }
 
     return float(covered) / 64.0;
-}
-
-[shader("fragment")]
-float4 pathMain(AnalyticInputs input) : SV_Target0
-{
-    return float4(input.color.rgb, input.color.a * coverage(input));
 }

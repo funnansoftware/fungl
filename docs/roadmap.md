@@ -166,7 +166,10 @@ to decide which drawing and layout features belong in fungl.
    - [x] Add [dashed strokes](../README.md#dashed-strokes) with signed
      offsets. [Test](../test/StrokeRendering.test.cpp) cap placement on
      Bézier curves, closed joins and zoom on Direct3D 12 and Vulkan.
-   - [ ] Add gradients.
+   - [x] Add [linear and radial gradients](../README.md#gradients) to fills
+     and strokes. [Test](../test/GradientRendering.test.cpp) color stops,
+     transparency, transformed dashes and retained edits on Direct3D 12
+     and Vulkan.
    - [ ] Measure the cost of updating paths. Compare analytic primitives
      with tessellated paths in the same frame.
 4. [ ] **Clipping and masks.** Clip a sweep, range rings and moving tracks to a
