@@ -121,7 +121,7 @@ namespace panel
             }
         }
 
-        [[nodiscard]] auto Placement(Point center, fungl::Size size, const std::vector<fungl::Bounds>& occupied) -> std::optional<fungl::Bounds>
+        [[nodiscard]] auto PlaceLabel(Point center, fungl::Size size, const std::vector<fungl::Bounds>& occupied) -> std::optional<fungl::Bounds>
         {
             constexpr float gap = 12;
             const auto width = static_cast<float>(size.width);
@@ -177,6 +177,7 @@ namespace panel
         constexpr fungl::Bounds aircraft{.left = -16, .top = -16, .right = 16, .bottom = 16};
         std::vector occupied{aircraft};
         const auto tracks = Traffic();
+        const float rasterScale = layout.frame(Portal::Radar).transform.xx * density;
         occupied.reserve(1 + (2 * std::size(tracks)));
 
         for (const auto& track : tracks)
@@ -207,7 +208,7 @@ namespace panel
                 continue;
             }
 
-            label.rasterScale = layout.zoom * density;
+            label.rasterScale = rasterScale;
             label.color = selected ? Amber : Mint;
             const auto size = label.size();
 
@@ -218,7 +219,7 @@ namespace panel
                 continue;
             }
 
-            if (const auto box = Placement(center, *size, occupied))
+            if (const auto box = PlaceLabel(center, *size, occupied))
             {
                 occupied.push_back(*box);
                 label.position = Point{.x = box->left, .y = box->top} - center;

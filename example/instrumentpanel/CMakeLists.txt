@@ -8,7 +8,9 @@ target_sources(${PROJECT_NAME} PRIVATE
     Drawing.cpp
     Flight.cpp
     InstrumentPanel.cpp
+    PanelInput.cpp
     PanelLayout.cpp
+    PortalDrag.cpp
     Radar.cpp
     Track.cpp
 )

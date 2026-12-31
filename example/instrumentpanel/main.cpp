@@ -1,4 +1,5 @@
 #include "Dashboard.h"
+#include "PanelInput.h"
 
 namespace
 {
@@ -28,36 +29,13 @@ namespace
         return window.display();
     }
 
-    auto Pointer(InstrumentPanel& instruments, const Mouse& event, fungl::Size size) -> void
-    {
-        if (event.type == Mouse::Type::WheelScrolled)
-        {
-            instruments.wheel(event.position, size, event.delta.y);
-        }
-        else if (event.type == Mouse::Type::Moved)
-        {
-            instruments.drag(event.position, size);
-        }
-        else if (event.button == Mouse::Button::Left)
-        {
-            if (event.type == Mouse::Type::ButtonPressed)
-            {
-                instruments.press(event.position, size);
-            }
-            else if (event.type == Mouse::Type::ButtonReleased)
-            {
-                instruments.release();
-            }
-        }
-    }
-
-    using Contact = std::optional<std::pair<std::uint64_t, std::uint64_t>>;
-
-    auto RegisterHandlers(fungl::RenderWindow& window, Radar& radar, InstrumentPanel& instruments, Contact& contact) -> void
+    auto RegisterHandlers(fungl::RenderWindow& window, Radar& radar, InstrumentPanel& instruments, PanelInput& input) -> void
     {
         window.handleEvent(
             [&](const WindowEvent& event) -> std::expected<void, fungl::Error>
             {
+                input.window(instruments, event.type);
+
                 if (event.type == WindowEvent::Type::Closed)
                 {
                     window.close();
@@ -66,65 +44,19 @@ namespace
                 {
                     return Draw(window, instruments, radar);
                 }
-                else if (event.type == WindowEvent::Type::LostFocus || event.type == WindowEvent::Type::Resized
-                         || event.type == WindowEvent::Type::Hidden)
-                {
-                    instruments.release();
-                    contact.reset();
-                }
 
                 return {};
             },
-            [&](const Keyboard& event)
-            {
-                using Key = Keyboard::Key;
-                const bool arrow = event.key == Key::Up || event.key == Key::Down || event.key == Key::Left || event.key == Key::Right;
-
-                if (event.type == Keyboard::Type::Pressed && (!event.repeat || arrow))
-                {
-                    instruments.key(event.key);
-                }
-            },
-            [&](const Mouse& event) -> std::expected<void, fungl::Error>
-            {
-                if (event.synthetic || contact)
-                {
-                    return {};
-                }
-
-                return window.size().transform([&](fungl::Size size) { Pointer(instruments, event, size); });
-            },
-            [&](const Touch& event) -> std::expected<void, fungl::Error>
-            {
-                const auto id = std::pair{event.device, event.finger};
-
-                if (event.synthetic || (contact && *contact != id))
-                {
-                    return {};
-                }
-
-                if (event.type == Touch::Type::Pressed)
-                {
-                    contact = id;
-                    return window.size().transform([&](fungl::Size size) { instruments.press(event.position, size); });
-                }
-
-                if (event.type == Touch::Type::Moved && contact)
-                {
-                    return window.size().transform([&](fungl::Size size) { instruments.drag(event.position, size); });
-                }
-
-                instruments.release();
-                contact.reset();
-                return {};
-            });
+            [&](const Keyboard& event) { input.keyboard(instruments, event); },
+            [&](const Mouse& event) { return window.size().transform([&](fungl::Size size) { input.mouse(instruments, event, size); }); },
+            [&](const Touch& event) { return window.size().transform([&](fungl::Size size) { input.touch(instruments, event, size); }); });
     }
 
     [[nodiscard]] auto Run(fungl::RenderWindow& window, Radar& radar) -> std::expected<void, fungl::Error>
     {
         InstrumentPanel instruments;
-        Contact contact;
-        RegisterHandlers(window, radar, instruments, contact);
+        PanelInput input;
+        RegisterHandlers(window, radar, instruments, input);
         using Clock = std::chrono::steady_clock;
         auto previous = Clock::now();
 

@@ -54,7 +54,7 @@ namespace
         auto target = fungl::RenderTexture::create(size);
         ASSERT_TRUE(target) << target.error().message;
         const panel::PanelLayout layout{size};
-        const auto center = layout.dashboard.transform.apply(layout.radarOrigin + panel::PanelLayout::Center);
+        const auto center = layout.frame(panel::Portal::Radar).transform.apply(panel::PanelLayout::Center);
         panel::InstrumentPanel instruments;
         panel::Radar radar;
         const auto near = Capture(*target, size, instruments, radar);
@@ -104,4 +104,51 @@ GPU_TEST(InstrumentPanelRendering, ManualAttitudeMovesTheHorizonIndependentlyOfR
         const auto start = static_cast<std::size_t>(row) * size.width;
         EXPECT_TRUE(std::ranges::equal(before->pixels().subspan(start, size.width / 2), after->pixels().subspan(start, size.width / 2)));
     }
+}
+
+GPU_TEST(InstrumentPanelRendering, FocusRaisesTheWholePortalIncludingItsFrameAndClippedContents)
+{
+    constexpr auto size = panel::PanelLayout::Wide;
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    panel::InstrumentPanel instruments;
+    panel::Radar radar;
+    const auto initial = Capture(*target, size, instruments, radar);
+    ASSERT_TRUE(initial) << initial.error().message;
+
+    constexpr Point title{.x = 100, .y = 104};
+    constexpr Point drop{.x = 440, .y = 165};
+    instruments.press(title, size);
+    instruments.drag(drop, size);
+    instruments.release();
+    const auto foreground = Capture(*target, size, instruments, radar);
+    ASSERT_TRUE(foreground) << foreground.error().message;
+
+    instruments.key(Key::Tab);
+    const auto behind = Capture(*target, size, instruments, radar);
+    ASSERT_TRUE(behind) << behind.error().message;
+
+    // The floating radar overlaps the left part of the flight display. Raising
+    // the display must restore every pixel, even under the radar's title and rim.
+    constexpr int left = 610;
+    constexpr int top = 151;
+    constexpr int bottom = 600;
+    constexpr int width = 210;
+    constexpr int minimumChanged = 80000;
+    int changed = 0;
+
+    for (const int y : std::views::iota(top, bottom))
+    {
+        const auto start = (static_cast<std::size_t>(y) * size.width) + left;
+        const auto original = initial->pixels().subspan(start, width);
+        const auto covered = foreground->pixels().subspan(start, width);
+        EXPECT_TRUE(std::ranges::equal(original, behind->pixels().subspan(start, width))) << y;
+
+        for (const auto& [before, after] : std::views::zip(original, covered))
+        {
+            changed += before != after ? 1 : 0;
+        }
+    }
+
+    EXPECT_GT(changed, minimumChanged);
 }
