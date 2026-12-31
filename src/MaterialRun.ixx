@@ -9,7 +9,7 @@ export import :texture;
 
 export namespace fungl::detail
 {
-    // One buffer per prepared path. Optional gradient records follow the
+    // Each path has its own records. Optional gradient records follow the
     // normalized cubic edges of a fill, or start at record zero for a stroke.
     using PathRecords = std::vector<std::array<Point, 4>>;
 }

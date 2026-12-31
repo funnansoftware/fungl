@@ -12,12 +12,16 @@ struct PathRecord
 #ifdef RAW_PATH_BUFFER
 // SDL binds D3D12 storage as a raw SRV without a structure stride.
 ByteAddressBuffer records : register(t0, space2);
+cbuffer PathLocation : register(b0, space3)
+{
+    uint byteOffset;
+};
 
 PathRecord loadRecord(uint index)
 {
     PathRecord record;
-    record.first = asfloat(records.Load4(index * 32));
-    record.second = asfloat(records.Load4(index * 32 + 16));
+    record.first = asfloat(records.Load4(byteOffset + index * 32));
+    record.second = asfloat(records.Load4(byteOffset + index * 32 + 16));
     return record;
 }
 #else
