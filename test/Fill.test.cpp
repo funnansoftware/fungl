@@ -16,7 +16,7 @@ namespace
     constexpr fungl::Point Right{.x = 8, .y = 0};
     constexpr fungl::Point Bottom{.x = 0, .y = 8};
 
-    auto ExpectInvalid(const fv::Path& path, fv::FillStyle style = {}) -> void
+    auto ExpectInvalid(const fv::Path& path, const fv::FillStyle& style = {}) -> void
     {
         const auto result = fv::Fill::create(path, style);
         ASSERT_FALSE(result);

@@ -26,6 +26,46 @@ namespace
         path.moveTo(first).lineTo({.x = opposite.x, .y = first.y}).lineTo(opposite).lineTo({.x = first.x, .y = opposite.y}).close();
     }
 
+    [[nodiscard]] auto FillRow(std::string_view pattern, float y) -> std::expected<fv::Fill, fungl::Error>
+    {
+        fv::Path path;
+
+        for (auto&& [column, mark] : std::views::zip(std::views::iota(0UZ), pattern))
+        {
+            if (mark == '#')
+            {
+                const auto x = static_cast<float>(column);
+                AddBox(path, {.x = x, .y = y}, {.x = x + 1, .y = y + 1});
+            }
+        }
+
+        return fv::Fill::create(path, {.edges = fungl::EdgeMode::Hard});
+    }
+
+    auto CheckRow(const fungl::Image& image, std::string_view pattern, int y) -> void
+    {
+        constexpr fungl::Pixel white{.r = 255, .g = 255, .b = 255};
+        ASSERT_EQ(std::ssize(pattern), image.size().width);
+
+        for (auto&& [x, mark] : std::views::zip(std::views::iota(0), pattern))
+        {
+            EXPECT_EQ(PixelAt(image, x, y), mark == '#' ? white : fungl::Pixel{}) << x << ", " << y;
+        }
+    }
+
+    auto CheckStripes(const fungl::Image& image) -> void
+    {
+        constexpr fungl::Pixel white{.r = 255, .g = 255, .b = 255};
+        constexpr std::array colors{fungl::Pixel{.r = 255},           fungl::Pixel{.g = 255},           fungl::Pixel{.b = 255},
+                                    fungl::Pixel{.r = 255, .g = 255}, fungl::Pixel{.g = 255, .b = 255}, fungl::Pixel{.g = 255}};
+
+        for (auto&& [column, color] : std::views::zip(std::views::iota(0), colors))
+        {
+            EXPECT_EQ(PixelAt(image, 2 * column, 0), white);
+            EXPECT_EQ(PixelAt(image, (2 * column) + 1, 0), color);
+        }
+    }
+
     constexpr float Shift = 0.25F;
 
     // Equally spaced control points in x give y = x^2/16 - 4 above the
@@ -218,6 +258,89 @@ GPU_TEST(FillRendering, SwitchesBetweenDifferentPathsAndPreservesBothLobesOfASel
     }
 
     EXPECT_EQ(PixelAt(*image, 24, 10).a, 255);
+}
+
+GPU_TEST(FillRendering, ReplacesGrowingAndShrinkingPathsAroundAnUnchangedFill)
+{
+    // All rows keep their bounds. Only the number and position of contours change.
+    constexpr std::string_view middle = "#.....#.....#";
+    constexpr std::array<std::string_view, 6> patterns{"#...........#", "#.#.#.#.#.#.#", "#..#....#...#",
+                                                       "#...#....#..#", "#.#..#..#.#.#", "#...#.......#"};
+    constexpr fungl::Size size{.width = static_cast<int>(std::size(middle)), .height = 3};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    const auto fixed = FillRow(middle, 1);
+    ASSERT_TRUE(fixed) << fixed.error().message;
+    fungl::RenderList list;
+    const auto top = list.add(*fixed);
+    std::ignore = list.add(*fixed);
+    const auto bottom = list.add(*fixed);
+
+    for (auto&& [index, first, last] : std::views::zip(std::views::iota(0UZ), patterns, std::views::reverse(patterns)))
+    {
+        SCOPED_TRACE(index);
+        const auto upper = FillRow(first, 0);
+        const auto lower = FillRow(last, 2);
+        ASSERT_TRUE(upper) << upper.error().message;
+        ASSERT_TRUE(lower) << lower.error().message;
+        ASSERT_TRUE(list.update(top, *upper));
+        ASSERT_TRUE(list.update(bottom, *lower));
+        target->clear();
+        target->draw(list);
+        const auto displayed = target->display();
+        ASSERT_TRUE(displayed) << displayed.error().message;
+
+        // Submit consecutive edits without a readback wait between them.
+        if (index % 2 == 1)
+        {
+            const auto image = target->capture();
+            ASSERT_TRUE(image) << image.error().message;
+            CheckRow(*image, first, 0);
+            CheckRow(*image, middle, 1);
+            CheckRow(*image, last, 2);
+        }
+    }
+}
+
+GPU_TEST(FillRendering, ReusesAnEarlierGradientAfterSeveralLargeFills)
+{
+    // Two smaller gradients fit together in 64 KiB, three cross the boundary
+    // and the large one exceeds it alone. Each stop occupies 32 bytes.
+    constexpr auto small = 768UZ;
+    constexpr auto large = 2304UZ;
+    constexpr fungl::Point end{.x = 2};
+    fv::Path box;
+    AddBox(box, {}, {.x = end.x, .y = 1});
+    const auto stripe = [&](std::size_t count, fungl::Color color) -> std::expected<fv::Fill, fungl::Error>
+    {
+        // A hard transition samples the first and last stops on adjacent pixels.
+        constexpr fv::GradientStop white{.offset = 0.5F, .color = {.r = 1, .g = 1, .b = 1}};
+        std::vector stops(count, white);
+        stops.back().color = color;
+        return fv::Fill::create(box, {.gradient = fv::Gradient::linear({}, end, stops)});
+    };
+    const auto red = stripe(small, {.r = 1});
+    const auto green = stripe(small, {.g = 1});
+    const auto blue = stripe(small, {.b = 1});
+    const auto yellow = stripe(large, {.r = 1, .g = 1});
+    const auto cyan = stripe(small, {.g = 1, .b = 1});
+    ASSERT_TRUE(red && green && blue && yellow && cyan);
+    const std::array stripes{*red, *green, *blue, *yellow, *cyan, *green};
+    fungl::RenderList list;
+
+    for (auto&& [column, fill] : std::views::zip(std::views::iota(0UZ), stripes))
+    {
+        ASSERT_TRUE(list.setTransform(list.add(fill), {.tx = end.x * static_cast<float>(column)}));
+    }
+
+    constexpr fungl::Size size{.width = 12, .height = 1};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    target->clear();
+    target->draw(list);
+    const auto image = Capture(*target);
+    ASSERT_TRUE(image) << image.error().message;
+    CheckStripes(*image);
 }
 
 GPU_TEST(FillRendering, ReflectedHardEdgesKeepTheSameWidthAtPixelCenters)

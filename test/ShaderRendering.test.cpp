@@ -3,6 +3,7 @@
 import std;
 import fungl;
 import fungl.scene;
+import fungl.vector;
 
 #include "support/Effect.h"
 #include "support/WindowTestAccess.h"
@@ -89,6 +90,58 @@ GPU_TEST(Shader, CapturesParametersMergesEqualNeighborsAndRestoresThePipeline)
     ASSERT_TRUE(image) << image.error().message;
     constexpr std::array colors{White, Red, Red, Green, Red, White};
     ExpectBoxCenters(*image, colors);
+}
+
+GPU_TEST(Shader, RestoresTheSameTintAfterSolidAndGradientPathFills)
+{
+    namespace fv = fungl::vector;
+    constexpr fungl::Size size{.width = 4 * BoxSize.width, .height = BoxSize.height};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    const auto shader = test::CreateEffect(*target, true);
+    ASSERT_TRUE(shader) << shader.error().message;
+    const auto red = shader->bind(std::as_bytes(std::span{RedTint}));
+    ASSERT_TRUE(red) << red.error().message;
+
+    constexpr fungl::Point right{.x = BoxWidth};
+    constexpr fungl::Point down{.y = static_cast<float>(BoxSize.height)};
+    fv::Path triangle;
+    triangle.moveTo({}).lineTo(right).lineTo(down).close();
+    fv::Path square;
+    square.moveTo({}).lineTo(right).lineTo(right + down).lineTo(down).close();
+    constexpr fv::GradientStop blue{.offset = 0.25F, .color = {.b = 1}};
+    constexpr fv::GradientStop white{.offset = 0.75F, .color = {.r = 1, .g = 1, .b = 1}};
+    const auto solid = fv::Fill::create(triangle, {.color = {.g = 1}});
+    const auto gradient = fv::Fill::create(square, {.gradient = fv::Gradient::linear({}, right, {blue, white})});
+    ASSERT_TRUE(solid) << solid.error().message;
+    ASSERT_TRUE(gradient) << gradient.error().message;
+    fungl::RenderList paths;
+    ASSERT_TRUE(paths.setTransform(paths.add(*solid), {.tx = BoxWidth}));
+    ASSERT_TRUE(paths.setTransform(paths.add(*gradient), {.tx = 2 * BoxWidth}));
+
+    // Both rectangles use the same binding. The intervening paths can use
+    // the same fragment uniform slot for their own data.
+    constexpr fungl::Rectangle last{.position = {.x = 3 * BoxWidth}, .size = BoxSize};
+    target->clear();
+    target->draw(fungl::Rectangle{.size = BoxSize}, {.shader = *red});
+    target->draw(paths);
+    target->draw(last, {.shader = *red});
+    const auto displayed = target->display();
+    ASSERT_TRUE(displayed) << displayed.error().message;
+    const auto image = target->capture();
+    ASSERT_TRUE(image) << image.error().message;
+
+    constexpr std::array samples{
+        Sample{.x = 8, .y = 8, .expected = Red},
+        // Opposite sides of the triangle's diagonal.
+        Sample{.x = 18, .y = 8, .expected = Green},
+        Sample{.x = 29, .y = 8, .expected = {}},
+        // Both ends of the gradient clamp to exact colors.
+        Sample{.x = 34, .y = 8, .expected = {.b = 255}},
+        Sample{.x = 45, .y = 8, .expected = White},
+        Sample{.x = 56, .y = 8, .expected = Red},
+    };
+    ExpectSamples(*image, samples);
 }
 
 GPU_TEST(Shader, KeepsDrawingAfterThePresentModeChanges)

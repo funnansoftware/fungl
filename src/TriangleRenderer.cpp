@@ -102,6 +102,12 @@ namespace fungl::detail
             Path
         };
 
+        [[nodiscard]] auto UsesDxil(SDL_GPUDevice* device) noexcept -> bool
+        {
+            constexpr auto formats = SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL;
+            return (SDL_GetGPUShaderFormats(device) & formats) == SDL_GPU_SHADERFORMAT_DXIL;
+        }
+
         [[nodiscard]] auto CreateShader(SDL_GPUDevice* device, ShaderEntry entry) -> std::expected<GPUShader, Error>
         {
             // Each table follows the order of ShaderEntry.
@@ -127,7 +133,7 @@ namespace fungl::detail
             info.format = SDL_GPU_SHADERFORMAT_SPIRV;
 #ifdef FUNGL_HAS_DXIL
 
-            if ((SDL_GetGPUShaderFormats(device) & SDL_GPU_SHADERFORMAT_SPIRV) == 0)
+            if (UsesDxil(device))
             {
                 const std::array dxil{Bytecode{vertexDxil},        Bytecode{fragmentDxil},     Bytecode{texturedDxil},   Bytecode{maskDxil},
                                       Bytecode{premultipliedDxil}, Bytecode{smoothVertexDxil}, Bytecode{hardVertexDxil}, Bytecode{smoothDxil},
@@ -143,7 +149,7 @@ namespace fungl::detail
             info.code_size = std::size(code);
             info.entrypoint = names[index];
             info.stage = vertex ? SDL_GPU_SHADERSTAGE_VERTEX : SDL_GPU_SHADERSTAGE_FRAGMENT;
-            info.num_uniform_buffers = vertex ? 1 : 0;
+            info.num_uniform_buffers = vertex || (entry == ShaderEntry::Path && info.format == SDL_GPU_SHADERFORMAT_DXIL) ? 1 : 0;
             info.num_storage_buffers = entry == ShaderEntry::Path ? 1 : 0;
             info.num_samplers = entry == ShaderEntry::Textured || entry == ShaderEntry::Mask || entry == ShaderEntry::Premultiplied ? 1 : 0;
 
@@ -748,7 +754,17 @@ namespace fungl::detail
 
             if (shape != nullptr && shape->path && state.path != shape->path.get())
             {
-                paths_.bind(state.pass, shape->path);
+                if (const auto offset = paths_.bind(state.pass, shape->path))
+                {
+                    const std::array<Uint32, 4> location{*offset};
+                    SDL_PushGPUFragmentUniformData(state.commands, 0, std::data(location), sizeof(location));
+                    // A later custom shader must restore its parameters in slot zero.
+                    state.fragment = {};
+#ifdef FUNGL_RENDER_STATS
+                    ++stats_.fragmentPushes;
+#endif
+                }
+
                 state.path = shape->path.get();
             }
 
@@ -974,8 +990,7 @@ namespace fungl::detail
             return prepareMaterials(device, commands, MaterialRuns(list));
         }
 
-        [[nodiscard]] auto prepareAnalytic(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, const MaterialRun::Analytic& shape)
-            -> std::expected<void, Error>
+        [[nodiscard]] auto prepareAnalytic(SDL_GPUDevice* device, const MaterialRun::Analytic& shape) -> std::expected<void, Error>
         {
             auto& pipelines = shape.path ? pathPipelines_ : shapePipelines_;
 
@@ -1007,22 +1022,21 @@ namespace fungl::detail
                 pipelines.hard = std::move(*created);
             }
 
-            if (shape.path)
-            {
-                return paths_.prepare(device, commands, shape.path);
-            }
-
             return {};
         }
 
         [[nodiscard]] auto prepareMaterials(SDL_GPUDevice* device, SDL_GPUCommandBuffer* commands, std::span<const MaterialRun> runs)
             -> std::expected<void, Error>
         {
+            bool hasPaths{};
+
             for (const auto& run : runs)
             {
                 if (const auto* shape = run.analytic())
                 {
-                    if (auto result = prepareAnalytic(device, commands, *shape); !result)
+                    hasPaths = hasPaths || shape->path;
+
+                    if (auto result = prepareAnalytic(device, *shape); !result)
                     {
                         return result;
                     }
@@ -1054,6 +1068,14 @@ namespace fungl::detail
                 else
                 {
                     StorePipelines(pipelines_, input, std::move(*created));
+                }
+            }
+
+            if (hasPaths)
+            {
+                if (auto result = paths_.prepare(device, commands, runs, UsesDxil(device)); !result)
+                {
+                    return result;
                 }
             }
 
