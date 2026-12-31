@@ -13,6 +13,7 @@ set(example_targets
     fireworks
     fallingsand
     pixelpainter
+    instrumentpanel
     meteorcourier
     pushtotalk
     sceneeditor

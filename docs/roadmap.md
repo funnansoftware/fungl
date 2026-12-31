@@ -1,11 +1,10 @@
 # fungl development roadmap
 
-**Current game priority** — Check [text at display scale](../README.md#text-at-display-scale)
-on monitors with different pixel densities. Use the
-[circular radar view](../README.md#circular-viewport-masks) to check
-flight numbers and bearings as tracks move across the rim. Keep
-`EdgeMode::Hard` as the library default and set `EdgeMode::Smooth` on
-each [panel's `RenderScope`](../README.md#line-edges-widths-and-caps).
+**Current game priority** — Add controls to [Instrument Panel](../example/README.md#instrument-panel)
+for moving, docking and resizing individual instruments. Keep each
+[view and its input mapping](#instrument-rendering-and-layout) in sync.
+Check [text at display scale](../README.md#text-at-display-scale) by moving
+the paused example between monitors with different pixel densities.
 
 **Next game checks** — Try [Scene Editor gestures](#controls-and-animation)
 on a physical touchscreen and check gamepad and audio behavior in
@@ -16,7 +15,7 @@ with a real IME, then work on [text layout and editing](#text-layout-and-editing
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Instrument rendering, configurable displays, hardware and browser checks | Instrument benchmark, Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
+| [2. Game readiness](#2-game-readiness) | Instrument layout, configurable displays, hardware and browser checks | Instrument Panel, Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -189,12 +188,16 @@ to decide which drawing and layout features belong in fungl.
    - [ ] If labels need continuous zoom or rotation, compare multi-channel
      signed distance fields (MSDF) with coverage masks. Check sharp corners,
      small numerals, atlas memory and the cost of changing labels.
-6. [ ] **Instrument Panel example.** Turn the benchmark into an interactive
-   radar and primary flight display with animated tracks and a moving horizon.
-   Give each portal a [viewport and camera](../README.md#moving-the-view)
-   and set `EdgeMode::Smooth` on its [render scope](../README.md#line-edges-widths-and-caps).
-   A range change should move tracks while the marker size, line weight and
-   label size stay readable. Test at several portal sizes and pixel densities.
+6. [x] **[Instrument Panel example](../example/README.md#instrument-panel).**
+   The radar and primary flight display sit side by side or stack vertically.
+   Each has a [viewport, camera and smooth edges](../example/instrumentpanel/PanelLayout.cpp).
+   [Input tests](../test/InstrumentPanel.test.cpp) cover selection, range
+   changes and manual steering across layouts. [Rendering tests](../test/InstrumentPanelRendering.test.cpp)
+   on Metal and WebGPU check that zoom moves a track without resizing its
+   marker or label at 1×, 1.5× and 2× panel scales. Steering the horizon
+   leaves the radar unchanged. A separate Metal check compared a loaded
+   font's call sign at simulated pixel densities of 1.25×, 1.5×, 2× and
+   back at 1× with a fresh render at each resolution.
 7. [ ] **Portal layout.** Let players move, dock and resize panels. Route focus,
    [pointer capture](#desktop-windows-and-application-input) and touch to the
    intended panel. Refresh coordinate mappings whenever its bounds change.
