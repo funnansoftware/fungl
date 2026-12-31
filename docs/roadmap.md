@@ -2,9 +2,10 @@
 
 **Current priority** — Build [UI and layout](#2-ui-and-layout) on
 [`fungl.scene`](scene-graph.md#the-optional-scene-module). The
-[Instrument Panel](../example/README.md#instrument-panel) now draws and
-picks its controls in one scene. Next, use rows and columns to arrange
-the header, range buttons and portals as the window changes size.
+[Instrument Panel](../example/README.md#instrument-panel) now arranges its
+controls and portals in [rows and columns](../example/README.md#row-and-column-layout).
+Next, route input to controls and track keyboard focus independently of
+which portal is in front.
 
 **Hardware checks** — Move the paused panel between displays with different
 pixel densities. Check the [restored layout](../example/README.md#reopen-a-saved-layout)
@@ -16,7 +17,7 @@ and [candidate placement](#text-composition-and-caret-placement) with a real IME
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. UI and layout](#2-ui-and-layout) | Layout containers, input routing and reusable controls | Instrument Panel and Pixel Painter |
+| [2. UI and layout](#2-ui-and-layout) | Input routing and reusable controls | Instrument Panel and Pixel Painter |
 | [3. Game readiness](#3-game-readiness) | Rendering, hardware and browser checks | Instrument Panel, Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [4. Application readiness](#4-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [5. Ecosystem and release](#5-ecosystem-and-release) | Integration, packaging, API docs and platform validation | Standalone consumers |
@@ -132,17 +133,21 @@ Use `fungl.scene` for retained drawing, transforms, clipping and
 [picking](scene-graph.md#picking-and-bounds). Keep the flight simulation,
 radar data and saved layout format in the example.
 
-1. [x] **Retain the panel in a scene.** The [dashboard](../example/instrumentpanel/Dashboard.cpp)
+1. [x] **[Retain the panel in a scene](https://github.com/funnansoftware/fungl/pull/76).**
+   The [dashboard](../example/instrumentpanel/Dashboard.cpp)
    groups each portal's frame, controls and clipped content. A [button](../test/PanelButton.test.cpp)
    keeps its node when its label, size or position changes. [Input tests](../test/InstrumentPanel.test.cpp)
    check which overlapping control receives a click after a focus change,
    even before the next draw. [Rendering tests](../test/InstrumentPanelRendering.test.cpp)
    compare frames after reset and [layout restore](../example/README.md#reopen-a-saved-layout).
-2. [ ] **Measure and arrange.** Lay out the header and radar range buttons
-   in rows and stack panels in a column. Measure minimum, preferred and
-   maximum sizes, then arrange children in the available space with padding,
-   spacing and alignment. Test the resulting bounds without a window or GPU,
-   including when the available space is smaller than the preferred size.
+2. [x] **Measure and arrange.** The example's [linear layout](../example/instrumentpanel/LinearLayout.cpp)
+   measures minimum, preferred and maximum sizes and arranges children with
+   padding, spacing and alignment. The [panel](../example/instrumentpanel/PanelLayout.cpp)
+   uses nested rows for the header, a row for radar ranges and a row or
+   column for the two dock slots. Headless tests cover [limited space](../test/LinearLayout.test.cpp)
+   and [picking after a resize](../test/PanelLayout.test.cpp).
+   [Rendering tests](../test/InstrumentPanelRendering.test.cpp) compare the
+   resized scene with a fresh scene at each size.
 3. [ ] **Route input.** Generalize the panel's mapping from scene picks
    to controls. Track hover, keyboard focus and tab order separately from
    portal stacking. Keep a drag with its initiating mouse or finger until

@@ -10,6 +10,7 @@ target_sources(${PROJECT_NAME} PRIVATE
     InstrumentPanel.cpp
     LayoutSettings.cpp
     LayoutStorage.cpp
+    LinearLayout.cpp
     PanelButton.cpp
     PanelInput.cpp
     PanelLayout.cpp
