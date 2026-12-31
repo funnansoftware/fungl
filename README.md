@@ -1227,10 +1227,11 @@ window->draw(fungl::Circle{.center = {180, 80}, .radius = 16, .color = {0.2f, 0.
 
 ### Line edges, widths and caps
 
-Use `EdgeMode::Smooth` for a moving track or a rotating indicator. The
-renderer computes how much of each pixel the stroke covers and scales the
-line's alpha by that fraction. This works on windows and render textures
-without a multisampled target.
+fungl defaults to `EdgeMode::Hard` on every backend. For an
+[instrument panel](docs/instrument-antialiasing.md), set `EdgeMode::Smooth`
+once on the panel's `RenderScope`. This reduces shimmer on moving tracks and
+rotating indicators. You can still set `EdgeMode::Hard` on a pixel-aligned
+line inside the panel.
 
 ```cpp
 const fungl::RenderScope smooth{*window, {.edges = fungl::EdgeMode::Smooth}};
@@ -1246,13 +1247,16 @@ window->draw(fungl::Line{
 });
 ```
 
-For lines, stroked paths, circles, ellipses and arcs the renderer checks the shape's
-`edges` first, then the draw state, then
-the nearest enclosing scope with an explicit setting. With no setting,
-edges are hard. You can also use
+For lines, circles, ellipses, arcs, path strokes and path fills, the renderer
+checks `edges` on the shape or path style first, then the draw state, then the
+nearest enclosing scope with an explicit setting. For a single draw, use
 `window->draw(line, {.edges = fungl::EdgeMode::Smooth})`. A `RenderList` or
 scene resolves inherited edges on each draw, so two views can render the
 same capture differently.
+
+For smooth lines, the renderer scales the line's alpha by the fraction of
+each pixel the stroke covers. This works on windows and render textures
+without a multisampled target.
 
 - `StrokeUnits::Local` scales the stroke and caps with the geometry.
   `StrokeUnits::Pixels` measures thickness in physical target pixels after
