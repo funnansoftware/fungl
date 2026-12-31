@@ -52,7 +52,7 @@ namespace
 
                 return {};
             },
-            [&](const Keyboard& event) { input.keyboard(instruments, event); },
+            [&](const Keyboard& event) { return window.size().and_then([&](fungl::Size size) { return input.keyboard(instruments, event, size); }); },
             [&](const Mouse& event) { return window.size().and_then([&](fungl::Size size) { return input.mouse(instruments, event, size); }); },
             [&](const Touch& event) { return window.size().and_then([&](fungl::Size size) { return input.touch(instruments, event, size); }); });
     }

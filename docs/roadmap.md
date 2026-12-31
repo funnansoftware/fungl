@@ -4,8 +4,9 @@
 [`fungl.scene`](scene-graph.md#the-optional-scene-module). The
 [Instrument Panel](../example/README.md#instrument-panel) now arranges its
 controls and portals in [rows and columns](../example/README.md#row-and-column-layout).
-Next, route input to controls and track keyboard focus independently of
-which portal is in front.
+[Keyboard focus](../example/README.md#keyboard-focus-and-buttons) moves
+independently of portal stacking. Next, try the panel's controls in
+[Pixel Painter](../example/README.md#pixel-painter).
 
 **Hardware checks** — Move the paused panel between displays with different
 pixel densities. Check the [restored layout](../example/README.md#reopen-a-saved-layout)
@@ -17,7 +18,7 @@ and [candidate placement](#text-composition-and-caret-placement) with a real IME
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. UI and layout](#2-ui-and-layout) | Input routing and reusable controls | Instrument Panel and Pixel Painter |
+| [2. UI and layout](#2-ui-and-layout) | Reusable controls and accessibility | Instrument Panel and Pixel Painter |
 | [3. Game readiness](#3-game-readiness) | Rendering, hardware and browser checks | Instrument Panel, Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [4. Application readiness](#4-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [5. Ecosystem and release](#5-ecosystem-and-release) | Integration, packaging, API docs and platform validation | Standalone consumers |
@@ -140,7 +141,8 @@ radar data and saved layout format in the example.
    check which overlapping control receives a click after a focus change,
    even before the next draw. [Rendering tests](../test/InstrumentPanelRendering.test.cpp)
    compare frames after reset and [layout restore](../example/README.md#reopen-a-saved-layout).
-2. [x] **Measure and arrange.** The example's [linear layout](../example/instrumentpanel/LinearLayout.cpp)
+2. [x] **[Measure and arrange](https://github.com/funnansoftware/fungl/pull/77).**
+   The example's [linear layout](../example/instrumentpanel/LinearLayout.cpp)
    measures minimum, preferred and maximum sizes and arranges children with
    padding, spacing and alignment. The [panel](../example/instrumentpanel/PanelLayout.cpp)
    uses nested rows for the header, a row for radar ranges and a row or
@@ -148,11 +150,14 @@ radar data and saved layout format in the example.
    and [picking after a resize](../test/PanelLayout.test.cpp).
    [Rendering tests](../test/InstrumentPanelRendering.test.cpp) compare the
    resized scene with a fresh scene at each size.
-3. [ ] **Route input.** Generalize the panel's mapping from scene picks
-   to controls. Track hover, keyboard focus and tab order separately from
-   portal stacking. Keep a drag with its initiating mouse or finger until
-   release or cancellation. Test overlapping controls, clipped children
-   and focus loss.
+3. [x] **Route input.** The [dashboard](../example/instrumentpanel/Dashboard.cpp)
+   maps scene picks to [controls](../example/instrumentpanel/PanelControl.h).
+   Hover, pressed state and keyboard focus are independent of portal order.
+   The [input handler](../example/instrumentpanel/PanelInput.cpp) keeps each
+   press with its initiating mouse, finger or key until release or cancellation.
+   Tests cover [overlap and focus loss](../test/PanelInput.test.cpp),
+   [clipped scene picks](../test/Scene.test.cpp) and
+   [focus and press feedback](../test/InstrumentPanelRendering.test.cpp).
 4. [ ] **Reuse controls.** Extract labels, buttons and selection controls
    from the panel. Try them in [Pixel Painter](../example/README.md#pixel-painter)
    to check that the same controls work outside the dashboard. Include
