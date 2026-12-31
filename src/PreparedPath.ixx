@@ -1,4 +1,4 @@
-export module fungl:prepared_stroke;
+export module fungl:prepared_path;
 
 import std;
 import :draw_list;
@@ -10,16 +10,16 @@ export namespace fungl::detail
 {
     // The optional vector module prepares analytic quads once. A retained
     // instance shares both the local geometry and its edge-mode policy.
-    class PreparedStroke
+    class PreparedPath
     {
         using Quad = std::array<Vertex, 4>;
 
     public:
-        PreparedStroke(std::vector<Quad> quads, std::optional<EdgeMode> edges)
+        PreparedPath(std::vector<Quad> quads, std::optional<EdgeMode> edges, std::shared_ptr<const FillEdges> path = nullptr)
         {
             if (!std::empty(quads))
             {
-                MaterialRun run{.triangleCount = 2 * std::size(quads), .source = MaterialRun::Analytic{.edges = edges}};
+                MaterialRun run{.triangleCount = 2 * std::size(quads), .source = MaterialRun::Analytic{.edges = edges, .path = std::move(path)}};
                 data_ = std::make_shared<const Data>(Data{.quads = std::move(quads), .run = std::move(run)});
             }
         }
@@ -31,13 +31,18 @@ export namespace fungl::detail
                 return;
             }
 
-            const auto edges = data_->run.analytic()->edges;
+            auto shape = *data_->run.analytic();
+
+            if (!shape.edges)
+            {
+                shape.edges = list.edges_;
+            }
 
             for (auto quad : data_->quads)
             {
                 // The other vertices carry shader parameters in their color fields.
                 quad.front().color = color;
-                list.drawAnalytic(quad, {.edges = edges ? edges : list.edges_});
+                list.drawAnalytic(quad, shape);
             }
         }
 

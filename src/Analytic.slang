@@ -1,20 +1,4 @@
-// Each instance reads an ordinary six-vertex quad. Bézier spans also use
-// the last corner's color for the two control offsets.
-// The inverse basis maps a pixel back into the unpadded [-1, 1] shape,
-// or into local distance from the center for a circular arc.
-struct AnalyticInputs
-{
-    float4 position : SV_Position;
-    nointerpolation float4 color : COLOR0;
-    nointerpolation float2 center : TEXCOORD0;
-    nointerpolation float4 basis : TEXCOORD1;
-    nointerpolation float2 style : TEXCOORD2;
-    nointerpolation float2 dimensions : TEXCOORD3;
-    nointerpolation float4 secondary : TEXCOORD4;
-    nointerpolation float2 ends : TEXCOORD5;
-    nointerpolation float2 last : TEXCOORD6;
-    nointerpolation float4 handles : TEXCOORD7;
-};
+#include "AnalyticInputs.slang"
 
 float2 pixelVector(float2 v)
 {
@@ -41,6 +25,7 @@ static const float ellipseKind = -1.0;
 static const float arcKind = -2.0;
 static const float strokeKind = -3.0;
 static const float bezierKind = -4.0;
+static const float fillKind = -5.0;
 
 float2 quadCorner(uint index)
 {
@@ -92,7 +77,9 @@ AnalyticInputs projectQuad(Quad quad, uint index, bool pad)
     float4 inverse = float4(across.y, -across.x, -along.y, along.x) / (determinant != 0.0 ? determinant : 1.0);
 
     // The interpolants still describe the unpadded edges.
-    float2 padding = pad ? coveragePadding * (abs(inverse.xz) + abs(inverse.yw)) : float2(0.0);
+    // A path uses its own winding test even in hard mode. Let that test alone
+    // decide ties at pixel centers when a reflection swaps the two sides.
+    float2 padding = pad || pixelWidth == fillKind ? coveragePadding * (abs(inverse.xz) + abs(inverse.yw)) : float2(0.0);
 
     if (fixedWidth)
     {
@@ -113,7 +100,7 @@ AnalyticInputs projectQuad(Quad quad, uint index, bool pad)
     output.dimensions = quad.dimensions;
     output.secondary = determinant != 0.0 ? quad.secondary : float4(0.0);
     output.ends = quad.arc;
-    output.last = float2(0.0);
+    output.last = float2(pad ? 1.0 : 0.0, 0.0); // Path fills share one fragment shader.
     output.handles = float4(0.0);
     return output;
 }
@@ -130,12 +117,6 @@ AnalyticInputs hardVertexMain(Quad quad, uint index : SV_VertexID)
     // Keep the rasterizer's top-left fill rule for hard edges. Comparing
     // both sides in the fragment shader can light two rows for a 1px stroke.
     return projectQuad(quad, index, false);
-}
-
-float2 shapePoint(AnalyticInputs input)
-{
-    float2 pixel = input.position.xy - input.center;
-    return float2(dot(pixel, input.basis.xy), dot(pixel, input.basis.zw));
 }
 
 // A pixel cut by a straight edge first loses a triangle, then a trapezoid.

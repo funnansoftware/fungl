@@ -39,7 +39,8 @@ namespace fungl::detail
             [[nodiscard]] auto samePipeline(Key other) const noexcept -> bool
             {
                 const auto program = [](const BoundShader* binding) { return binding ? binding->program.get() : nullptr; };
-                const auto input = [](const MaterialRun* run) { return run ? run->source.index() : std::variant_npos; };
+                const auto input = [](const MaterialRun* run)
+                { return std::pair{run ? run->source.index() : std::variant_npos, run != nullptr && run->isPathFill()}; };
                 return blend == other.blend && analytic == other.analytic && program(shader) == program(other.shader)
                        && input(material) == input(other.material)
                        && (shader != nullptr || IsPremultiplied(material) == IsPremultiplied(other.material));
@@ -87,7 +88,8 @@ namespace fungl::detail
                     ++pipelines;
                 }
 
-                if (next.material != nullptr && next.material->analytic() == nullptr && (changed || !last.sameMaterial(next)))
+                if (next.material != nullptr && (next.material->analytic() == nullptr || next.material->isPathFill())
+                    && (changed || !last.sameMaterial(next)))
                 {
                     ++bindings;
                 }

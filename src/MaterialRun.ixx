@@ -3,8 +3,15 @@ export module fungl:material_run;
 import std;
 import :edge_mode;
 import :error;
+import :point;
 export import :text_mask;
 export import :texture;
+
+export namespace fungl::detail
+{
+    // Cubic control polygons in the local coordinates of the fill quad.
+    using FillEdges = std::vector<std::array<Point, 4>>;
+}
 
 namespace fungl::detail
 {
@@ -18,6 +25,7 @@ namespace fungl::detail
         {
             std::optional<EdgeMode> edges;
             bool canFill{};
+            std::shared_ptr<const FillEdges> path = nullptr;
 
             [[nodiscard]] auto operator==(const Analytic&) const noexcept -> bool = default;
         };
@@ -37,6 +45,12 @@ namespace fungl::detail
         [[nodiscard]] auto analytic() const noexcept -> const Analytic*
         {
             return std::get_if<Analytic>(&source);
+        }
+
+        [[nodiscard]] auto isPathFill() const noexcept -> bool
+        {
+            const auto* shape = analytic();
+            return shape != nullptr && shape->path != nullptr;
         }
 
         [[nodiscard]] static auto incompatibleShader() -> Error

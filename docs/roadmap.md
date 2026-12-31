@@ -159,7 +159,11 @@ to decide which drawing and layout features belong in fungl.
    - [x] Add [quadratic and cubic Bézier curves](../README.md#bezier-curves).
      [Check](../test/StrokeRendering.test.cpp) the centerline and coverage of
      one-pixel strokes at 1×, 8×, 32× and 128× zoom on Direct3D 12 and Vulkan.
-   - [ ] Add fills, dashes and gradients.
+   - [x] Add [solid path fills](../README.md#path-fills) with nonzero and
+     even-odd winding. [Test](../test/FillRendering.test.cpp) holes,
+     translucent overlaps, self-intersections and smooth Bézier edges at
+     1×, 4× and 16× zoom on Direct3D 12 and Vulkan.
+   - [ ] Add dashes and gradients.
    - [ ] Measure the cost of updating paths. Compare analytic primitives
      with tessellated paths in the same frame.
 4. [ ] **Clipping and masks.** Clip a sweep, range rings and moving tracks to a

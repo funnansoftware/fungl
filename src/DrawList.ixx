@@ -16,7 +16,7 @@ export import :material_run;
 
 export namespace fungl::detail
 {
-    class PreparedStroke;
+    class PreparedPath;
 }
 
 namespace fungl::detail
@@ -127,7 +127,7 @@ export namespace fungl
     private:
         friend struct Arc;
         friend struct Ellipse;
-        friend class detail::PreparedStroke;
+        friend class detail::PreparedPath;
         friend struct detail::RenderGeometry;
         friend struct Line;
         friend struct Triangle;
@@ -367,7 +367,7 @@ export namespace fungl
             return {vertex(a.x, a.y), vertex(c.x, a.y), vertex(c.x, c.y), vertex(a.x, c.y)};
         }
 
-        auto drawAnalytic(const std::array<Vertex, 4>& vertices, detail::MaterialRun::Analytic shape) -> void
+        auto drawAnalytic(const std::array<Vertex, 4>& vertices, const detail::MaterialRun::Analytic& shape) -> void
         {
             if (activeRun_ != nullptr && !activeRun_->shader.isBuiltin())
             {

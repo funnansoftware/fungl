@@ -87,9 +87,9 @@ namespace fungl::detail
             return std::empty(fan->contour) ? 0 : std::size(fan->contour) - 1;
         }
 
-        if (const auto* stroke = std::get_if<Stroke>(&data))
+        if (const auto* path = std::get_if<Path>(&data))
         {
-            return 2 * std::size(stroke->geometry.quads());
+            return 2 * std::size(path->geometry.quads());
         }
 
         return 2;
@@ -145,13 +145,11 @@ namespace fungl::detail
                 box = extend(box, corner);
             }
         }
-        else if (const auto* stroke = std::get_if<Stroke>(&data))
+        else if (const auto* path = std::get_if<Path>(&data))
         {
-            // The last two vertices span the local bounding box of each segment.
-            for (const auto& [start, end, c, d] : stroke->geometry.quads())
+            for (const auto& vertex : path->geometry.quads() | std::views::join)
             {
-                box = extend(box, {.x = c.x, .y = c.y});
-                box = extend(box, {.x = d.x, .y = d.y});
+                box = extend(box, {.x = vertex.x, .y = vertex.y});
             }
         }
 
@@ -165,9 +163,9 @@ namespace fungl::detail
             return MaterialRuns(*list);
         }
 
-        if (const auto* stroke = std::get_if<Stroke>(&data); stroke != nullptr && stroke->geometry.data_)
+        if (const auto* path = std::get_if<Path>(&data); path != nullptr && path->geometry.data_)
         {
-            return {&stroke->geometry.data_->run, 1};
+            return {&path->geometry.data_->run, 1};
         }
 
         return {};
@@ -236,15 +234,15 @@ namespace fungl::detail
         };
         const bool identity = transform == Transform2D{};
 
-        if (const auto* stroke = std::get_if<Stroke>(&data))
+        if (const auto* path = std::get_if<Path>(&data))
         {
-            const auto quads = stroke->geometry.quads();
+            const auto quads = path->geometry.quads();
 
             for (auto& triangle : destination)
             {
                 const auto& [a, b, c, d] = quads[first / 2];
                 triangle = first % 2 == 0 ? Triangle{a, b, c} : Triangle{a, c, d};
-                triangle.front().color = stroke->color;
+                triangle.front().color = path->color;
                 ++first;
             }
 

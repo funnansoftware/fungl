@@ -135,49 +135,27 @@ extern "C++" namespace fungl::vector
 
             spans.reserve(std::size(contour.segments) + 1);
 
-            for (const auto& [end, controls] : contour.segments)
+            for (const auto& segment : contour.segments)
             {
-                if (!Finite(end))
+                const auto cubic = segment.cubic(start);
+
+                if (!cubic)
                 {
                     return false;
                 }
 
-                auto span = LineSpan(start, end);
+                const auto& [origin, first, second, end] = *cubic;
+                const Span span{.start = origin, .first = first, .second = second, .end = end};
 
-                if (const auto* control = std::get_if<Point>(&controls))
+                if (std::holds_alternative<std::monostate>(segment.controls))
                 {
-                    if (!Finite(*control))
-                    {
-                        return false;
-                    }
-
-                    // An endpoint control traces the line at varying speed.
-                    // Otherwise elevate to a cubic with the same point at every t.
-                    if (*control != start && *control != end)
-                    {
-                        constexpr float weight = 2.0F / 3.0F;
-                        span.first = Lerp(start, *control, weight);
-                        span.second = Lerp(end, *control, weight);
-                    }
-                }
-                else if (const auto* pair = std::get_if<std::array<Point, 2>>(&controls))
-                {
-                    if (!Finite(pair->front()) || !Finite(pair->back()))
-                    {
-                        return false;
-                    }
-
-                    span.first = pair->front();
-                    span.second = pair->back();
+                    spans.push_back(span);
                 }
                 else
                 {
-                    spans.push_back(span);
-                    start = end;
-                    continue;
+                    Subdivide(span, spans);
                 }
 
-                Subdivide(span, spans);
                 start = end;
             }
 
@@ -368,6 +346,6 @@ extern "C++" namespace fungl::vector
             return InvalidStroke("A stroke needs at least one nonzero segment");
         }
 
-        return Stroke{detail::PreparedStroke{std::move(quads), style.edges}, style.color};
+        return Stroke{detail::PreparedPath{std::move(quads), style.edges}, style.color};
     }
 }

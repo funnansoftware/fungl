@@ -70,6 +70,7 @@ else()
         EventText.test.cpp
         EventTouch.test.cpp
         EventWindow.test.cpp
+        FillRendering.test.cpp
         LineRendering.test.cpp
         Microphone.test.cpp
         RenderScope.test.cpp
@@ -181,6 +182,7 @@ target_sources(${discovery_target} PRIVATE
     Ellipse.test.cpp
     EnumFlags.test.cpp
     FixedStepClock.test.cpp
+    Fill.test.cpp
     Font.test.cpp
     Image.test.cpp
     InputState.test.cpp
