@@ -19,6 +19,195 @@ extern "C++" namespace fungl::vector
             return std::isfinite(point.x) && std::isfinite(point.y);
         }
 
+        // The two handles coincide with the endpoints for a straight segment.
+        struct Span
+        {
+            Point start;
+            Point first;
+            Point second;
+            Point end;
+
+            [[nodiscard]] auto straight() const noexcept -> bool
+            {
+                return first == start && second == end;
+            }
+
+            [[nodiscard]] auto fromStart() const noexcept -> Point
+            {
+                return Normalize((first == start ? second : first) - start);
+            }
+
+            [[nodiscard]] auto fromEnd() const noexcept -> Point
+            {
+                return Normalize((second == end ? first : second) - end);
+            }
+        };
+
+        [[nodiscard]] auto LineSpan(Point start, Point end) noexcept -> Span
+        {
+            return {.start = start, .first = start, .second = end, .end = end};
+        }
+
+        // A cubic's derivative is a quadratic with these three control vectors.
+        // Keep the turning angle small so the ends of a span stay separated
+        // under stretch and the shader can start its search on the chord.
+        [[nodiscard]] auto Regular(const Span& span) noexcept -> bool
+        {
+            const auto chord = span.end - span.start;
+            constexpr float relativeLimit = 0.15F;
+            const float limit = Length(chord) * relativeLimit;
+            constexpr float degree = 3;
+            const auto close = [&](Point edge) { return Length(edge * degree - chord) <= limit; };
+
+            if (limit <= 0 || !std::isfinite(limit) || !close(span.second - span.first))
+            {
+                return false;
+            }
+
+            // When one end is stationary the chord parameter varies as t²
+            // (or its reflection). The middle edge bounds the remaining two
+            // derivative coefficients after factoring out the vanishing term.
+            return span.first == span.start || span.second == span.end || (close(span.first - span.start) && close(span.end - span.second));
+        }
+
+        [[nodiscard]] auto Split(const Span& span) noexcept -> std::pair<Span, Span>
+        {
+            const auto middle = [](Point a, Point b) { return Point{.x = std::midpoint(a.x, b.x), .y = std::midpoint(a.y, b.y)}; };
+            const auto a = middle(span.start, span.first);
+            const auto b = middle(span.first, span.second);
+            const auto c = middle(span.second, span.end);
+            const auto left = middle(a, b);
+            const auto right = middle(b, c);
+            const auto center = middle(left, right);
+            return {{.start = span.start, .first = a, .second = left, .end = center},
+                    {.start = center, .first = right, .second = c, .end = span.end}};
+        }
+
+        // De Casteljau subdivision preserves the curve. Only the tiny interval
+        // containing a stationary point may still have no usable tangent at
+        // the depth limit. Use its chord and discard collapsed intervals.
+        auto Subdivide(Span curve, std::vector<Span>& spans) -> void
+        {
+            constexpr auto maxDepth = 14UZ;
+
+            struct Pending
+            {
+                Span span;
+                std::size_t depth;
+            };
+
+            std::array<Pending, maxDepth + 1> stack{};
+            stack.front() = {.span = curve, .depth = 0};
+            auto count = 1UZ;
+
+            while (count > 0)
+            {
+                const auto [span, depth] = stack[--count];
+
+                if (span.straight() || depth == maxDepth)
+                {
+                    if (span.start != span.end)
+                    {
+                        spans.push_back(LineSpan(span.start, span.end));
+                    }
+                }
+                else if (Regular(span))
+                {
+                    spans.push_back(span);
+                }
+                else
+                {
+                    const auto [left, right] = Split(span);
+                    stack[count++] = {.span = right, .depth = depth + 1};
+                    stack[count++] = {.span = left, .depth = depth + 1};
+                }
+            }
+        }
+
+        [[nodiscard]] auto Prepare(const auto& contour, std::vector<Span>& spans) -> bool
+        {
+            auto start = contour.start;
+
+            if (!Finite(start))
+            {
+                return false;
+            }
+
+            spans.reserve(std::size(contour.segments) + 1);
+
+            for (const auto& [end, controls] : contour.segments)
+            {
+                if (!Finite(end))
+                {
+                    return false;
+                }
+
+                auto span = LineSpan(start, end);
+
+                if (const auto* control = std::get_if<Point>(&controls))
+                {
+                    if (!Finite(*control))
+                    {
+                        return false;
+                    }
+
+                    // An endpoint control traces the line at varying speed.
+                    // Otherwise elevate to a cubic with the same point at every t.
+                    if (*control != start && *control != end)
+                    {
+                        constexpr float weight = 2.0F / 3.0F;
+                        span.first = Lerp(start, *control, weight);
+                        span.second = Lerp(end, *control, weight);
+                    }
+                }
+                else if (const auto* pair = std::get_if<std::array<Point, 2>>(&controls))
+                {
+                    if (!Finite(pair->front()) || !Finite(pair->back()))
+                    {
+                        return false;
+                    }
+
+                    span.first = pair->front();
+                    span.second = pair->back();
+                }
+                else
+                {
+                    spans.push_back(span);
+                    start = end;
+                    continue;
+                }
+
+                Subdivide(span, spans);
+                start = end;
+            }
+
+            return true;
+        }
+
+        [[nodiscard]] auto Close(std::vector<Span>& spans) -> bool
+        {
+            const auto origin = spans.front().start;
+            const auto last = spans.back().end;
+
+            // Closing a two-point polyline should not paint the line twice.
+            if (std::size(spans) == 2 && origin == last && spans.front().straight() && spans.back().straight())
+            {
+                spans.pop_back();
+            }
+
+            if (std::size(spans) == 1 && spans.front().straight())
+            {
+                return false;
+            }
+
+            if (origin != last)
+            {
+                spans.push_back(LineSpan(last, origin));
+            }
+
+            return true;
+        }
+
         // Bound both segments at a corner by the same radius. For two unit
         // vectors pointing away from the corner, their distance is twice the
         // sine of the half angle. A miter beyond the limit becomes a bevel.
@@ -44,11 +233,11 @@ extern "C++" namespace fungl::vector
             return radius;
         }
 
-        [[nodiscard]] auto Encode(std::span<const Point> points, std::size_t i, bool closed, const StrokeStyle& style) noexcept -> std::optional<Quad>
+        [[nodiscard]] auto Encode(std::span<const Span> spans, std::size_t i, bool closed, const StrokeStyle& style) noexcept -> std::optional<Quad>
         {
-            const auto count = std::size(points);
-            const auto start = points[i];
-            const auto end = points[(i + 1) % count];
+            const auto count = std::size(spans);
+            const auto& span = spans[i];
+            const auto& [start, first, second, end] = span;
             const auto delta = end - start;
             const float length = Length(delta);
 
@@ -58,14 +247,15 @@ extern "C++" namespace fungl::vector
             }
 
             const auto tangent = Normalize(delta);
-            const auto previous = i == 0 && !closed ? Point{} : Normalize(points[(i + count - 1) % count] - start);
-            const auto next = i + 2 == count && !closed ? Point{} : Normalize(points[(i + 2) % count] - end);
-            const float from = Reach(tangent, previous, style);
-            const float to = Reach(-tangent, next, style);
-            const float left = std::min(start.x - from, end.x - to);
-            const float right = std::max(start.x + from, end.x + to);
-            const float top = std::min(start.y - from, end.y - to);
-            const float bottom = std::max(start.y + from, end.y + to);
+            const auto previous = i == 0 && !closed ? Point{} : spans[(i + count - 1) % count].fromEnd();
+            const auto next = i + 1 == count && !closed ? Point{} : spans[(i + 1) % count].fromStart();
+            const float from = Reach(span.straight() ? tangent : span.fromStart(), previous, style);
+            const float to = Reach(span.straight() ? -tangent : span.fromEnd(), next, style);
+            const float radius = style.thickness * 0.5F;
+            const float left = std::min({start.x - from, end.x - to, std::min(first.x, second.x) - radius});
+            const float right = std::max({start.x + from, end.x + to, std::max(first.x, second.x) + radius});
+            const float top = std::min({start.y - from, end.y - to, std::min(first.y, second.y) - radius});
+            const float bottom = std::max({start.y + from, end.y + to, std::max(first.y, second.y) + radius});
 
             // Keep the exact endpoints for join ownership. The other diagonal
             // supplies the bounds and a third point off the line so the shader
@@ -91,9 +281,13 @@ extern "C++" namespace fungl::vector
             // Analytic.slang reads neighbors in this segment's local basis.
             // A zero direction denotes a cap. A negative radius requests pixels.
             constexpr float stroke = -3.0F;
-            const float radius = style.thickness * 0.5F;
+            constexpr float bezier = -4.0F;
             const Color neighbors{.r = Dot(tangent, previous), .g = Cross(tangent, previous), .b = Dot(tangent, next), .a = Cross(tangent, next)};
-            return Quad{Vertex{.x = start.x, .y = start.y, .texCoord = {.x = stroke, .y = static_cast<float>(style.join)}},
+            const Color handles{.r = Dot(tangent, first - start),
+                                .g = Cross(tangent, first - start),
+                                .b = Dot(tangent, second - end),
+                                .a = Cross(tangent, second - end)};
+            return Quad{Vertex{.x = start.x, .y = start.y, .texCoord = {.x = span.straight() ? stroke : bezier, .y = static_cast<float>(style.join)}},
                         Vertex{.x = end.x,
                                .y = end.y,
                                .color = neighbors,
@@ -102,7 +296,7 @@ extern "C++" namespace fungl::vector
                                .y = c.y,
                                .color = {.r = basis.x, .g = basis.y},
                                .texCoord = {.x = static_cast<float>(style.cap), .y = style.miterLimit}},
-                        Vertex{.x = d.x, .y = d.y}};
+                        Vertex{.x = d.x, .y = d.y, .color = handles}};
         }
     }
 
@@ -132,34 +326,33 @@ extern "C++" namespace fungl::vector
             return InvalidStroke("Invalid stroke cap, join, units or edge mode");
         }
 
-        std::size_t total{};
+        std::vector<Quad> quads;
+        std::vector<Span> spans;
 
         for (const auto& contour : path.contours_)
         {
-            if (!std::ranges::all_of(contour.points, Finite))
+            spans.clear();
+
+            if (!Prepare(contour, spans))
             {
                 return InvalidStroke("Stroke coordinates must be finite");
             }
 
-            total += contour.segmentCount();
-        }
-
-        if (total == 0)
-        {
-            return InvalidStroke("A stroke needs at least one nonzero segment");
-        }
-
-        std::vector<Quad> quads;
-        quads.reserve(total);
-
-        for (const auto& contour : path.contours_)
-        {
-            const auto count = contour.segmentCount();
-            const bool closed = count == std::size(contour.points);
-
-            for (const auto i : std::views::iota(0UZ, count))
+            if (std::empty(spans))
             {
-                const auto quad = Encode(contour.points, i, closed, style);
+                continue;
+            }
+
+            const bool closed = contour.closed && Close(spans);
+
+            if (std::empty(quads))
+            {
+                quads.reserve(std::size(spans));
+            }
+
+            for (const auto i : std::views::iota(0UZ, std::size(spans)))
+            {
+                const auto quad = Encode(spans, i, closed, style);
 
                 if (!quad)
                 {
@@ -168,6 +361,11 @@ extern "C++" namespace fungl::vector
 
                 quads.push_back(*quad);
             }
+        }
+
+        if (std::empty(quads))
+        {
+            return InvalidStroke("A stroke needs at least one nonzero segment");
         }
 
         return Stroke{detail::PreparedStroke{std::move(quads), style.edges}, style.color};

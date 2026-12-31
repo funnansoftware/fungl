@@ -187,6 +187,8 @@ namespace fungl::detail
                 .slot = 0, .pitch = 2 * sizeof(Triangle), .input_rate = SDL_GPU_VERTEXINPUTRATE_INSTANCE, .instance_step_rate = 0};
             constexpr auto xy = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
             constexpr auto rgba = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4;
+            // In the two triangles ABC, ACD, D holds both Bézier handles.
+            constexpr auto lastVertex = (2 * sizeof(Triangle)) - sizeof(Vertex);
             static constexpr std::array vertex{
                 SDL_GPUVertexAttribute{.location = 0, .buffer_slot = 0, .format = xy, .offset = offsetof(Vertex, x)},
                 SDL_GPUVertexAttribute{.location = 1, .buffer_slot = 0, .format = rgba, .offset = offsetof(Vertex, color)},
@@ -202,6 +204,7 @@ namespace fungl::detail
                 SDL_GPUVertexAttribute{.location = 6, .buffer_slot = 0, .format = rgba, .offset = sizeof(Vertex) + offsetof(Vertex, color)},
                 SDL_GPUVertexAttribute{.location = 7, .buffer_slot = 0, .format = xy, .offset = (2 * sizeof(Vertex)) + offsetof(Vertex, texCoord)},
                 SDL_GPUVertexAttribute{.location = 8, .buffer_slot = 0, .format = xy, .offset = (2 * sizeof(Vertex)) + offsetof(Vertex, color)},
+                SDL_GPUVertexAttribute{.location = 9, .buffer_slot = 0, .format = rgba, .offset = lastVertex + offsetof(Vertex, color)},
             };
 
             return {.vertex_buffer_descriptions = analytic ? &quads : &vertices,
