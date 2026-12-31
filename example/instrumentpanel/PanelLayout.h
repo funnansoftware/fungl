@@ -25,7 +25,6 @@ namespace panel
         [[nodiscard]] auto bounds(Portal portal) const -> fungl::Bounds;
         [[nodiscard]] auto slot(Dock dock) const -> fungl::Bounds;
         [[nodiscard]] auto dropTarget(Dock dock) const -> fungl::Bounds;
-        [[nodiscard]] auto hit(fungl::Point local, Portal front) const -> std::optional<Portal>;
         [[nodiscard]] auto frame(Portal portal) const -> fungl::RenderState;
         [[nodiscard]] auto radar(float range) const -> fungl::RenderState;
         [[nodiscard]] auto flight() const -> fungl::RenderState;

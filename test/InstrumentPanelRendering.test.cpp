@@ -1,6 +1,6 @@
 #include "Test.h"
 
-#include "../example/instrumentpanel/Dashboard.h"
+#include "../example/instrumentpanel/InstrumentPanel.h"
 
 namespace
 {
@@ -9,11 +9,19 @@ namespace
     using fungl::Size;
     using Key = fungl::EventKeyboard::Key;
 
-    [[nodiscard]] auto Capture(fungl::RenderTexture& target, Size size, const panel::InstrumentPanel& instruments, panel::Radar& radar)
-        -> std::expected<Image, fungl::Error>
+    [[nodiscard]] auto Capture(fungl::RenderTexture& target, Size size, panel::InstrumentPanel& instruments) -> std::expected<Image, fungl::Error>
     {
-        panel::DrawDashboard(target, size, 1, instruments, radar);
-        return target.display().and_then([&target] { return target.capture(); });
+        return instruments.draw(target, size, 1).and_then([&target] { return target.display(); }).and_then([&target] { return target.capture(); });
+    }
+
+    auto ExpectReopened(fungl::RenderTexture& target, const panel::LayoutSettings& settings, const Image& reference) -> void
+    {
+        const auto saved = panel::LayoutSettings::parse(settings.serialize());
+        ASSERT_TRUE(saved) << saved.error().message;
+        panel::InstrumentPanel fresh{*saved};
+        const auto restored = Capture(target, reference.size(), fresh);
+        ASSERT_TRUE(restored) << restored.error().message;
+        EXPECT_TRUE(std::ranges::equal(reference.pixels(), restored->pixels()));
     }
 
     // Only the selected symbol and its call sign are amber inside the scope.
@@ -56,11 +64,10 @@ namespace
         const panel::PanelLayout layout{size};
         const auto center = layout.frame(panel::Portal::Radar).transform.apply(panel::PanelLayout::Center);
         panel::InstrumentPanel instruments;
-        panel::Radar radar;
-        const auto near = Capture(*target, size, instruments, radar);
+        const auto near = Capture(*target, size, instruments);
         ASSERT_TRUE(near) << near.error().message;
         instruments.key(Key::Minus);
-        const auto far = Capture(*target, size, instruments, radar);
+        const auto far = Capture(*target, size, instruments);
         ASSERT_TRUE(far) << far.error().message;
         const auto reference = Selection(*near, center + offset * layout.zoom, layout.zoom);
         ASSERT_GT(std::size(reference), minimumInk);
@@ -78,18 +85,41 @@ GPU_TEST(InstrumentPanelRendering, ZoomMovesTheContactWithoutScalingItsMarkerOrL
     }
 }
 
+GPU_TEST(InstrumentPanelRendering, ResetRestoresTheInitialFrameAfterAnimationAndControlChanges)
+{
+    constexpr auto size = panel::PanelLayout::Wide;
+    constexpr float seconds = 2.5F;
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    panel::InstrumentPanel instruments;
+    const auto initial = Capture(*target, size, instruments);
+    ASSERT_TRUE(initial) << initial.error().message;
+
+    instruments.advance(seconds);
+    instruments.key(Key::Minus);
+    instruments.key(Key::Left);
+    instruments.key(Key::Space);
+    const auto changed = Capture(*target, size, instruments);
+    ASSERT_TRUE(changed) << changed.error().message;
+    EXPECT_FALSE(std::ranges::equal(initial->pixels(), changed->pixels()));
+
+    instruments.key(Key::R);
+    const auto reset = Capture(*target, size, instruments);
+    ASSERT_TRUE(reset) << reset.error().message;
+    EXPECT_TRUE(std::ranges::equal(initial->pixels(), reset->pixels()));
+}
+
 GPU_TEST(InstrumentPanelRendering, ManualAttitudeMovesTheHorizonIndependentlyOfRadar)
 {
     constexpr auto size = panel::PanelLayout::Wide;
     auto target = fungl::RenderTexture::create(size);
     ASSERT_TRUE(target) << target.error().message;
     panel::InstrumentPanel instruments;
-    panel::Radar radar;
-    const auto before = Capture(*target, size, instruments, radar);
+    const auto before = Capture(*target, size, instruments);
     ASSERT_TRUE(before) << before.error().message;
     constexpr Point down{.x = 882, .y = 548};
-    instruments.press(down, size);
-    const auto after = Capture(*target, size, instruments, radar);
+    ASSERT_TRUE(instruments.press(down, size));
+    const auto after = Capture(*target, size, instruments);
     ASSERT_TRUE(after) << after.error().message;
     constexpr int x = 862;
     constexpr int y = 300;
@@ -112,28 +142,27 @@ GPU_TEST(InstrumentPanelRendering, FocusRaisesTheWholePortalIncludingItsFrameAnd
     auto target = fungl::RenderTexture::create(size);
     ASSERT_TRUE(target) << target.error().message;
     panel::InstrumentPanel instruments;
-    panel::Radar radar;
-    const auto initial = Capture(*target, size, instruments, radar);
+    const auto initial = Capture(*target, size, instruments);
     ASSERT_TRUE(initial) << initial.error().message;
 
     constexpr Point title{.x = 100, .y = 104};
     constexpr Point drop{.x = 440, .y = 165};
-    instruments.press(title, size);
+    ASSERT_TRUE(instruments.press(title, size));
     instruments.drag(drop, size);
     instruments.release();
-    const auto foreground = Capture(*target, size, instruments, radar);
+    const auto foreground = Capture(*target, size, instruments);
     ASSERT_TRUE(foreground) << foreground.error().message;
 
-    const auto saved = panel::LayoutSettings::parse(instruments.settings().serialize());
-    ASSERT_TRUE(saved) << saved.error().message;
-    panel::Radar freshRadar;
-    const auto restored = Capture(*target, size, panel::InstrumentPanel{*saved}, freshRadar);
-    ASSERT_TRUE(restored) << restored.error().message;
-    EXPECT_TRUE(std::ranges::equal(foreground->pixels(), restored->pixels()));
+    ExpectReopened(*target, instruments.settings(), *foreground);
 
     instruments.key(Key::Tab);
-    const auto behind = Capture(*target, size, instruments, radar);
+    const auto behind = Capture(*target, size, instruments);
     ASSERT_TRUE(behind) << behind.error().message;
+
+    instruments.key(Key::Tab);
+    const auto raised = Capture(*target, size, instruments);
+    ASSERT_TRUE(raised) << raised.error().message;
+    EXPECT_TRUE(std::ranges::equal(foreground->pixels(), raised->pixels()));
 
     // The floating radar overlaps the left part of the flight display. Raising
     // the display must restore every pixel, even under the radar's title and rim.

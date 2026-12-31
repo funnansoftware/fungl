@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Dashboard.h"
 #include "Flight.h"
 #include "LayoutSettings.h"
 #include "PortalDrag.h"
@@ -10,12 +11,14 @@ namespace panel
     {
     public:
         InstrumentPanel() = default;
-        explicit InstrumentPanel(LayoutSettings settings);
+        explicit InstrumentPanel(LayoutSettings settings, const fungl::Font* font = nullptr);
+
+        [[nodiscard]] auto draw(fungl::RenderTarget& target, fungl::Size size, float density) -> std::expected<void, fungl::Error>;
 
         auto advance(float seconds) -> void;
         auto key(fungl::EventKeyboard::Key key) -> void;
-        auto press(fungl::Point point, fungl::Size size) -> void;
-        auto wheel(fungl::Point point, fungl::Size size, float delta) -> void;
+        [[nodiscard]] auto press(fungl::Point point, fungl::Size size) -> std::expected<void, fungl::Error>;
+        [[nodiscard]] auto wheel(fungl::Point point, fungl::Size size, float delta) -> std::expected<void, fungl::Error>;
         auto drag(fungl::Point point, fungl::Size size) -> void;
         auto release() -> void;
         auto cancel() -> void;
@@ -32,8 +35,9 @@ namespace panel
         [[nodiscard]] auto selected() const -> std::optional<std::size_t>;
 
     private:
-        auto pressPortal(Portal portal, fungl::Point point, fungl::Size size, const PanelLayout& view, fungl::Point local) -> void;
+        auto pressPortal(const PanelHit& hit, fungl::Point point, fungl::Size size) -> void;
 
+        Dashboard dashboard_;
         LayoutSettings settings_;
         std::optional<PortalDrag> drag_;
         float time_{};

@@ -33,8 +33,13 @@ namespace panel
         }
     }
 
-    InstrumentPanel::InstrumentPanel(LayoutSettings settings) : settings_{settings}
+    InstrumentPanel::InstrumentPanel(LayoutSettings settings, const fungl::Font* font) : dashboard_{font}, settings_{settings}
     {
+    }
+
+    auto InstrumentPanel::draw(fungl::RenderTarget& target, fungl::Size size, float density) -> std::expected<void, fungl::Error>
+    {
+        return dashboard_.draw(target, size, density, *this);
     }
 
     auto InstrumentPanel::advance(float seconds) -> void
@@ -88,7 +93,13 @@ namespace panel
                 paused_ = !paused_;
                 return;
             case Key::R:
-                *this = {};
+                cancel();
+                settings_ = {};
+                time_ = 0;
+                paused_ = false;
+                attitude_.reset();
+                rangeIndex_ = 2;
+                selected_ = 0;
                 return;
             case Key::Equals:
             case Key::NumpadPlus:
@@ -150,81 +161,67 @@ namespace panel
         return std::nullopt;
     }
 
-    auto InstrumentPanel::press(fungl::Point point, fungl::Size size) -> void
+    auto InstrumentPanel::press(fungl::Point point, fungl::Size size) -> std::expected<void, fungl::Error>
     {
         cancel();
-        const auto view = layout(size);
-        const auto local = fungl::ViewMapping{size}.nested(view.dashboard).toLocal(point, size);
+        auto hit = dashboard_.pick(point, size, *this);
 
-        if (!local)
+        if (!hit)
         {
-            return;
+            return std::unexpected{std::move(hit.error())};
         }
 
-        if (view.pauseButton().contains(*local))
+        switch (hit->part)
         {
-            key(Key::Space);
+            case PanelHit::Part::Tile:
+                key(Key::Home);
+                break;
+            case PanelHit::Part::Pause:
+                key(Key::Space);
+                break;
+            case PanelHit::Part::Reset:
+                key(Key::R);
+                break;
+            case PanelHit::Part::Range:
+                settings_.front = Portal::Radar;
+                rangeIndex_ = hit->rangeIndex;
+                break;
+            case PanelHit::Part::Automatic:
+                key(Key::A);
+                break;
+            case PanelHit::Part::Frame:
+                pressPortal(*hit, point, size);
+                break;
+            case PanelHit::Part::None:
+                break;
         }
-        else if (view.resetButton().contains(*local))
-        {
-            key(Key::R);
-        }
-        else if (view.tileButton().contains(*local))
-        {
-            key(Key::Home);
-        }
-        else if (const auto portal = view.hit(*local, settings_.front))
-        {
-            pressPortal(*portal, point, size, view, *local);
 
-            if (!drag_)
-            {
-                settings_.front = *portal;
-            }
-        }
+        return {};
     }
 
-    auto InstrumentPanel::pressPortal(Portal portal, fungl::Point point, fungl::Size size, const PanelLayout& view, fungl::Point local) -> void
+    auto InstrumentPanel::pressPortal(const PanelHit& hit, fungl::Point point, fungl::Size size) -> void
     {
         const fungl::ViewMapping root{size};
-        const auto position = root.nested(view.frame(portal)).toLocal(point, size);
-
-        if (!position)
-        {
-            return;
-        }
-
-        if (position->y < 0)
-        {
-            if (portal == Portal::Flight && PanelLayout::autoButton().contains(*position))
-            {
-                key(Key::A);
-                return;
-            }
-
-            if (portal == Portal::Radar)
-            {
-                for (const auto i : std::views::iota(0UZ, std::size(PanelLayout::Ranges)))
-                {
-                    if (PanelLayout::rangeButton(i).contains(*position))
-                    {
-                        rangeIndex_ = i;
-                        return;
-                    }
-                }
-            }
-
-            drag_ = PortalDrag{.kind = PortalDrag::Kind::Move, .portal = portal, .start = local, .preview = std::nullopt};
-            return;
-        }
-
+        const auto view = layout(size);
         constexpr auto grip = PanelLayout::FrameSize - fungl::Point{.x = PanelLayout::Grip, .y = PanelLayout::Grip + PanelLayout::Bar};
+        const bool resize = hit.local.x >= grip.x && hit.local.y >= grip.y;
 
-        if (position->x >= grip.x && position->y >= grip.y)
+        if (resize || hit.local.y < 0)
         {
-            drag_ = PortalDrag{.kind = PortalDrag::Kind::Resize, .portal = portal, .start = local, .preview = std::nullopt};
+            if (const auto start = root.nested(view.dashboard).toLocal(point, size))
+            {
+                drag_ = PortalDrag{.kind = resize ? PortalDrag::Kind::Resize : PortalDrag::Kind::Move,
+                                   .portal = hit.portal,
+                                   .start = *start,
+                                   .preview = std::nullopt};
+            }
+
+            return;
         }
-        else if (portal == Portal::Radar)
+
+        settings_.front = hit.portal;
+
+        if (hit.portal == Portal::Radar)
         {
             if (const auto contact = root.nested(view.radar(static_cast<float>(range()))).toLocal(point, size))
             {
@@ -281,17 +278,22 @@ namespace panel
         steering_ = false;
     }
 
-    auto InstrumentPanel::wheel(fungl::Point point, fungl::Size size, float delta) -> void
+    auto InstrumentPanel::wheel(fungl::Point point, fungl::Size size, float delta) -> std::expected<void, fungl::Error>
     {
-        const auto view = layout(size);
-        const fungl::ViewMapping root{size};
-        const auto local = root.nested(view.dashboard).toLocal(point, size);
+        auto hit = dashboard_.pick(point, size, *this);
 
-        if (delta != 0 && local && view.hit(*local, settings_.front) == Portal::Radar
-            && root.nested(view.radar(static_cast<float>(range()))).toLocal(point, size))
+        if (!hit)
+        {
+            return std::unexpected{std::move(hit.error())};
+        }
+
+        if (delta != 0 && hit->part == PanelHit::Part::Frame && hit->portal == Portal::Radar
+            && fungl::ViewMapping{size}.nested(layout(size).radar(static_cast<float>(range()))).toLocal(point, size))
         {
             key(delta > 0 ? Key::Equals : Key::Minus);
         }
+
+        return {};
     }
 
     auto InstrumentPanel::range() const -> int

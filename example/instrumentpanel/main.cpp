@@ -1,4 +1,4 @@
-#include "Dashboard.h"
+#include "InstrumentPanel.h"
 #include "LayoutStorage.h"
 #include "PanelInput.h"
 
@@ -10,7 +10,7 @@ namespace
     using Touch = fungl::EventTouch;
     using WindowEvent = fungl::EventWindow;
 
-    [[nodiscard]] auto Draw(fungl::RenderWindow& window, const InstrumentPanel& instruments, Radar& radar) -> std::expected<void, fungl::Error>
+    [[nodiscard]] auto Draw(fungl::RenderWindow& window, InstrumentPanel& instruments) -> std::expected<void, fungl::Error>
     {
         auto size = window.size();
 
@@ -26,11 +26,15 @@ namespace
             return std::unexpected{std::move(density.error())};
         }
 
-        DrawDashboard(window, *size, *density, instruments, radar);
+        if (auto result = instruments.draw(window, *size, *density); !result)
+        {
+            return result;
+        }
+
         return window.display();
     }
 
-    auto RegisterHandlers(fungl::RenderWindow& window, Radar& radar, InstrumentPanel& instruments, PanelInput& input) -> void
+    auto RegisterHandlers(fungl::RenderWindow& window, InstrumentPanel& instruments, PanelInput& input) -> void
     {
         window.handleEvent(
             [&](const WindowEvent& event) -> std::expected<void, fungl::Error>
@@ -43,14 +47,14 @@ namespace
                 }
                 else if (event.type == WindowEvent::Type::RedrawRequested)
                 {
-                    return Draw(window, instruments, radar);
+                    return Draw(window, instruments);
                 }
 
                 return {};
             },
             [&](const Keyboard& event) { input.keyboard(instruments, event); },
-            [&](const Mouse& event) { return window.size().transform([&](fungl::Size size) { input.mouse(instruments, event, size); }); },
-            [&](const Touch& event) { return window.size().transform([&](fungl::Size size) { input.touch(instruments, event, size); }); });
+            [&](const Mouse& event) { return window.size().and_then([&](fungl::Size size) { return input.mouse(instruments, event, size); }); },
+            [&](const Touch& event) { return window.size().and_then([&](fungl::Size size) { return input.touch(instruments, event, size); }); });
     }
 
     // Both polling and waiting dispatch input. Save committed changes before
@@ -71,7 +75,7 @@ namespace
         return result;
     }
 
-    [[nodiscard]] auto Run(fungl::RenderWindow& window, Radar& radar) -> std::expected<void, fungl::Error>
+    [[nodiscard]] auto Run(fungl::RenderWindow& window, const fungl::Font* font) -> std::expected<void, fungl::Error>
     {
         const auto loaded = LoadLayout();
 
@@ -80,9 +84,9 @@ namespace
             std::cerr << loaded.error().message << ". Starting with tiled portals.\n";
         }
 
-        InstrumentPanel instruments{loaded.value_or(LayoutSettings{})};
+        InstrumentPanel instruments{loaded.value_or(LayoutSettings{}), font};
         PanelInput input;
-        RegisterHandlers(window, radar, instruments, input);
+        RegisterHandlers(window, instruments, input);
         using Clock = std::chrono::steady_clock;
         auto previous = Clock::now();
 
@@ -98,7 +102,7 @@ namespace
                 return processed;
             }
 
-            if (auto frame = Draw(window, instruments, radar); !frame)
+            if (auto frame = Draw(window, instruments); !frame)
             {
                 return frame;
             }
@@ -138,7 +142,6 @@ namespace
             return std::unexpected{fungl::Error{.code = fungl::ErrorCode::InvalidOperation, .message = "Usage: instrumentpanel [--font path]"}};
         }
 
-        Radar radar{font ? &*font : nullptr};
         auto window = fungl::RenderWindow::create({.title = "Instrument Panel", .size = PanelLayout::Wide});
 
         if (!window)
@@ -146,7 +149,7 @@ namespace
             return std::unexpected{std::move(window.error())};
         }
 
-        return Run(*window, radar);
+        return Run(*window, font ? &*font : nullptr);
     }
 }
 

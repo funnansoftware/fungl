@@ -1,6 +1,8 @@
 #include "Radar.h"
 
 #include "Drawing.h"
+#include "InstrumentPanel.h"
+#include "PanelLayout.h"
 #include "Track.h"
 
 namespace panel
@@ -8,27 +10,29 @@ namespace panel
     namespace
     {
         using fungl::Color;
+        using fungl::DrawList;
         using fungl::Point;
-        using fungl::RenderTarget;
         using fungl::Transform2D;
+        using fungl::scene::NodeId;
+        using fungl::scene::Scene;
         constexpr Color Grid{.r = 0.09F, .g = 0.29F, .b = 0.31F};
         constexpr Color Bearing{.r = 0.26F, .g = 0.60F, .b = 0.6F};
         constexpr float Radius = PanelLayout::Radius;
         constexpr int Turn = 360;
+        constexpr int Rings = 4;
+        constexpr float MarkerRadius = 6;
 
         [[nodiscard]] auto Ray(float angle) -> Point
         {
             return Transform2D::rotation(angle).apply({.y = -1});
         }
 
-        auto Sweep(RenderTarget& target, float seconds) -> void
+        auto Sweep(DrawList& target) -> void
         {
-            constexpr float degreesPerSecond = 42;
-            constexpr float start = 34;
+            constexpr float angle = 34;
             constexpr int trail = 64;
             constexpr float opacity = 0.31F;
-            const float angle = start + (seconds * degreesPerSecond);
-            const auto tip = [angle](int offset)
+            const auto tip = [](int offset)
             {
                 const Point point = Ray(angle - static_cast<float>(offset)) * Radius;
                 const float fade = 1 - (static_cast<float>(offset) / trail);
@@ -49,10 +53,9 @@ namespace panel
             Line(target, {}, Ray(angle) * Radius, Mint, 2);
         }
 
-        auto GridAndSweep(RenderTarget& target, const InstrumentPanel& instruments) -> void
+        auto DrawGrid(DrawList& target) -> void
         {
             constexpr Color glass{.r = 0.02F, .g = 0.105F, .b = 0.13F};
-            constexpr int rings = 4;
             constexpr int tickStep = 3;
             constexpr int majorStep = 15;
             constexpr int spokeStep = 45;
@@ -73,22 +76,15 @@ namespace panel
                 Line(target, ray * (Radius - (major ? majorLength : minorLength)), ray * Radius, major ? Cyan : Bearing);
             }
 
-            for (int i = 1; i < rings; ++i)
+            for (int i = 1; i < Rings; ++i)
             {
-                const float radius = Radius * static_cast<float>(i) / rings;
+                const float radius = Radius * static_cast<float>(i) / Rings;
                 target.draw(fungl::Arc{.radius = radius, .sweepAngle = Turn, .color = Grid});
-                constexpr float digits = 10.5F;
-                constexpr float offset = 17;
-                Label(target, {.x = -offset, .y = -radius + digits}, std::format("{:g}", static_cast<float>(instruments.range() * i) / rings), Muted,
-                      digits);
             }
-
-            Sweep(target, instruments.time());
         }
 
-        auto Ownship(RenderTarget& target, float heading) -> void
+        auto Ownship(DrawList& target) -> void
         {
-            const fungl::RenderScope pose{target, {.transform = Transform2D::rotation(heading)}};
             constexpr float fuselage = 12;
             constexpr float wing = 11;
             constexpr float tail = 5;
@@ -98,12 +94,15 @@ namespace panel
             Line(target, {.x = -tail, .y = fuselage - 2}, {.x = tail, .y = fuselage - 2}, White, 2);
         }
 
-        auto Marker(RenderTarget& target, Point direction, bool selected) -> void
+        [[nodiscard]] auto Course(Color color) -> fungl::Line
         {
-            constexpr float radius = 6;
             constexpr float vectorLength = 21;
+            return {.start = {.y = -MarkerRadius}, .end = {.y = -vectorLength}, .thickness = 2, .color = color};
+        }
+
+        auto Marker(DrawList& target, bool selected) -> void
+        {
             const auto color = selected ? Amber : Mint;
-            Line(target, direction * radius, direction * vectorLength, color, 2);
 
             if (selected)
             {
@@ -117,7 +116,7 @@ namespace panel
             }
             else
             {
-                target.draw(fungl::Circle{.radius = radius, .color = Night, .outline = {.color = color, .thickness = 2}});
+                target.draw(fungl::Circle{.radius = MarkerRadius, .color = Night, .outline = {.color = color, .thickness = 2}});
             }
         }
 
@@ -151,80 +150,230 @@ namespace panel
     {
         for (const auto& track : Traffic())
         {
-            auto& label = labels_.emplace_back(font != nullptr ? fungl::Text{*font} : fungl::Text{});
+            auto& label = contacts_.emplace_back().label;
+            label = font != nullptr ? fungl::Text{*font} : fungl::Text{};
             label.text = track.callSign;
             label.scale = font != nullptr ? 1 : 2;
+            label.color = Mint;
         }
     }
 
-    auto Radar::draw(RenderTarget& target, const PanelLayout& layout, const InstrumentPanel& instruments, float density) -> void
+    auto Radar::attach(Scene& scene, NodeId parent) -> std::expected<void, fungl::Error>
     {
-        const auto range = static_cast<float>(instruments.range());
-        const float seconds = instruments.time();
-        const float units = range / Radius;
-        const fungl::RenderScope world{target, layout.radar(range)};
+        auto overlay = scene.addGroup(parent);
 
-        // The camera measures distance in nautical miles. Cancel just the range
-        // magnification for the overlay, keeping the window's display scale.
-        const auto fixed = Transform2D::scaling(units, units);
+        if (!overlay)
         {
-            const fungl::RenderScope overlay{target, {.transform = fixed}};
-            GridAndSweep(target, instruments);
-            Ownship(target, instruments.flight().heading);
+            return std::unexpected{std::move(overlay.error())};
         }
+
+        overlay_ = *overlay;
+        range_ = 0;
+
+        if (auto grid = scene.add(overlay_, Artwork{DrawGrid}); !grid)
+        {
+            return std::unexpected{std::move(grid.error())};
+        }
+
+        for (auto& id : distances_)
+        {
+            auto text = scene.add(overlay_, fungl::Text{});
+
+            if (!text)
+            {
+                return std::unexpected{std::move(text.error())};
+            }
+
+            id = *text;
+        }
+
+        auto sweep = scene.add(overlay_, Artwork{Sweep});
+
+        if (!sweep)
+        {
+            return std::unexpected{std::move(sweep.error())};
+        }
+
+        sweep_ = *sweep;
+        auto ownship = scene.add(overlay_, Artwork{Ownship});
+
+        if (!ownship)
+        {
+            return std::unexpected{std::move(ownship.error())};
+        }
+
+        ownship_ = *ownship;
+
+        for (auto& contact : contacts_)
+        {
+            auto course = scene.add(parent, Course(contact.label.color));
+
+            if (!course)
+            {
+                return std::unexpected{std::move(course.error())};
+            }
+
+            contact.course = *course;
+            auto marker = scene.add(parent, Artwork{[&](DrawList& list) { Marker(list, contact.label.color == Amber); }});
+
+            if (!marker)
+            {
+                return std::unexpected{std::move(marker.error())};
+            }
+
+            contact.marker = *marker;
+            auto name = scene.add(parent, contact.label);
+
+            if (!name)
+            {
+                return std::unexpected{std::move(name.error())};
+            }
+
+            contact.name = *name;
+        }
+
+        return {};
+    }
+
+    auto Radar::setRange(Scene& scene, int range) -> std::expected<void, fungl::Error>
+    {
+        constexpr float digits = 10.5F;
+        constexpr float offset = 17;
+
+        for (const auto& [i, id] : std::views::zip(std::views::iota(1), distances_))
+        {
+            fungl::Text label;
+            label.text = std::format("{:g}", static_cast<float>(range * i) / Rings);
+            label.color = Muted;
+            const float radius = Radius * static_cast<float>(i) / Rings;
+
+            if (auto updated = scene.update(id, label); !updated)
+            {
+                return updated;
+            }
+
+            const auto transform = LabelTransform({.x = -offset, .y = -radius + digits}, label.text, digits);
+
+            if (auto moved = scene.setTransform(id, transform); !moved)
+            {
+                return moved;
+            }
+        }
+
+        range_ = range;
+        return {};
+    }
+
+    auto Radar::Contact::style(Scene& scene, bool selected, float rasterScale) -> std::expected<void, fungl::Error>
+    {
+        const auto color = selected ? Amber : Mint;
+
+        if (color != label.color)
+        {
+            if (auto changed = scene.update(course, Course(color)); !changed)
+            {
+                return changed;
+            }
+
+            if (auto changed = scene.update(marker, Artwork{[selected](DrawList& list) { Marker(list, selected); }}); !changed)
+            {
+                return changed;
+            }
+        }
+        else if (label.rasterScale == rasterScale)
+        {
+            return {};
+        }
+
+        auto next = label;
+        next.color = color;
+        next.rasterScale = rasterScale;
+
+        if (auto changed = scene.update(name, next); !changed)
+        {
+            return changed;
+        }
+
+        label = std::move(next);
+        return {};
+    }
+
+    auto Radar::update(Scene& scene, const InstrumentPanel& instruments, float rasterScale) -> std::expected<void, fungl::Error>
+    {
+        if (range_ != instruments.range())
+        {
+            if (auto changed = setRange(scene, instruments.range()); !changed)
+            {
+                return changed;
+            }
+        }
+
+        const float seconds = instruments.time();
+        constexpr float degreesPerSecond = 42;
+        const float units = static_cast<float>(range_) / Radius;
+
+        // Cancel the camera's range zoom for the grid and each contact's artwork.
+        // Track positions remain in nautical miles and font masks follow display density.
+        const auto fixed = Transform2D::scaling(units, units);
+        transforms_.clear();
+        transforms_.push_back({.id = overlay_, .local = fixed});
+        transforms_.push_back({.id = sweep_, .local = Transform2D::rotation(seconds * degreesPerSecond)});
+        transforms_.push_back({.id = ownship_, .local = Transform2D::rotation(instruments.flight().heading)});
 
         constexpr float pad = 11;
         constexpr fungl::Bounds aircraft{.left = -16, .top = -16, .right = 16, .bottom = 16};
-        std::vector occupied{aircraft};
-        const auto tracks = Traffic();
-        const float rasterScale = layout.frame(Portal::Radar).transform.xx * density;
-        occupied.reserve(1 + (2 * std::size(tracks)));
+        occupied_.clear();
+        occupied_.push_back(aircraft);
 
-        for (const auto& track : tracks)
+        for (const auto& track : Traffic())
         {
             const auto center = track.position(seconds) / units;
-            occupied.push_back({.left = center.x - pad, .top = center.y - pad, .right = center.x + pad, .bottom = center.y + pad});
+            occupied_.push_back({.left = center.x - pad, .top = center.y - pad, .right = center.x + pad, .bottom = center.y + pad});
         }
 
-        for (const auto& [i, track, label] : std::views::zip(std::views::iota(0UZ), tracks, labels_))
+        for (const auto& [i, track, contact] : std::views::zip(std::views::iota(0UZ), Traffic(), contacts_))
         {
+            if (auto styled = contact.style(scene, instruments.selected() == i, rasterScale); !styled)
+            {
+                return styled;
+            }
+
             const auto position = track.position(seconds);
             const auto center = position / units;
-            constexpr float margin = 24;
+            const auto symbol = Transform2D::translation(position) * fixed;
 
-            const auto distance = fungl::Length(center);
+            // Rotate the north-pointing course line independently of the upright diamond.
+            const auto direction = track.direction(seconds);
+            const Transform2D turn{.xx = -direction.y, .xy = -direction.x, .yx = direction.x, .yy = -direction.y};
+            transforms_.push_back({.id = contact.course, .local = symbol * turn});
+            transforms_.push_back({.id = contact.marker, .local = symbol});
+            std::optional<fungl::Bounds> box;
 
-            if (distance > Radius + margin)
+            if (fungl::Length(center) <= Radius)
             {
-                continue;
+                auto size = contact.label.size();
+
+                if (!size)
+                {
+                    return std::unexpected{std::move(size.error())};
+                }
+
+                box = PlaceLabel(center, *size, occupied_);
             }
 
-            const fungl::RenderScope symbol{target, {.transform = Transform2D::translation(position) * fixed}};
-            const bool selected = instruments.selected() == i;
-            Marker(target, track.direction(seconds), selected);
-
-            if (distance > Radius)
+            if (auto shown = scene.setVisible(contact.name, box.has_value()); !shown)
             {
-                continue;
+                return shown;
             }
 
-            label.rasterScale = rasterScale;
-            label.color = selected ? Amber : Mint;
-            const auto size = label.size();
-
-            if (!size)
+            if (box)
             {
-                // Let display() report the preparation error on the same frame.
-                target.draw(label);
-                continue;
-            }
-
-            if (const auto box = PlaceLabel(center, *size, occupied))
-            {
-                occupied.push_back(*box);
-                label.position = Point{.x = box->left, .y = box->top} - center;
-                target.draw(label);
+                occupied_.push_back(*box);
+                const auto offset = Point{.x = box->left, .y = box->top} - center;
+                transforms_.push_back({.id = contact.name, .local = symbol * Transform2D::translation(offset)});
             }
         }
+
+        return scene.setTransforms(transforms_);
     }
 }

@@ -14,8 +14,21 @@ namespace panel
     inline constexpr fungl::Color Mint{.r = 0.31F, .g = 1, .b = 0.72F};
     inline constexpr fungl::Color Cyan{.r = 0.3F, .g = 0.86F, .b = 1};
 
-    auto Line(fungl::RenderTarget& target, fungl::Point from, fungl::Point to, fungl::Color color, float width = 1) -> void;
-    auto Box(fungl::RenderTarget& target, fungl::Point position, fungl::Size size, fungl::Color color) -> void;
+    // Scene::add and update capture the drawing synchronously.
+    template <typename Paint>
+    struct Artwork
+    {
+        Paint paint;
+
+        auto draw(fungl::DrawList& list) const -> void
+        {
+            paint(list);
+        }
+    };
+
+    auto Line(fungl::DrawList& target, fungl::Point from, fungl::Point to, fungl::Color color, float width = 1) -> void;
+    auto Box(fungl::DrawList& target, fungl::Point position, fungl::Size size, fungl::Color color) -> void;
     inline constexpr float LabelHeight = 14;
-    auto Label(fungl::RenderTarget& target, fungl::Point center, std::string_view text, fungl::Color color, float height = LabelHeight) -> void;
+    [[nodiscard]] auto LabelTransform(fungl::Point center, std::string_view text, float height) -> fungl::Transform2D;
+    auto Label(fungl::DrawList& target, fungl::Point center, std::string_view text, fungl::Color color, float height = LabelHeight) -> void;
 }

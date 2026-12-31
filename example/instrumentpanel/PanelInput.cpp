@@ -9,49 +9,64 @@ namespace panel
         using Keyboard = fungl::EventKeyboard;
     }
 
-    auto PanelInput::mouse(InstrumentPanel& instruments, const Mouse& event, fungl::Size size) -> void
+    auto PanelInput::mouse(InstrumentPanel& instruments, const Mouse& event, fungl::Size size) -> std::expected<void, fungl::Error>
     {
         if (event.synthetic)
         {
-            return;
+            return {};
         }
 
         if (event.type == Mouse::Type::WheelScrolled && !owner_)
         {
-            instruments.wheel(event.position, size, event.delta.y);
+            return instruments.wheel(event.position, size, event.delta.y);
         }
-        else if (event.type == Mouse::Type::Moved)
+
+        if (event.type == Mouse::Type::Moved)
         {
-            route(instruments, event.device, Touch::Type::Moved, event.position, size);
+            return route(instruments, event.device, Touch::Type::Moved, event.position, size);
         }
-        else if (event.button == Mouse::Button::Left && event.type == Mouse::Type::ButtonPressed)
+
+        if (event.button == Mouse::Button::Left && event.type == Mouse::Type::ButtonPressed)
         {
-            route(instruments, event.device, Touch::Type::Pressed, event.position, size);
+            return route(instruments, event.device, Touch::Type::Pressed, event.position, size);
         }
-        else if (event.button == Mouse::Button::Left && event.type == Mouse::Type::ButtonReleased)
+
+        if (event.button == Mouse::Button::Left && event.type == Mouse::Type::ButtonReleased)
         {
-            route(instruments, event.device, Touch::Type::Released, event.position, size);
+            return route(instruments, event.device, Touch::Type::Released, event.position, size);
         }
+
+        return {};
     }
 
-    auto PanelInput::touch(InstrumentPanel& instruments, const Touch& event, fungl::Size size) -> void
+    auto PanelInput::touch(InstrumentPanel& instruments, const Touch& event, fungl::Size size) -> std::expected<void, fungl::Error>
     {
-        if (!event.synthetic)
+        if (event.synthetic)
         {
-            route(instruments, Finger{event.device, event.finger}, event.type, event.position, size);
+            return {};
         }
+
+        return route(instruments, Finger{event.device, event.finger}, event.type, event.position, size);
     }
 
-    auto PanelInput::route(InstrumentPanel& instruments, const Pointer& source, Touch::Type phase, fungl::Point point, fungl::Size size) -> void
+    auto PanelInput::route(InstrumentPanel& instruments, const Pointer& source, Touch::Type phase, fungl::Point point, fungl::Size size)
+        -> std::expected<void, fungl::Error>
     {
         using enum Touch::Type;
 
         if (phase == Pressed && !owner_)
         {
-            owner_ = source;
-            instruments.press(point, size);
+            auto pressed = instruments.press(point, size);
+
+            if (pressed)
+            {
+                owner_ = source;
+            }
+
+            return pressed;
         }
-        else if (owner_ == source && phase == Canceled)
+
+        if (owner_ == source && phase == Canceled)
         {
             cancel(instruments);
         }
@@ -66,6 +81,8 @@ namespace panel
                 owner_.reset();
             }
         }
+
+        return {};
     }
 
     auto PanelInput::cancel(InstrumentPanel& instruments) -> void

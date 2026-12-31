@@ -1,4 +1,4 @@
-#include "Flight.h"
+#include "FlightDisplay.h"
 
 #include "Drawing.h"
 
@@ -7,16 +7,21 @@ namespace panel
     namespace
     {
         using fungl::Color;
+        using fungl::DrawList;
         using fungl::Point;
-        using fungl::RenderTarget;
         using fungl::Transform2D;
+        using fungl::scene::TransformEdit;
 
         constexpr Point Center{.x = 280, .y = 216};
         constexpr float PitchStep = 7;
+        constexpr int PitchInterval = 5;
+        constexpr float RollRadius = 164;
+        constexpr float PointerWidth = 9;
+        constexpr float PointerHeight = 15;
         constexpr Color Yellow{.r = 1, .g = 0.84F, .b = 0.16F};
 
         // Keep the gradient anchored to the horizon as the entire plane rolls.
-        auto Horizon(RenderTarget& target) -> void
+        auto Horizon(DrawList& target) -> void
         {
             constexpr Color sky{.r = 0.035F, .g = 0.21F, .b = 0.44F};
             constexpr Color haze{.r = 0.21F, .g = 0.57F, .b = 0.81F};
@@ -40,21 +45,27 @@ namespace panel
             Line(target, {.x = -span}, {.x = span}, White, 3);
         }
 
-        auto PitchLadder(RenderTarget& target, float pitch) -> void
+        // Moving the horizon only changes the geometry when a tick enters or leaves the ladder.
+        [[nodiscard]] auto VisibleSteps(float pitch) -> std::pair<int, int>
         {
-            constexpr int interval = 5;
-            constexpr int steps = 90 / interval;
             constexpr float reach = 114;
+            constexpr float spacing = PitchInterval * PitchStep;
+            const float offset = pitch * PitchStep;
+            return {static_cast<int>(std::ceil((offset - reach) / spacing)), static_cast<int>(std::floor((offset + reach) / spacing))};
+        }
+
+        auto PitchLadder(DrawList& target, std::pair<int, int> steps) -> void
+        {
             constexpr float labelX = 78;
             constexpr float hook = 7;
             constexpr float halfWidth = 54;
 
-            for (const int step : std::views::iota(-steps, steps + 1))
+            for (const int step : std::views::iota(steps.first, steps.second + 1))
             {
-                const int degrees = step * interval;
+                const int degrees = step * PitchInterval;
                 const float y = -static_cast<float>(degrees) * PitchStep;
 
-                if (step == 0 || std::abs(y + (pitch * PitchStep)) > reach)
+                if (step == 0)
                 {
                     continue;
                 }
@@ -95,15 +106,11 @@ namespace panel
             }
         }
 
-        auto RollScale(RenderTarget& target, float bank) -> void
+        auto RollScale(DrawList& target) -> void
         {
-            constexpr float radius = 164;
             constexpr float longTick = 17;
             constexpr float shortTick = 9;
-            constexpr float pointerWidth = 9;
-            constexpr float pointerHeight = 15;
-            constexpr fungl::Arc scale{.radius = radius, .startAngle = -150, .sweepAngle = 120, .thickness = 2, .color = White};
-            const fungl::RenderScope centered{target, {.transform = Transform2D::translation(Center)}};
+            constexpr fungl::Arc scale{.radius = RollRadius, .startAngle = -150, .sweepAngle = 120, .thickness = 2, .color = White};
             target.draw(scale);
 
             for (const int angle : {-60, -45, -30, -20, -10, 10, 20, 30, 45, 60})
@@ -111,20 +118,17 @@ namespace panel
                 constexpr int major = 30;
                 const float length = angle % major == 0 ? longTick : shortTick;
                 const auto tilt = Transform2D::rotation(static_cast<float>(angle));
-                Line(target, tilt.apply({.y = -radius}), tilt.apply({.y = -radius - length}), White, 2);
+                Line(target, tilt.apply({.y = -RollRadius}), tilt.apply({.y = -RollRadius - length}), White, 2);
             }
 
-            target.draw(fungl::Triangle{
-                {.y = -radius}, {.x = -pointerWidth, .y = -radius - pointerHeight}, {.x = pointerWidth, .y = -radius - pointerHeight}, White});
-            target.draw(
-                fungl::Triangle{
-                    {.y = -radius}, {.x = -pointerWidth, .y = pointerHeight - radius}, {.x = pointerWidth, .y = pointerHeight - radius}, Yellow},
-                {.transform = Transform2D::rotation(bank)});
+            target.draw(fungl::Triangle{{.y = -RollRadius},
+                                        {.x = -PointerWidth, .y = -RollRadius - PointerHeight},
+                                        {.x = PointerWidth, .y = -RollRadius - PointerHeight},
+                                        White});
         }
 
-        auto Aircraft(RenderTarget& target) -> void
+        auto Aircraft(DrawList& target) -> void
         {
-            const fungl::RenderScope centered{target, {.transform = Transform2D::translation(Center)}};
             constexpr float shoulder = 46;
             constexpr float tip = 112;
             constexpr float drop = 16;
@@ -150,7 +154,7 @@ namespace panel
             target.draw(sight);
         }
 
-        auto Tapes(RenderTarget& target, const Flight& flight) -> void
+        auto Tapes(DrawList& target, const Flight& flight) -> void
         {
             constexpr Color glass{.r = 0.02F, .g = 0.06F, .b = 0.11F, .a = 0.81F};
             constexpr int spacing = 10;
@@ -215,7 +219,7 @@ namespace panel
             }
         }
 
-        auto Compass(RenderTarget& target, float heading) -> void
+        auto Compass(DrawList& target, float heading) -> void
         {
             constexpr int turn = 360;
             constexpr int interval = 2;
@@ -272,19 +276,110 @@ namespace panel
         }
     }
 
-    auto DrawFlight(fungl::RenderTarget& target, const Flight& flight) -> void
+    auto FlightDisplay::attach(fungl::scene::Scene& scene, fungl::scene::NodeId parent) -> std::expected<void, fungl::Error>
     {
+        auto horizon = scene.add(parent, Artwork{Horizon});
+
+        if (!horizon)
         {
-            const auto attitude =
-                Transform2D::translation(Center) * Transform2D::rotation(-flight.bank) * Transform2D::translation({.y = flight.pitch * PitchStep});
-            const fungl::RenderScope horizon{target, {.transform = attitude}};
-            Horizon(target);
-            PitchLadder(target, flight.pitch);
+            return std::unexpected{std::move(horizon.error())};
         }
 
-        RollScale(target, flight.bank);
-        Aircraft(target);
-        Tapes(target, flight);
-        Compass(target, flight.heading);
+        // Reserve the dynamic leaves in painter order before the first update.
+        constexpr auto empty = Artwork{[](DrawList&) {}};
+        auto ladder = scene.add(parent, empty);
+
+        if (!ladder)
+        {
+            return std::unexpected{std::move(ladder.error())};
+        }
+
+        auto scale = scene.add(parent, Artwork{RollScale});
+
+        if (!scale)
+        {
+            return std::unexpected{std::move(scale.error())};
+        }
+
+        constexpr fungl::Triangle bankPointer{
+            {.y = -RollRadius}, {.x = -PointerWidth, .y = PointerHeight - RollRadius}, {.x = PointerWidth, .y = PointerHeight - RollRadius}, Yellow};
+        auto pointer = scene.add(parent, bankPointer);
+
+        if (!pointer)
+        {
+            return std::unexpected{std::move(pointer.error())};
+        }
+
+        auto aircraft = scene.add(parent, Artwork{Aircraft});
+
+        if (!aircraft)
+        {
+            return std::unexpected{std::move(aircraft.error())};
+        }
+
+        auto readings = scene.add(parent, empty);
+
+        if (!readings)
+        {
+            return std::unexpected{std::move(readings.error())};
+        }
+
+        constexpr auto center = Transform2D::translation(Center);
+        const std::array fixed{TransformEdit{.id = *scale, .local = center}, TransformEdit{.id = *aircraft, .local = center}};
+
+        if (auto result = scene.setTransforms(fixed); !result)
+        {
+            return result;
+        }
+
+        horizon_ = *horizon;
+        ladder_ = *ladder;
+        pointer_ = *pointer;
+        readings_ = *readings;
+        previous_.reset();
+        return {};
+    }
+
+    auto FlightDisplay::update(fungl::scene::Scene& scene, const Flight& flight) -> std::expected<void, fungl::Error>
+    {
+        if (!previous_ || previous_->pitch != flight.pitch || previous_->bank != flight.bank)
+        {
+            constexpr auto center = Transform2D::translation(Center);
+            const auto attitude = center * Transform2D::rotation(-flight.bank) * Transform2D::translation({.y = flight.pitch * PitchStep});
+            const std::array pose{TransformEdit{.id = horizon_, .local = attitude}, TransformEdit{.id = ladder_, .local = attitude},
+                                  TransformEdit{.id = pointer_, .local = center * Transform2D::rotation(flight.bank)}};
+
+            if (auto result = scene.setTransforms(pose); !result)
+            {
+                return result;
+            }
+
+            const auto steps = VisibleSteps(flight.pitch);
+
+            if (!previous_ || steps != VisibleSteps(previous_->pitch))
+            {
+                if (auto result = scene.update(ladder_, Artwork{[steps](DrawList& target) { PitchLadder(target, steps); }}); !result)
+                {
+                    return result;
+                }
+            }
+        }
+
+        if (!previous_ || previous_->speed != flight.speed || previous_->altitude != flight.altitude || previous_->heading != flight.heading)
+        {
+            const auto readings = Artwork{[&](DrawList& target)
+                                          {
+                                              Tapes(target, flight);
+                                              Compass(target, flight.heading);
+                                          }};
+
+            if (auto result = scene.update(readings_, readings); !result)
+            {
+                return result;
+            }
+        }
+
+        previous_ = flight;
+        return {};
     }
 }

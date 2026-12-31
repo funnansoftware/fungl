@@ -6,10 +6,11 @@ target_sources(${PROJECT_NAME} PRIVATE
     main.cpp
     Dashboard.cpp
     Drawing.cpp
-    Flight.cpp
+    FlightDisplay.cpp
     InstrumentPanel.cpp
     LayoutSettings.cpp
     LayoutStorage.cpp
+    PanelButton.cpp
     PanelInput.cpp
     PanelLayout.cpp
     PortalDrag.cpp
@@ -18,7 +19,7 @@ target_sources(${PROJECT_NAME} PRIVATE
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    fungl
+    fungl::scene
 )
 
 if(EMSCRIPTEN)

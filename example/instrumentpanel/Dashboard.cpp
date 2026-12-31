@@ -1,6 +1,7 @@
 #include "Dashboard.h"
 
 #include "Drawing.h"
+#include "InstrumentPanel.h"
 #include "Track.h"
 
 namespace panel
@@ -8,26 +9,18 @@ namespace panel
     namespace
     {
         using fungl::Color;
+        using fungl::DrawList;
         using fungl::Point;
-        using fungl::RenderTarget;
+        using fungl::scene::NodeId;
+        using fungl::scene::Scene;
+        using fungl::scene::TransformEdit;
         constexpr float Small = 10.5F;
         constexpr Color Glass{.r = 0.03F, .g = 0.075F, .b = 0.105F};
 
-        auto Button(RenderTarget& target, fungl::Bounds bounds, std::string_view text, Color color, bool active = false) -> void
-        {
-            constexpr Color button{.r = 0.09F, .g = 0.175F, .b = 0.235F};
-            const Point start{.x = bounds.left, .y = bounds.top};
-            const Point end{.x = bounds.right, .y = bounds.bottom};
-            const fungl::Size size{.width = static_cast<int>(end.x - start.x), .height = static_cast<int>(end.y - start.y)};
-            target.draw(fungl::Rectangle{.position = start, .size = size, .color = active ? color : button, .radius = 4});
-            Label(target, (start + end) / 2, text, active ? Night : color);
-        }
-
-        auto Header(RenderTarget& target, const PanelLayout& layout, const InstrumentPanel& instruments) -> void
+        auto Header(DrawList& target, const PanelLayout& layout, const InstrumentPanel& instruments) -> void
         {
             constexpr int height = 64;
             constexpr Point title{.x = 205, .y = 32};
-            constexpr Point compact{.x = 154, .y = 32};
             constexpr float titleHeight = 21;
             constexpr Point crest{.x = 36, .y = 32};
             constexpr float half = 15;
@@ -48,26 +41,15 @@ namespace panel
                 constexpr int minute = 60;
                 constexpr Point status{.x = 706, .y = 32};
                 constexpr Point indicator{.x = 612, .y = 32};
-                constexpr Point help{.x = 468, .y = 32};
                 Label(target, title, "INSTRUMENT PANEL", White, titleHeight);
-                Label(target, help, instruments.dropTarget() ? "DROP AT EDGE TO DOCK" : "DRAG TITLE TO MOVE", Muted, Small);
                 const int ticks = static_cast<int>(instruments.time());
                 const auto color = paused ? Amber : Mint;
                 target.draw(fungl::Circle{.center = indicator, .radius = 4, .color = color});
                 Label(target, status, std::format("{}  {:02}:{:02}", paused ? "PAUSED" : "LIVE", ticks / minute, ticks % minute), color);
             }
-            else
-            {
-                constexpr float compactHeight = 12.25F;
-                Label(target, compact, "INSTRUMENT PANEL", White, compactHeight);
-            }
-
-            Button(target, layout.tileButton(), "TILE", Cyan);
-            Button(target, layout.pauseButton(), paused ? "RESUME" : "PAUSE", paused ? Amber : White, paused);
-            Button(target, layout.resetButton(), "RESET", White);
         }
 
-        auto Frame(RenderTarget& target, std::string_view title, Color accent, bool focused, bool floating) -> void
+        auto Frame(DrawList& target, std::string_view title, Color accent, bool focused, bool floating) -> void
         {
             constexpr auto bar = static_cast<int>(PanelLayout::Bar);
             constexpr fungl::Size body{.width = 560, .height = 480};
@@ -121,40 +103,60 @@ namespace panel
             }
         }
 
-        auto Compass(RenderTarget& target, Point center) -> void
+        [[nodiscard]] auto AddLabel(Scene& scene, NodeId parent, Point center, std::string_view text, Color color, float height)
+            -> std::expected<void, fungl::Error>
         {
-            constexpr float radius = PanelLayout::Radius + 1;
-            constexpr float labels = radius + 15;
+            fungl::Text label;
+            label.text = text;
+            label.color = color;
+            auto node = scene.add(parent, label);
+
+            if (!node)
+            {
+                return std::unexpected{std::move(node.error())};
+            }
+
+            return scene.setTransform(*node, LabelTransform(center, text, height));
+        }
+
+        [[nodiscard]] auto RadarLabels(Scene& scene, NodeId parent) -> std::expected<void, fungl::Error>
+        {
+            constexpr Point rangeLabel{.x = 277, .y = -24};
+            constexpr Point north{.x = 44, .y = 24};
+
+            if (auto result = AddLabel(scene, parent, rangeLabel, "RANGE", Muted, Small); !result)
+            {
+                return result;
+            }
+
+            if (auto result = AddLabel(scene, parent, north, "NORTH UP", Muted, Small); !result)
+            {
+                return result;
+            }
+
+            constexpr float labels = PanelLayout::Radius + 16;
             constexpr int step = 30;
             constexpr std::array names{"N", "030", "060", "E", "120", "150", "S", "210", "240", "W", "300", "330"};
-            constexpr float turn = 360;
-            target.draw(fungl::Arc{.center = center, .radius = radius, .sweepAngle = turn, .thickness = 2, .color = Cyan});
 
             for (const auto& [i, name] : std::views::zip(std::views::iota(0), names))
             {
                 const auto offset = fungl::Transform2D::rotation(static_cast<float>(i * step)).apply({.y = -labels});
                 const bool cardinal = i % 3 == 0;
-                Label(target, center + offset, name, cardinal ? White : Muted, cardinal ? LabelHeight : Small);
+
+                if (auto result =
+                        AddLabel(scene, parent, PanelLayout::Center + offset, name, cardinal ? White : Muted, cardinal ? LabelHeight : Small);
+                    !result)
+                {
+                    return result;
+                }
             }
+
+            return {};
         }
 
-        auto RadarFrame(RenderTarget& target, const PanelLayout& layout, const InstrumentPanel& instruments) -> void
+        auto RadarReadout(DrawList& target, const InstrumentPanel& instruments) -> void
         {
-            constexpr Point unit{.x = 534, .y = -24};
-            constexpr Point rangeLabel{.x = 277, .y = -24};
             constexpr Point status{.x = 280, .y = 504};
-            constexpr Point north{.x = 44, .y = 24};
-            Frame(target, "TRAFFIC RADAR", Mint, instruments.focus() == Portal::Radar,
-                  layout.placements[std::to_underlying(Portal::Radar)].dock == Dock::Free);
-            Label(target, rangeLabel, "RANGE", Muted, Small);
-            Label(target, unit, "NM", Muted);
-            Label(target, north, "NORTH UP", Muted, Small);
-            Compass(target, PanelLayout::Center);
-
-            for (const auto& [i, range] : std::views::zip(std::views::iota(0UZ), PanelLayout::Ranges))
-            {
-                Button(target, PanelLayout::rangeButton(i), std::to_string(range), Mint, range == instruments.range());
-            }
 
             if (const auto selected = instruments.selected())
             {
@@ -173,21 +175,16 @@ namespace panel
             }
         }
 
-        auto FlightFrame(RenderTarget& target, const PanelLayout& layout, const InstrumentPanel& instruments) -> void
+        auto FlightReadout(DrawList& target, const InstrumentPanel& instruments) -> void
         {
             constexpr Point left{.x = 91, .y = 504};
             constexpr Point right{.x = 450, .y = 504};
-            constexpr Point center{.x = 280, .y = 504};
             const auto flight = instruments.flight();
-            Frame(target, "PRIMARY FLIGHT DISPLAY", Cyan, instruments.focus() == Portal::Flight,
-                  layout.placements[std::to_underlying(Portal::Flight)].dock == Dock::Free);
-            Button(target, PanelLayout::autoButton(), instruments.automatic() ? "AUTO" : "MANUAL", instruments.automatic() ? Cyan : Amber, true);
             Label(target, left, std::format("PITCH {:+.1f}", flight.pitch), White);
             Label(target, right, std::format("BANK {:+.1f}", flight.bank), White);
-            Label(target, center, "DRAG TO STEER", Muted, Small);
         }
 
-        auto DropGuides(RenderTarget& target, const PanelLayout& layout, Dock destination, Color accent) -> void
+        auto DropGuides(fungl::RenderTarget& target, const PanelLayout& layout, Dock destination, Color accent) -> void
         {
             const bool wide = layout.design == PanelLayout::Wide;
 
@@ -221,60 +218,398 @@ namespace panel
 
                 target.draw(fungl::Circle{
                     .center = center, .radius = radius, .color = active ? accent : Panel, .outline = {.color = accent, .thickness = 2}});
-                Line(target, tip, tip - direction * depth + normal * span, ink, 3);
-                Line(target, tip, tip - direction * depth - normal * span, ink, 3);
-                Label(target, center + textOffset, "DOCK", ink, Small);
+                const auto end = tip - direction * depth;
+                target.draw(fungl::Line{.start = tip, .end = end + normal * span, .thickness = 3, .color = ink});
+                target.draw(fungl::Line{.start = tip, .end = end - normal * span, .thickness = 3, .color = ink});
+                fungl::Text label;
+                label.text = "DOCK";
+                label.color = ink;
+                target.draw(label, {.transform = LabelTransform(center + textOffset, label.text, Small)});
             }
+        }
+
+        // Reserve a painter position for each changing part. Its node stays
+        // stable while the caption, frame or readout changes.
+        [[nodiscard]] auto AddLeaves(Scene& scene, NodeId parent, std::initializer_list<NodeId*> leaves) -> std::expected<void, fungl::Error>
+        {
+            for (auto* id : leaves)
+            {
+                auto leaf = scene.add(parent, Artwork{[](DrawList&) {}});
+
+                if (!leaf)
+                {
+                    return std::unexpected{std::move(leaf.error())};
+                }
+
+                *id = *leaf;
+            }
+
+            return {};
         }
     }
 
-    auto DrawDashboard(fungl::RenderTarget& target, fungl::Size size, float density, const InstrumentPanel& instruments, Radar& radar) -> void
+    Dashboard::Dashboard(const fungl::Font* font) : radar_{font}
+    {
+    }
+
+    auto Dashboard::attach() -> std::expected<void, fungl::Error>
+    {
+        auto header = scene_.addGroup(scene_.root());
+
+        if (!header)
+        {
+            return std::unexpected{std::move(header.error())};
+        }
+
+        header_ = *header;
+
+        if (auto result = AddLeaves(scene_, header_, {&banner_, &caption_}); !result)
+        {
+            return result;
+        }
+
+        for (const auto portal : {Portal::Radar, Portal::Flight})
+        {
+            if (auto result = attachPane(panes_[std::to_underlying(portal)], portal); !result)
+            {
+                return result;
+            }
+        }
+
+        return {};
+    }
+
+    auto Dashboard::attachPane(Pane& pane, Portal portal) -> std::expected<void, fungl::Error>
+    {
+        auto group = scene_.addGroup(scene_.root());
+
+        if (!group)
+        {
+            return std::unexpected{std::move(group.error())};
+        }
+
+        pane.group = *group;
+
+        if (auto result = AddLeaves(scene_, pane.group, {&pane.frame, &pane.readout}); !result)
+        {
+            return result;
+        }
+
+        if (portal == Portal::Radar)
+        {
+            if (auto result = RadarLabels(scene_, pane.group); !result)
+            {
+                return result;
+            }
+        }
+        else
+        {
+            constexpr Point center{.x = 280, .y = 504};
+
+            if (auto result = AddLabel(scene_, pane.group, center, "DRAG TO STEER", Muted, Small); !result)
+            {
+                return result;
+            }
+        }
+
+        auto content = scene_.addGroup(pane.group);
+
+        if (!content)
+        {
+            return std::unexpected{std::move(content.error())};
+        }
+
+        pane.content = *content;
+        return portal == Portal::Radar ? radar_.attach(scene_, pane.content) : flight_.attach(scene_, pane.content);
+    }
+
+    auto Dashboard::updateHeader(const PanelLayout& layout, const InstrumentPanel& instruments) -> std::expected<void, fungl::Error>
+    {
+        const bool paused = instruments.paused();
+        const bool docking = instruments.dropTarget().has_value();
+        const int ticks = static_cast<int>(instruments.time());
+
+        if (auto result = tile_.arrange(scene_, header_, layout.tileButton(), "TILE", Cyan); !result)
+        {
+            return result;
+        }
+
+        if (auto result = reset_.arrange(scene_, header_, layout.resetButton(), "RESET", White); !result)
+        {
+            return result;
+        }
+
+        if (auto result = pause_.arrange(scene_, header_, layout.pauseButton(), paused ? "RESUME" : "PAUSE", paused ? Amber : White, paused); !result)
+        {
+            return result;
+        }
+
+        if (design_ != layout.design || docking_ != docking)
+        {
+            constexpr Point help{.x = 468, .y = 32};
+            constexpr Point compact{.x = 154, .y = 32};
+            constexpr float compactHeight = 12.25F;
+            const bool wide = layout.design == PanelLayout::Wide;
+            const auto* hint = docking ? "DROP AT EDGE TO DOCK" : "DRAG TITLE TO MOVE";
+            fungl::Text caption;
+            caption.text = wide ? hint : "INSTRUMENT PANEL";
+            caption.color = wide ? Muted : White;
+
+            if (auto result = scene_.update(caption_, caption); !result)
+            {
+                return result;
+            }
+
+            const auto transform = LabelTransform(wide ? help : compact, caption.text, wide ? Small : compactHeight);
+
+            if (auto result = scene_.setTransform(caption_, transform); !result)
+            {
+                return result;
+            }
+        }
+
+        if (design_ != layout.design || paused_ != paused || ticks_ != ticks)
+        {
+            if (auto result = scene_.update(banner_, Artwork{[&](DrawList& list) { Header(list, layout, instruments); }}); !result)
+            {
+                return result;
+            }
+        }
+
+        ticks_ = ticks;
+        paused_ = paused;
+        docking_ = docking;
+        design_ = layout.design;
+        return {};
+    }
+
+    auto Dashboard::updateControls(const InstrumentPanel& instruments) -> std::expected<void, fungl::Error>
+    {
+        for (auto&& [i, range, button] : std::views::zip(std::views::iota(0UZ), PanelLayout::Ranges, ranges_))
+        {
+            const bool active = range == instruments.range();
+
+            if (auto result = button.arrange(scene_, panes_.front().group, PanelLayout::rangeButton(i), std::to_string(range), Mint, active); !result)
+            {
+                return result;
+            }
+        }
+
+        const bool automatic = instruments.automatic();
+        return automatic_.arrange(scene_, panes_.back().group, PanelLayout::autoButton(), automatic ? "AUTO" : "MANUAL", automatic ? Cyan : Amber,
+                                  true);
+    }
+
+    auto Dashboard::arrange(const PanelLayout& layout, const InstrumentPanel& instruments) -> std::expected<void, fungl::Error>
+    {
+        // A pointer event can arrive before the first frame, or immediately
+        // after changing focus, resizing the window or resetting the layout.
+        if (scene_.empty())
+        {
+            if (auto result = attach(); !result)
+            {
+                scene_.clear();
+                return result;
+            }
+        }
+
+        if (auto result = updateHeader(layout, instruments); !result)
+        {
+            return result;
+        }
+
+        if (auto result = updateControls(instruments); !result)
+        {
+            return result;
+        }
+
+        const std::array placement{TransformEdit{.id = header_, .local = layout.dashboard.transform},
+                                   TransformEdit{.id = panes_.front().group, .local = layout.frame(Portal::Radar).transform},
+                                   TransformEdit{.id = panes_.back().group, .local = layout.frame(Portal::Flight).transform}};
+
+        if (auto result = scene_.setTransforms(placement); !result)
+        {
+            return result;
+        }
+
+        const auto front = instruments.focus();
+
+        for (const auto portal : {Portal::Radar, Portal::Flight})
+        {
+            if (auto result = arrangePane(portal, layout, instruments); !result)
+            {
+                return result;
+            }
+        }
+
+        if (front_ != front)
+        {
+            if (auto result = scene_.moveBefore(panes_[std::to_underlying(front)].group, std::nullopt); !result)
+            {
+                return result;
+            }
+        }
+
+        front_ = front;
+        placements_ = layout.placements;
+        return {};
+    }
+
+    auto Dashboard::arrangePane(Portal portal, const PanelLayout& layout, const InstrumentPanel& instruments) -> std::expected<void, fungl::Error>
+    {
+        const auto front = instruments.focus();
+        const auto index = std::to_underlying(portal);
+        const auto& pane = panes_[index];
+        const bool radar = portal == Portal::Radar;
+        const auto dock = layout.placements[index].dock;
+
+        if (front != front_ || dock != placements_[index].dock)
+        {
+            const auto frame = Artwork{
+                [&](DrawList& list)
+                {
+                    Frame(list, radar ? "TRAFFIC RADAR" : "PRIMARY FLIGHT DISPLAY", radar ? Mint : Cyan, front == portal, dock == Dock::Free);
+
+                    if (radar)
+                    {
+                        constexpr Point unit{.x = 534, .y = -24};
+                        constexpr float turn = 360;
+                        Label(list, unit, "NM", Muted);
+                        list.draw(fungl::Arc{
+                            .center = PanelLayout::Center, .radius = PanelLayout::Radius + 1, .sweepAngle = turn, .thickness = 2, .color = Cyan});
+                    }
+                }};
+
+            if (auto result = scene_.update(pane.frame, frame); !result)
+            {
+                return result;
+            }
+        }
+
+        // The viewport starts a fresh coordinate system. PanelLayout places
+        // it in window coordinates and also supplies its camera for input.
+        const auto view = radar ? layout.radar(static_cast<float>(instruments.range())) : layout.flight();
+
+        if (auto result = scene_.setViewport(pane.content, view.viewport); !result)
+        {
+            return result;
+        }
+
+        return scene_.setCamera(pane.content, view.camera);
+    }
+
+    auto Dashboard::hit(Node id, Point local) const -> PanelHit
+    {
+        using Part = PanelHit::Part;
+
+        if (id == tile_.node())
+        {
+            return {.part = Part::Tile};
+        }
+
+        if (id == pause_.node())
+        {
+            return {.part = Part::Pause};
+        }
+
+        if (id == reset_.node())
+        {
+            return {.part = Part::Reset};
+        }
+
+        if (id == automatic_.node())
+        {
+            return {.part = Part::Automatic, .portal = Portal::Flight};
+        }
+
+        for (const auto& [i, range] : std::views::zip(std::views::iota(0UZ), ranges_))
+        {
+            if (id == range.node())
+            {
+                return {.part = Part::Range, .portal = Portal::Radar, .rangeIndex = i};
+            }
+        }
+
+        // Only the solid frame blocks input. Decorative shadows, strokes and
+        // instrument artwork must not intercept a control behind the portal.
+        constexpr fungl::Bounds body{
+            .top = -PanelLayout::Bar, .right = PanelLayout::FrameSize.x, .bottom = PanelLayout::FrameSize.y - PanelLayout::Bar};
+
+        if (body.contains(local) && (id == panes_.front().frame || id == panes_.back().frame))
+        {
+            return {.part = Part::Frame, .portal = id == panes_.front().frame ? Portal::Radar : Portal::Flight, .local = local};
+        }
+
+        return {};
+    }
+
+    auto Dashboard::pick(Point point, fungl::Size size, const InstrumentPanel& instruments) -> std::expected<PanelHit, fungl::Error>
+    {
+        if (size.width <= 0 || size.height <= 0)
+        {
+            return PanelHit{};
+        }
+
+        if (auto result = arrange(instruments.layout(size), instruments); !result)
+        {
+            return std::unexpected{std::move(result.error())};
+        }
+
+        PanelHit result;
+        const auto accepts = [&](Node id, Point local)
+        {
+            result = hit(id, local);
+            return result.part != PanelHit::Part::None;
+        };
+        std::ignore = scene_.pick(point, size, fungl::ViewMapping{size}, accepts);
+        return result;
+    }
+
+    auto Dashboard::draw(fungl::RenderTarget& target, fungl::Size size, float density, const InstrumentPanel& instruments)
+        -> std::expected<void, fungl::Error>
     {
         target.clear(Night);
 
         if (size.width <= 0 || size.height <= 0)
         {
-            return;
+            return {};
         }
 
         const auto layout = instruments.layout(size);
+
+        if (auto result = arrange(layout, instruments); !result)
         {
-            const fungl::RenderScope frame{target, layout.dashboard};
-            Header(target, layout, instruments);
+            return result;
         }
 
-        // Draw an entire portal before the next one's opaque frame. Use the
-        // reverse of the hit-test order so a covered instrument cannot bleed through.
-        for (const auto portal : {Other(instruments.focus()), instruments.focus()})
+        if (auto result = radar_.update(scene_, instruments, layout.frame(Portal::Radar).transform.xx * density); !result)
         {
-            {
-                const fungl::RenderScope frame{target, layout.frame(portal)};
-
-                if (portal == Portal::Radar)
-                {
-                    RadarFrame(target, layout, instruments);
-                }
-                else
-                {
-                    FlightFrame(target, layout, instruments);
-                }
-            }
-
-            if (portal == Portal::Radar)
-            {
-                radar.draw(target, layout, instruments, density);
-            }
-            else
-            {
-                const fungl::RenderScope horizon{target, layout.flight()};
-                DrawFlight(target, instruments.flight());
-            }
+            return result;
         }
+
+        if (auto result = flight_.update(scene_, instruments.flight()); !result)
+        {
+            return result;
+        }
+
+        if (auto result = scene_.update(panes_.front().readout, Artwork{[&](DrawList& list) { RadarReadout(list, instruments); }}); !result)
+        {
+            return result;
+        }
+
+        if (auto result = scene_.update(panes_.back().readout, Artwork{[&](DrawList& list) { FlightReadout(list, instruments); }}); !result)
+        {
+            return result;
+        }
+
+        target.draw(scene_, {.edges = fungl::EdgeMode::Smooth});
 
         if (const auto destination = instruments.dropTarget())
         {
             const fungl::RenderScope guides{target, layout.dashboard};
             DropGuides(target, layout, *destination, instruments.focus() == Portal::Radar ? Mint : Cyan);
         }
+
+        return {};
     }
 }
