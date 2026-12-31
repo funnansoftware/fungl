@@ -48,7 +48,7 @@ namespace fungl::detail
 
             const auto bytes = static_cast<Uint32>(std::size(source));
             const SDL_GPUBufferCreateInfo info{.usage = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, .size = bytes, .props = 0};
-            Buffer buffer{SDL_CreateGPUBuffer(device, &info), {device}};
+            GPUBuffer buffer{SDL_CreateGPUBuffer(device, &info), {device}};
 
             if (!buffer)
             {
@@ -103,10 +103,8 @@ namespace fungl::detail
         }
 
     private:
-        using Buffer = std::unique_ptr<SDL_GPUBuffer, GPUDeleter<SDL_GPUBuffer, SDL_ReleaseGPUBuffer>>;
-
         // A prepared path or a retained frame owns its edges. The cache itself does not.
-        std::map<std::weak_ptr<const FillEdges>, Buffer, std::owner_less<>> buffers_;
+        std::map<std::weak_ptr<const FillEdges>, GPUBuffer, std::owner_less<>> buffers_;
         StagingBuffers staging_;
     };
 }

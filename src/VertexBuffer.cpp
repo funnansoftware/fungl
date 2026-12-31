@@ -197,7 +197,6 @@ namespace fungl::detail
             return {};
         }
 
-        using Buffer = std::unique_ptr<SDL_GPUBuffer, GPUDeleter<SDL_GPUBuffer, SDL_ReleaseGPUBuffer>>;
         static constexpr auto MaxTriangles = std::numeric_limits<Uint32>::max() / sizeof(Triangle);
 
         [[nodiscard]] auto reserve(SDL_GPUDevice* device, std::size_t triangles) -> std::expected<void, Error>
@@ -210,7 +209,7 @@ namespace fungl::detail
             const auto capacity = std::min(std::bit_ceil(triangles), MaxTriangles);
             const auto bytes = static_cast<Uint32>(capacity * sizeof(Triangle));
             const SDL_GPUBufferCreateInfo bufferInfo{.usage = SDL_GPU_BUFFERUSAGE_VERTEX, .size = bytes, .props = 0};
-            Buffer buffer{SDL_CreateGPUBuffer(device, &bufferInfo), {device}};
+            GPUBuffer buffer{SDL_CreateGPUBuffer(device, &bufferInfo), {device}};
 
             if (!buffer)
             {
@@ -232,7 +231,7 @@ namespace fungl::detail
             return {};
         }
 
-        Buffer buffer_;
+        GPUBuffer buffer_;
         GPUTransfer transfer_;
         std::size_t capacity_{};
     };
