@@ -2284,11 +2284,12 @@ clip, or a singular transform, gives no point. `mapping->size()` reports the
 captured logical extent. `Transform2D::apply` and `inverse` support additional
 object-local [hit testing](#bounds-and-hit-tests).
 
-For overlapping panes, draw the focused pane last and test it first.
+For overlapping panes, draw the front pane last and test it first.
 [Instrument Panel](example/README.md#arrange-the-portals) keeps each pane
 in a `fungl.scene` group. Its [dashboard](example/instrumentpanel/Dashboard.cpp)
 applies the current [layout](example/instrumentpanel/PanelLayout.cpp) and
-stacking order before both drawing and picking. The [input handler](example/instrumentpanel/PanelInput.cpp)
+stacking order before both drawing and picking. [Keyboard focus](example/README.md#keyboard-focus-and-buttons)
+can move between controls without raising either pane. The [input handler](example/instrumentpanel/PanelInput.cpp)
 keeps a drag with the mouse or finger that started it, even over another pane.
 The example [saves the layout](example/README.md#reopen-a-saved-layout) on
 release. It stores each floating pane's size and position as fractions so

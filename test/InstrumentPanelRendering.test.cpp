@@ -24,6 +24,26 @@ namespace
         EXPECT_TRUE(std::ranges::equal(reference.pixels(), restored->pixels()));
     }
 
+    auto ExpectButtonFeedback(const Image& before, const Image& after, fungl::Bounds button) -> void
+    {
+        constexpr int minimumChanged = 100;
+        const auto width = static_cast<std::size_t>(before.size().width);
+        int changed = 0;
+
+        for (const auto& [index, a, b] : std::views::zip(std::views::iota(0UZ), before.pixels(), after.pixels()))
+        {
+            if (a != b)
+            {
+                const auto row = index / width;
+                const Point point{.x = static_cast<float>(index % width), .y = static_cast<float>(row)};
+                ASSERT_TRUE(button.contains(point)) << point.x << ", " << point.y;
+                ++changed;
+            }
+        }
+
+        EXPECT_GT(changed, minimumChanged);
+    }
+
     // Only the selected symbol and its call sign are amber inside the scope.
     // Compare their solid pixels without including the underlying grid or sweep.
     [[nodiscard]] auto Selection(const Image& image, Point center, float scale) -> std::vector<Point>
@@ -157,7 +177,30 @@ GPU_TEST(InstrumentPanelRendering, ManualAttitudeMovesTheHorizonIndependentlyOfR
     }
 }
 
-GPU_TEST(InstrumentPanelRendering, FocusRaisesTheWholePortalIncludingItsFrameAndClippedContents)
+GPU_TEST(InstrumentPanelRendering, KeyboardFocusAndPressOnlyChangeTheTargetButton)
+{
+    constexpr auto size = panel::PanelLayout::Wide;
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    panel::InstrumentPanel instruments;
+    const auto tile = instruments.layout(size).header().tile;
+    const auto idle = Capture(*target, size, instruments);
+    ASSERT_TRUE(idle) << idle.error().message;
+    ASSERT_TRUE(instruments.focus(panel::FocusMove::Next, size));
+    const auto focused = Capture(*target, size, instruments);
+    ASSERT_TRUE(focused) << focused.error().message;
+    ExpectButtonFeedback(*idle, *focused, tile);
+    instruments.pressFocused();
+    const auto pressed = Capture(*target, size, instruments);
+    ASSERT_TRUE(pressed) << pressed.error().message;
+    ExpectButtonFeedback(*focused, *pressed, tile);
+    instruments.cancel();
+    const auto restored = Capture(*target, size, instruments);
+    ASSERT_TRUE(restored) << restored.error().message;
+    EXPECT_TRUE(std::ranges::equal(idle->pixels(), restored->pixels()));
+}
+
+GPU_TEST(InstrumentPanelRendering, RaisingAPortalMovesItsFrameAndClippedContentsTogether)
 {
     constexpr auto size = panel::PanelLayout::Wide;
     auto target = fungl::RenderTexture::create(size);
@@ -176,11 +219,11 @@ GPU_TEST(InstrumentPanelRendering, FocusRaisesTheWholePortalIncludingItsFrameAnd
 
     ExpectReopened(*target, instruments.settings(), *foreground);
 
-    instruments.key(Key::Tab);
+    instruments.key(Key::P);
     const auto behind = Capture(*target, size, instruments);
     ASSERT_TRUE(behind) << behind.error().message;
 
-    instruments.key(Key::Tab);
+    instruments.key(Key::P);
     const auto raised = Capture(*target, size, instruments);
     ASSERT_TRUE(raised) << raised.error().message;
     EXPECT_TRUE(std::ranges::equal(foreground->pixels(), raised->pixels()));

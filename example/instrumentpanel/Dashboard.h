@@ -20,6 +20,8 @@ namespace panel
         explicit Dashboard(const fungl::Font* font = nullptr);
 
         [[nodiscard]] auto pick(fungl::Point point, fungl::Size size, const InstrumentPanel& instruments) -> std::expected<PanelHit, fungl::Error>;
+        [[nodiscard]] auto focusTarget(fungl::Size size, const InstrumentPanel& instruments, FocusMove move)
+            -> std::expected<PanelControl, fungl::Error>;
         [[nodiscard]] auto draw(fungl::RenderTarget& target, fungl::Size size, float density, const InstrumentPanel& instruments)
             -> std::expected<void, fungl::Error>;
 
@@ -42,17 +44,16 @@ namespace panel
         [[nodiscard]] auto updateHeader(const PanelLayout& layout, const InstrumentPanel& instruments) -> std::expected<void, fungl::Error>;
         [[nodiscard]] auto updateControls(const InstrumentPanel& instruments) -> std::expected<void, fungl::Error>;
         [[nodiscard]] auto hit(Node id, fungl::Point local) const -> PanelHit;
+        [[nodiscard]] auto pickArranged(fungl::Point point, fungl::Size size) const -> PanelHit;
+        [[nodiscard]] auto arrangeButton(const InstrumentPanel& instruments, PanelControl control, Node parent, fungl::Bounds bounds,
+                                         std::string_view text, fungl::Color color, bool active = false) -> std::expected<void, fungl::Error>;
 
         fungl::scene::Scene scene_;
         Node header_;
         Node banner_;
         Node caption_;
-        PanelButton tile_;
-        PanelButton pause_;
-        PanelButton reset_;
+        std::array<PanelButton, ControlCount> buttons_;
         std::array<Pane, 2> panes_;
-        std::array<PanelButton, std::size(PanelLayout::Ranges)> ranges_;
-        PanelButton automatic_;
         Radar radar_;
         FlightDisplay flight_;
         fungl::Size design_{};

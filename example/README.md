@@ -64,12 +64,31 @@ keep the new arrangement or press **Esc** to cancel.
 | Move | Drag the title bar and release away from a docking edge. |
 | Dock | Drag the title to the left or right edge, or to the top or bottom in portrait. An instrument already docked there moves to the other slot. |
 | Resize | Drag the diagonal grip in the lower-right corner. The top-left corner stays fixed. A floating portal can be 60–100% of its docked size, subject to the available space. |
-| Bring to front | Click or tap a visible part of the portal, or press **Tab** to switch focus. The focused title has a bright line along its top edge. |
+| Bring to front | Click or tap a visible part of a portal, or press **P** to raise the other portal. A bright line marks the front portal's title bar. |
 | Restore the layout | Choose **Tile** or press **Home**. This keeps the current flight, selected track, range and pause state. |
 
 The pointer that starts a drag keeps control even when it crosses the
 other portal. Resizing the window or losing focus cancels an unfinished
 layout change.
+
+### Keyboard focus and buttons
+
+Press **Tab** twice to focus **Pause**. A white outline marks the focused
+button. Press **Enter** to pause, then **Enter** again to resume. Moving
+the pointer over a different button highlights it without moving the outline.
+
+| Action | Controls |
+| --- | --- |
+| Move keyboard focus | **Tab** moves forward and **Shift+Tab** moves backward. Both wrap around. |
+| Activate a focused button | Press and release **Enter**, keypad **Enter** or **Space**. Holding the key down won't repeat the action. |
+| Cancel and clear focus | Press **Esc**. With no button focused, **Space** pauses or resumes the simulation. |
+| Click or tap | Press a button and release on the same button. Release elsewhere to cancel. A pointer press clears keyboard focus. |
+
+The order is **Tile**, **Pause** or **Resume**, **Reset**, the four radar
+ranges from **10** to **80**, then **Auto** or **Manual**. Tabbing leaves
+both portals in place and skips a button if another portal covers its center.
+Press **P** to uncover it. The panel clears focus if the other portal covers
+the focused button, the window loses focus or the window is resized.
 
 ### Row and column layout
 
@@ -100,9 +119,9 @@ radar range row stays in the portal's local coordinates as the portal moves.
 Move and resize the radar, then close the example or reload the page.
 The panel automatically saves completed changes, even while paused.
 It remembers each portal's dock or floating position and size, along
-with which portal was in front. The flight, selected track, radar range
-and pause state start fresh. **Tile** saves the original arrangement
-and preserves the current simulation and focus. **Reset** also restarts
+with which portal was in front. The flight, selected track, radar range,
+pause state and keyboard focus start fresh. **Tile** saves the original
+arrangement and preserves the current simulation and portal order. **Reset** also restarts
 the simulation and brings the flight display to the front.
 
 Try reopening in portrait. A portal docked on the right moves to the
@@ -127,7 +146,7 @@ in the console.
 | Change range | Choose **10**, **20**, **40** or **80** nautical miles (NM), scroll over the radar or press **+** or **−**. |
 | Adjust pitch and bank | Drag on the flight display or use the arrow keys. Up and down change pitch. Left and right change bank. |
 | Switch between manual and automatic attitude | Choose **Auto** or **Manual**, or press **A**. Airspeed, altitude and heading continue to animate in either mode. |
-| Pause or resume | Choose **Pause** or **Resume**, or press **Space**. You can still select tracks, change range and steer while paused. |
+| Pause or resume | Choose **Pause** or **Resume**, or press **Space** with no button focused. You can still select tracks, change range and steer while paused. |
 | Restart | Choose **Reset** or press **R** to restore the default layout, initial tracks, 40 NM range and automatic flight. |
 
 Pause at the start and switch from 40 to 80 NM. The amber diamond for
@@ -532,7 +551,9 @@ Press Ctrl+C in the terminal to stop the server.
   controls and clipped instrument. Raising a group changes both the draw
   order and which control receives a click, even before the next frame.
   The header, range selector and flight mode share a [button](instrumentpanel/PanelButton.cpp)
-  that keeps its scene node when moved or relabeled. Each instrument uses the
+  that keeps its scene node when moved or relabeled. The [control IDs](instrumentpanel/PanelControl.h)
+  give the buttons a stable tab order. The dashboard checks each candidate's
+  center with the same scene pick it uses for the pointer. Each instrument uses the
   same [viewport and camera](instrumentpanel/PanelLayout.cpp) for drawing and
   [pointer input](instrumentpanel/InstrumentPanel.cpp).
   [Dragging](instrumentpanel/PortalDrag.cpp) previews both placements until

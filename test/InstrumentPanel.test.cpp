@@ -239,12 +239,16 @@ UNIT_TEST(InstrumentPanel, ToolbarAndRangeButtonsMoveWithTheCenteredDashboard)
     constexpr Point reset{.x = 1109, .y = 32};
     InstrumentPanel instruments;
     ExpectSuccess(instruments.press(margin + tenMiles, window));
+    instruments.release();
     EXPECT_EQ(instruments.range(), 10);
     ExpectSuccess(instruments.press(margin + automatic, window));
+    instruments.release();
     EXPECT_FALSE(instruments.automatic());
     ExpectSuccess(instruments.press(margin + pause, window));
+    instruments.release();
     EXPECT_TRUE(instruments.paused());
     ExpectSuccess(instruments.press(margin + reset, window));
+    instruments.release();
     EXPECT_FALSE(instruments.paused());
     EXPECT_TRUE(instruments.automatic());
     EXPECT_EQ(instruments.range(), 40);
@@ -287,6 +291,7 @@ UNIT_TEST(InstrumentPanel, ResizingKeepsTheOppositeCornerAndMovesTheRangeButtons
     ASSERT_LT(frame.bottom, before.bottom);
     EXPECT_FLOAT_EQ((frame.right - frame.left) / (before.right - before.left), (frame.bottom - frame.top) / (before.bottom - before.top));
     ExpectSuccess(instruments.press(InFrame(frame, tenMiles), Wide));
+    instruments.release();
     EXPECT_EQ(instruments.range(), 10);
 }
 
@@ -338,7 +343,7 @@ UNIT_TEST(InstrumentPanel, DockingAtTheBottomBecomesTheRightSlotInLandscape)
     EXPECT_EQ(restored.range(), 20);
 }
 
-UNIT_TEST(InstrumentPanel, FrontPortalBlocksClicksAndWheelEventsUntilFocusChanges)
+UNIT_TEST(InstrumentPanel, FrontPortalBlocksClicksAndWheelEventsUntilTheOtherPortalIsRaised)
 {
     constexpr Point outsideCircle{.x = 510, .y = 144};
     constexpr Point insideCircle{.x = 430, .y = 288};
@@ -352,13 +357,13 @@ UNIT_TEST(InstrumentPanel, FrontPortalBlocksClicksAndWheelEventsUntilFocusChange
     ASSERT_TRUE(layout.bounds(Portal::Flight).contains(trackArea));
     ExpectSuccess(instruments.press(corner, Wide));
     instruments.release();
-    EXPECT_EQ(instruments.focus(), Portal::Radar);
+    EXPECT_EQ(instruments.front(), Portal::Radar);
     EXPECT_TRUE(instruments.automatic());
     ExpectSuccess(instruments.wheel(trackArea, Wide, 1));
     ASSERT_EQ(instruments.range(), 20);
-    instruments.key(Key::Tab);
-    EXPECT_EQ(instruments.focus(), Portal::Flight);
-    EXPECT_EQ(InstrumentPanel{instruments.settings()}.focus(), Portal::Flight);
+    instruments.key(Key::P);
+    EXPECT_EQ(instruments.front(), Portal::Flight);
+    EXPECT_EQ(InstrumentPanel{instruments.settings()}.front(), Portal::Flight);
     ExpectSuccess(instruments.wheel(trackArea, Wide, 1));
     EXPECT_EQ(instruments.range(), 20);
     ExpectSuccess(instruments.press(corner, Wide));
@@ -378,12 +383,12 @@ UNIT_TEST(InstrumentPanel, OverlappingButtonsFollowTheSceneOrderBeforeTheNextDra
     EXPECT_EQ(instruments.range(), 80);
     EXPECT_TRUE(instruments.automatic());
 
-    instruments.key(Key::Tab);
+    instruments.key(Key::P);
     ExpectSuccess(instruments.press(button, Wide));
     instruments.release();
     EXPECT_EQ(instruments.range(), 80);
     EXPECT_FALSE(instruments.automatic());
-    EXPECT_EQ(instruments.focus(), Portal::Flight);
+    EXPECT_EQ(instruments.front(), Portal::Flight);
 }
 
 UNIT_TEST(InstrumentPanel, EscapeRestoresThePlacementBeforeAnUnfinishedDrag)
@@ -422,7 +427,7 @@ UNIT_TEST(InstrumentPanel, SavedLayoutRestoresResizedPortalsAndTheirOrderWithAFr
 
     ExpectSuccess(restored.wheel(overlap, Wide, 1));
     EXPECT_EQ(restored.range(), 20);
-    EXPECT_EQ(restored.focus(), Portal::Radar);
+    EXPECT_EQ(restored.front(), Portal::Radar);
 
     restored.key(Key::R);
     EXPECT_EQ(restored.settings(), panel::LayoutSettings{});

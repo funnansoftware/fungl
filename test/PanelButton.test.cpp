@@ -2,6 +2,22 @@
 
 #include "../example/instrumentpanel/PanelButton.h"
 
+namespace
+{
+    constexpr fungl::Bounds Range{.left = 10, .top = 10, .right = 54, .bottom = 44};
+
+    auto ExpectRangeHits(const fungl::scene::Scene& scene, fungl::scene::NodeId original) -> void
+    {
+        constexpr fungl::Size size{.width = 64, .height = 54};
+        const fungl::ViewMapping view{size};
+        EXPECT_EQ(scene.bounds(original, size, view), Range);
+        const auto corner = scene.pick({.x = Range.left, .y = Range.top}, size, view);
+        EXPECT_TRUE(corner && corner->id == original);
+        EXPECT_FALSE(scene.pick({.x = Range.right, .y = Range.top}, size, view));
+        EXPECT_FALSE(scene.pick({.x = Range.left, .y = Range.bottom}, size, view));
+    }
+}
+
 UNIT_TEST(PanelButton, RearrangingAndRelabelingMovesTheSamePickableLeaf)
 {
     constexpr fungl::Size size{.width = 300, .height = 100};
@@ -23,4 +39,26 @@ UNIT_TEST(PanelButton, RearrangingAndRelabelingMovesTheSamePickableLeaf)
     EXPECT_FALSE(scene.pick(oldCenter, size, view));
     const auto after = scene.pick(nearRightEdge, size, view);
     EXPECT_TRUE(after && after->id == original);
+}
+
+UNIT_TEST(PanelButton, InteractionFeedbackKeepsTheSameNodeAndHitArea)
+{
+    using State = panel::PanelButton::State;
+    constexpr std::array states{State{.hovered = true}, State{.pressed = true}, State{.focused = true},
+                                State{.hovered = true, .pressed = true, .focused = true}, State{}};
+    constexpr fungl::Color accent{.g = 1};
+    fungl::scene::Scene scene;
+    panel::PanelButton button;
+    ASSERT_TRUE(button.arrange(scene, scene.root(), Range, "40", accent));
+    const auto original = button.node();
+
+    for (const bool active : {false, true})
+    {
+        for (const auto state : states)
+        {
+            ASSERT_TRUE(button.arrange(scene, scene.root(), Range, "40", accent, active, state));
+            EXPECT_EQ(button.node(), original);
+            ExpectRangeHits(scene, original);
+        }
+    }
 }
