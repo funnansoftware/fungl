@@ -15,9 +15,10 @@ namespace panel
         };
 
         Kind kind;
+        Portal portal;
         fungl::Point start;
         std::optional<Placements> preview;
 
-        auto update(const PanelLayout& initial, Portal portal, fungl::Point pointer) -> void;
+        auto update(const PanelLayout& initial, fungl::Point pointer) -> void;
     };
 }

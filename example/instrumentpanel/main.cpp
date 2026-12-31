@@ -1,4 +1,5 @@
 #include "Dashboard.h"
+#include "LayoutStorage.h"
 #include "PanelInput.h"
 
 namespace
@@ -52,9 +53,34 @@ namespace
             [&](const Touch& event) { return window.size().transform([&](fungl::Size size) { input.touch(instruments, event, size); }); });
     }
 
+    // Both polling and waiting dispatch input. Save committed changes before
+    // returning to the browser or leaving the loop on a close event.
+    [[nodiscard]] auto ProcessInput(fungl::RenderWindow& window, const InstrumentPanel& instruments, bool wait) -> std::expected<void, fungl::Error>
+    {
+        const auto before = instruments.settings();
+        auto result = wait ? window.waitEvents().transform([](bool) {}) : window.processEvents();
+
+        if (instruments.settings() != before)
+        {
+            if (auto saved = SaveLayout(instruments.settings()); !saved)
+            {
+                std::cerr << saved.error().message << '\n';
+            }
+        }
+
+        return result;
+    }
+
     [[nodiscard]] auto Run(fungl::RenderWindow& window, Radar& radar) -> std::expected<void, fungl::Error>
     {
-        InstrumentPanel instruments;
+        const auto loaded = LoadLayout();
+
+        if (!loaded)
+        {
+            std::cerr << loaded.error().message << ". Starting with tiled portals.\n";
+        }
+
+        InstrumentPanel instruments{loaded.value_or(LayoutSettings{})};
         PanelInput input;
         RegisterHandlers(window, radar, instruments, input);
         using Clock = std::chrono::steady_clock;
@@ -67,7 +93,7 @@ namespace
             instruments.advance(std::min(maxDelta, std::chrono::duration<float>{now - previous}.count()));
             previous = now;
 
-            if (auto processed = window.processEvents(); !processed || !window.isOpen())
+            if (auto processed = ProcessInput(window, instruments, false); !processed || !window.isOpen())
             {
                 return processed;
             }
@@ -79,9 +105,9 @@ namespace
 
             if (instruments.paused())
             {
-                if (auto waited = window.waitEvents(); !waited)
+                if (auto waited = ProcessInput(window, instruments, true); !waited)
                 {
-                    return std::unexpected{std::move(waited.error())};
+                    return waited;
                 }
 
                 previous = Clock::now();

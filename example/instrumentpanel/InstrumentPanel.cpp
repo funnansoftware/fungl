@@ -33,6 +33,10 @@ namespace panel
         }
     }
 
+    InstrumentPanel::InstrumentPanel(LayoutSettings settings) : settings_{settings}
+    {
+    }
+
     auto InstrumentPanel::advance(float seconds) -> void
     {
         if (!paused_)
@@ -74,11 +78,11 @@ namespace panel
                 return;
             case Key::Home:
                 cancel();
-                placements_ = Tiled;
+                settings_.placements = Tiled;
                 return;
             case Key::Tab:
                 cancel();
-                focus_ = Other(focus_);
+                settings_.front = Other(settings_.front);
                 return;
             case Key::Space:
                 paused_ = !paused_;
@@ -88,16 +92,16 @@ namespace panel
                 return;
             case Key::Equals:
             case Key::NumpadPlus:
-                focus_ = Portal::Radar;
+                settings_.front = Portal::Radar;
                 rangeIndex_ -= rangeIndex_ > 0 ? 1UZ : 0UZ;
                 return;
             case Key::Minus:
             case Key::NumpadMinus:
-                focus_ = Portal::Radar;
+                settings_.front = Portal::Radar;
                 rangeIndex_ = std::min(rangeIndex_ + 1, std::size(PanelLayout::Ranges) - 1);
                 return;
             case Key::A:
-                focus_ = Portal::Flight;
+                settings_.front = Portal::Flight;
                 steering_ = false;
                 attitude_ = attitude_ ? std::nullopt : std::optional{manual};
                 return;
@@ -117,25 +121,30 @@ namespace panel
                 return;
         }
 
-        focus_ = Portal::Flight;
+        settings_.front = Portal::Flight;
         attitude_ = fungl::Point{.x = std::clamp(manual.x, -BankLimit, BankLimit), .y = std::clamp(manual.y, -PitchLimit, PitchLimit)};
     }
 
     auto InstrumentPanel::layout(fungl::Size size) const -> PanelLayout
     {
-        return PanelLayout{size, drag_ && drag_->preview ? *drag_->preview : placements_};
+        return PanelLayout{size, drag_ && drag_->preview ? *drag_->preview : settings_.placements};
+    }
+
+    auto InstrumentPanel::settings() const -> const LayoutSettings&
+    {
+        return settings_;
     }
 
     auto InstrumentPanel::focus() const -> Portal
     {
-        return focus_;
+        return drag_ ? drag_->portal : settings_.front;
     }
 
     auto InstrumentPanel::dropTarget() const -> std::optional<Dock>
     {
         if (drag_ && drag_->kind == PortalDrag::Kind::Move && drag_->preview)
         {
-            return (*drag_->preview)[std::to_underlying(focus_)].dock;
+            return (*drag_->preview)[std::to_underlying(drag_->portal)].dock;
         }
 
         return std::nullopt;
@@ -164,17 +173,21 @@ namespace panel
         {
             key(Key::Home);
         }
-        else if (const auto portal = view.hit(*local, focus_))
+        else if (const auto portal = view.hit(*local, settings_.front))
         {
-            focus_ = *portal;
-            pressPortal(point, size, view, *local);
+            pressPortal(*portal, point, size, view, *local);
+
+            if (!drag_)
+            {
+                settings_.front = *portal;
+            }
         }
     }
 
-    auto InstrumentPanel::pressPortal(fungl::Point point, fungl::Size size, const PanelLayout& view, fungl::Point local) -> void
+    auto InstrumentPanel::pressPortal(Portal portal, fungl::Point point, fungl::Size size, const PanelLayout& view, fungl::Point local) -> void
     {
         const fungl::ViewMapping root{size};
-        const auto position = root.nested(view.frame(focus_)).toLocal(point, size);
+        const auto position = root.nested(view.frame(portal)).toLocal(point, size);
 
         if (!position)
         {
@@ -183,13 +196,13 @@ namespace panel
 
         if (position->y < 0)
         {
-            if (focus_ == Portal::Flight && PanelLayout::autoButton().contains(*position))
+            if (portal == Portal::Flight && PanelLayout::autoButton().contains(*position))
             {
                 key(Key::A);
                 return;
             }
 
-            if (focus_ == Portal::Radar)
+            if (portal == Portal::Radar)
             {
                 for (const auto i : std::views::iota(0UZ, std::size(PanelLayout::Ranges)))
                 {
@@ -201,7 +214,7 @@ namespace panel
                 }
             }
 
-            drag_ = PortalDrag{.kind = PortalDrag::Kind::Move, .start = local, .preview = std::nullopt};
+            drag_ = PortalDrag{.kind = PortalDrag::Kind::Move, .portal = portal, .start = local, .preview = std::nullopt};
             return;
         }
 
@@ -209,9 +222,9 @@ namespace panel
 
         if (position->x >= grip.x && position->y >= grip.y)
         {
-            drag_ = PortalDrag{.kind = PortalDrag::Kind::Resize, .start = local, .preview = std::nullopt};
+            drag_ = PortalDrag{.kind = PortalDrag::Kind::Resize, .portal = portal, .start = local, .preview = std::nullopt};
         }
-        else if (focus_ == Portal::Radar)
+        else if (portal == Portal::Radar)
         {
             if (const auto contact = root.nested(view.radar(static_cast<float>(range()))).toLocal(point, size))
             {
@@ -230,11 +243,11 @@ namespace panel
         if (drag_)
         {
             // Captured motion can extend past the frame or window.
-            const PanelLayout initial{size, placements_};
+            const PanelLayout initial{size, settings_.placements};
 
             if (const auto inverse = initial.dashboard.transform.inverse())
             {
-                drag_->update(initial, focus_, inverse->apply(point));
+                drag_->update(initial, inverse->apply(point));
             }
         }
         else if (steering_)
@@ -249,9 +262,14 @@ namespace panel
 
     auto InstrumentPanel::release() -> void
     {
-        if (drag_ && drag_->preview)
+        if (drag_)
         {
-            placements_ = *drag_->preview;
+            settings_.front = drag_->portal;
+
+            if (drag_->preview)
+            {
+                settings_.placements = *drag_->preview;
+            }
         }
 
         cancel();
@@ -269,7 +287,7 @@ namespace panel
         const fungl::ViewMapping root{size};
         const auto local = root.nested(view.dashboard).toLocal(point, size);
 
-        if (delta != 0 && local && view.hit(*local, focus_) == Portal::Radar
+        if (delta != 0 && local && view.hit(*local, settings_.front) == Portal::Radar
             && root.nested(view.radar(static_cast<float>(range()))).toLocal(point, size))
         {
             key(delta > 0 ? Key::Equals : Key::Minus);

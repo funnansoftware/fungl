@@ -52,6 +52,24 @@ namespace
         instruments.release();
     }
 
+    auto ExpectCanceledDrag(Point start) -> void
+    {
+        SCOPED_TRACE(start.x);
+        InstrumentPanel instruments;
+        const auto saved = instruments.settings();
+        const auto initial = instruments.layout(Wide).bounds(Portal::Radar);
+        instruments.press(start, Wide);
+        instruments.drag(Floating, Wide);
+        ASSERT_NE(instruments.layout(Wide).bounds(Portal::Radar), initial);
+        EXPECT_EQ(instruments.settings(), saved);
+        instruments.key(Key::Escape);
+        instruments.drag(FlightCenter, Wide);
+        instruments.release();
+        EXPECT_EQ(instruments.settings(), saved);
+        EXPECT_EQ(instruments.layout(Wide).bounds(Portal::Radar), initial);
+        EXPECT_TRUE(instruments.automatic());
+    }
+
     // Map a point in the original 560 x 576 frame using only its visible edges.
     [[nodiscard]] auto InFrame(fungl::Bounds frame, Point offset) -> Point
     {
@@ -310,8 +328,9 @@ UNIT_TEST(InstrumentPanel, DockingAtTheBottomBecomesTheRightSlotInLandscape)
     Drag(instruments, RadarTitle, Tall, bottom);
     EXPECT_EQ(instruments.layout(Tall).bounds(Portal::Radar), initial.bounds(Portal::Flight));
     EXPECT_EQ(instruments.layout(Tall).bounds(Portal::Flight), initial.bounds(Portal::Radar));
-    instruments.wheel(FlightCenter, Wide, 1);
-    EXPECT_EQ(instruments.range(), 20);
+    InstrumentPanel restored{instruments.settings()};
+    restored.wheel(FlightCenter, Wide, 1);
+    EXPECT_EQ(restored.range(), 20);
 }
 
 UNIT_TEST(InstrumentPanel, FrontPortalBlocksClicksAndWheelEventsUntilFocusChanges)
@@ -334,6 +353,7 @@ UNIT_TEST(InstrumentPanel, FrontPortalBlocksClicksAndWheelEventsUntilFocusChange
     ASSERT_EQ(instruments.range(), 20);
     instruments.key(Key::Tab);
     EXPECT_EQ(instruments.focus(), Portal::Flight);
+    EXPECT_EQ(InstrumentPanel{instruments.settings()}.focus(), Portal::Flight);
     instruments.wheel(trackArea, Wide, 1);
     EXPECT_EQ(instruments.range(), 20);
     instruments.press(corner, Wide);
@@ -342,16 +362,41 @@ UNIT_TEST(InstrumentPanel, FrontPortalBlocksClicksAndWheelEventsUntilFocusChange
 
 UNIT_TEST(InstrumentPanel, EscapeRestoresThePlacementBeforeAnUnfinishedDrag)
 {
+    ExpectCanceledDrag(RadarTitle);
+    ExpectCanceledDrag(RadarGrip);
+}
+
+UNIT_TEST(InstrumentPanel, SavedLayoutRestoresResizedPortalsAndTheirOrderWithAFreshSimulation)
+{
+    constexpr Point grip{.x = 548, .y = 564};
+    constexpr Point smaller{.x = 730, .y = 520};
+    constexpr Point overlap{.x = 690, .y = 368};
     InstrumentPanel instruments;
-    const auto initial = instruments.layout(Wide).bounds(Portal::Radar);
-    instruments.press(RadarTitle, Wide);
-    instruments.drag(Floating, Wide);
-    ASSERT_NE(instruments.layout(Wide).bounds(Portal::Radar), initial);
-    instruments.key(Key::Escape);
-    instruments.drag(FlightCenter, Wide);
-    instruments.release();
-    EXPECT_EQ(instruments.layout(Wide).bounds(Portal::Radar), initial);
-    EXPECT_TRUE(instruments.automatic());
+    instruments.advance(HalfSecond);
+    instruments.key(Key::A);
+    instruments.key(Key::Minus);
+    instruments.key(Key::Space);
+    Drag(instruments, RadarTitle, Wide, Floating);
+    const auto moved = instruments.layout(Wide).bounds(Portal::Radar);
+    Drag(instruments, InFrame(moved, grip), Wide, smaller);
+    const auto resized = instruments.layout(Wide).bounds(Portal::Radar);
+    ASSERT_LT(resized.right, moved.right);
+    ASSERT_TRUE(resized.contains(overlap));
+    ASSERT_TRUE(instruments.layout(Wide).bounds(Portal::Flight).contains(overlap));
+
+    InstrumentPanel restored{instruments.settings()};
+    const auto portrait = restored.layout(Tall);
+    EXPECT_TRUE(portrait.workspace.encloses(portrait.bounds(Portal::Radar)));
+    EXPECT_EQ(portrait.bounds(Portal::Radar), instruments.layout(Tall).bounds(Portal::Radar));
+    EXPECT_EQ(restored.layout(Wide).bounds(Portal::Radar), resized);
+    EXPECT_EQ(restored.layout(Wide).hit(overlap, restored.focus()), Portal::Radar);
+    EXPECT_TRUE(restored.automatic());
+    EXPECT_FALSE(restored.paused());
+    EXPECT_EQ(restored.time(), 0);
+    EXPECT_EQ(restored.range(), InstrumentPanel{}.range());
+
+    restored.key(Key::R);
+    EXPECT_EQ(restored.settings(), panel::LayoutSettings{});
 }
 
 UNIT_TEST(InstrumentPanel, HomeRestoresTheLayoutWithoutRestartingTheSimulation)
@@ -366,6 +411,7 @@ UNIT_TEST(InstrumentPanel, HomeRestoresTheLayoutWithoutRestartingTheSimulation)
     Drag(instruments, RadarTitle, Wide, Floating);
     ASSERT_NE(instruments.layout(Wide).bounds(Portal::Radar), initial.bounds(Portal::Radar));
     instruments.key(Key::Home);
+    EXPECT_EQ(instruments.settings().placements, panel::Tiled);
     EXPECT_EQ(instruments.layout(Wide).bounds(Portal::Radar), initial.bounds(Portal::Radar));
     EXPECT_EQ(instruments.layout(Wide).bounds(Portal::Flight), initial.bounds(Portal::Flight));
     EXPECT_TRUE(instruments.paused());
@@ -401,6 +447,7 @@ UNIT_TEST(InstrumentPanel, TileButtonRestoresBothSlotsWithoutResuming)
     ASSERT_EQ(instruments.layout(Wide).bounds(Portal::Flight), initial.bounds(Portal::Radar));
     instruments.press(tile, Wide);
     instruments.release();
+    EXPECT_EQ(instruments.settings().placements, panel::Tiled);
     EXPECT_EQ(instruments.layout(Wide).bounds(Portal::Flight), initial.bounds(Portal::Flight));
     EXPECT_TRUE(instruments.paused());
 }

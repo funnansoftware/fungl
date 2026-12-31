@@ -124,6 +124,13 @@ GPU_TEST(InstrumentPanelRendering, FocusRaisesTheWholePortalIncludingItsFrameAnd
     const auto foreground = Capture(*target, size, instruments, radar);
     ASSERT_TRUE(foreground) << foreground.error().message;
 
+    const auto saved = panel::LayoutSettings::parse(instruments.settings().serialize());
+    ASSERT_TRUE(saved) << saved.error().message;
+    panel::Radar freshRadar;
+    const auto restored = Capture(*target, size, panel::InstrumentPanel{*saved}, freshRadar);
+    ASSERT_TRUE(restored) << restored.error().message;
+    EXPECT_TRUE(std::ranges::equal(foreground->pixels(), restored->pixels()));
+
     instruments.key(Key::Tab);
     const auto behind = Capture(*target, size, instruments, radar);
     ASSERT_TRUE(behind) << behind.error().message;
