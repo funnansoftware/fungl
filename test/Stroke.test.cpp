@@ -15,12 +15,30 @@ namespace
     constexpr fungl::Point Corner{.x = 8, .y = 1};
     constexpr fungl::Point End{.x = 8, .y = 7};
 
-    auto ExpectInvalid(const fv::Path& path, fv::StrokeStyle style = {}) -> void
+    auto ExpectInvalid(const fv::Path& path, const fv::StrokeStyle& style = {}) -> void
     {
         const auto result = fv::Stroke::create(path, style);
         ASSERT_FALSE(result);
         EXPECT_EQ(result.error().code, fungl::ErrorCode::InvalidStroke);
         EXPECT_FALSE(std::empty(result.error().message));
+    }
+
+    auto ExpectSameGeometry(const fv::Stroke& stroke, const fv::Path& pieces) -> void
+    {
+        const auto reference = fv::Stroke::create(pieces);
+        ASSERT_TRUE(reference) << reference.error().message;
+        fungl::DrawList actual;
+        fungl::DrawList expected;
+        actual.draw(stroke);
+        expected.draw(*reference);
+        ASSERT_EQ(std::size(actual.triangles()), std::size(expected.triangles()));
+        constexpr float tolerance = 1e-5F;
+
+        for (auto&& [a, b] : std::views::zip(actual.triangles() | std::views::join, expected.triangles() | std::views::join))
+        {
+            EXPECT_NEAR(a.x, b.x, tolerance);
+            EXPECT_NEAR(a.y, b.y, tolerance);
+        }
     }
 }
 
@@ -35,6 +53,116 @@ UNIT_TEST(Stroke, DefaultsToLocalWhiteWithFlatCapsMiterJoinsAndInheritedEdges)
     EXPECT_EQ(style.edges, line.edges);
     EXPECT_EQ(style.join, fv::LineJoin::Miter);
     EXPECT_EQ(style.miterLimit, 4.0F);
+    EXPECT_TRUE(std::empty(style.dashes.lengths()));
+    EXPECT_EQ(style.dashOffset, 0);
+}
+
+UNIT_TEST(Stroke, RepeatsOddDashPatternsTwiceAndWrapsSignedOffsets)
+{
+    fv::Path path;
+    path.moveTo(Start).lineTo(Corner);
+    // Alternating 3, 2, 1 gives a period of 12. Start one unit into the first dash.
+    fv::Path pieces;
+    pieces.moveTo(Start).lineTo({.x = 0, .y = 1});
+    pieces.moveTo({.x = 2, .y = 1}).lineTo({.x = 3, .y = 1});
+    pieces.moveTo({.x = Corner.x - 2, .y = 1}).lineTo(Corner);
+    constexpr std::array offsets{1.0F, -11.0F, 13.0F};
+
+    for (const auto offset : offsets)
+    {
+        SCOPED_TRACE(offset);
+        const auto stroke = fv::Stroke::create(path, {.dashes = {3, 2, 1}, .dashOffset = offset});
+        ASSERT_TRUE(stroke) << stroke.error().message;
+        ExpectSameGeometry(*stroke, pieces);
+    }
+}
+
+UNIT_TEST(Stroke, CarriesDashPhaseAcrossSegmentsAndRestartsOnMoveTo)
+{
+    fv::Path path;
+    path.moveTo(Start).lineTo(Corner).lineTo(End);
+    path.moveTo(End).lineTo({.x = 2, .y = End.y});
+    std::array<float, 2> lengths{4, 2};
+    fv::StrokeStyle style{.dashes = fv::DashPattern{lengths}};
+    lengths.fill(0);
+    const auto stroke = fv::Stroke::create(path, style);
+    ASSERT_TRUE(stroke) << stroke.error().message;
+    auto copy = *stroke;
+    style.dashes = {};
+    copy.color = {.r = 1};
+    EXPECT_EQ(stroke->color, style.color);
+
+    // The second dash ends exactly at the corner. The next segment starts in a gap.
+    fv::Path pieces;
+    pieces.moveTo(Start).lineTo({.x = 2, .y = Start.y});
+    pieces.moveTo({.x = 4, .y = Start.y}).lineTo(Corner);
+    pieces.moveTo({.x = End.x, .y = 3}).lineTo(End);
+    pieces.moveTo(End).lineTo({.x = 4, .y = End.y});
+    ExpectSameGeometry(copy, pieces);
+}
+
+UNIT_TEST(Stroke, KeepsTheClosingGapWhenTheLastDashRoundsToAPoint)
+{
+    constexpr fungl::Point a{.x = 1000, .y = 1000};
+    constexpr fungl::Point b{.x = 1010, .y = 1000};
+    constexpr fungl::Point c{.x = 1010, .y = 1010};
+    constexpr fungl::Point d{.x = 1000, .y = 1010};
+    fv::Path path;
+    path.moveTo(a).lineTo(b).lineTo(c).lineTo(d).close();
+    constexpr float dash = 5;
+    const auto stroke = fv::Stroke::create(path, {.dashes = {dash, std::nextafter(dash, 0.0F)}});
+    ASSERT_TRUE(stroke);
+    fv::Path pieces;
+    constexpr float midpoint = 0.5F;
+
+    for (const auto& [start, end] : std::array{std::pair{a, b}, std::pair{b, c}, std::pair{c, d}, std::pair{d, a}})
+    {
+        pieces.moveTo(start).lineTo(fungl::Lerp(start, end, midpoint));
+    }
+
+    ExpectSameGeometry(*stroke, pieces);
+}
+
+UNIT_TEST(Stroke, PreservesASmallNegativeOffsetAcrossALongGap)
+{
+    fv::Path path;
+    path.moveTo(Start).lineTo(Corner);
+    constexpr float gap = 1e20F;
+    const auto stroke = fv::Stroke::create(path, {.dashes = {2, gap}, .dashOffset = -1});
+    ASSERT_TRUE(stroke);
+    fv::Path pieces;
+    pieces.moveTo({.x = -1, .y = 1}).lineTo({.x = 1, .y = 1});
+    ExpectSameGeometry(*stroke, pieces);
+}
+
+UNIT_TEST(Stroke, AcceptsAValidContourEntirelyInsideAGap)
+{
+    const fv::StrokeStyle style{.dashes = {2, 10}, .dashOffset = 2};
+    fv::Path path;
+    ExpectInvalid(path.moveTo(Start), style);
+    const auto stroke = fv::Stroke::create(path.lineTo(Corner), style);
+    ASSERT_TRUE(stroke) << stroke.error().message;
+    fungl::DrawList list;
+    list.draw(*stroke);
+    EXPECT_TRUE(std::empty(list.triangles()));
+}
+
+UNIT_TEST(Stroke, RejectsInvalidDashLengthsOffsetsAndExcessiveExpansion)
+{
+    fv::Path path;
+    path.moveTo(Start).lineTo(Corner);
+    constexpr float infinity = std::numeric_limits<float>::infinity();
+    constexpr float nan = std::numeric_limits<float>::quiet_NaN();
+
+    for (const float invalid : {-1.0F, 0.0F, infinity, nan})
+    {
+        ExpectInvalid(path, {.dashes = {1, invalid}});
+    }
+
+    ExpectInvalid(path, {.dashes = {1, 1}, .dashOffset = infinity});
+    ExpectInvalid(path, {.dashOffset = nan});
+    ExpectInvalid(path, {.dashes = {std::numeric_limits<float>::min()}});
+    EXPECT_TRUE(fv::Stroke::create(path, {.dashes = {1, 1}}));
 }
 
 UNIT_TEST(Stroke, CopiesKeepIndependentColorsAndTheOriginalGeometryAfterPathEdits)

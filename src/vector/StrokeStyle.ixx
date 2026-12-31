@@ -2,6 +2,7 @@ export module fungl.vector:stroke_style;
 
 import std;
 import fungl;
+import :dash_pattern;
 import :line_join;
 
 export extern "C++" namespace fungl::vector
@@ -18,5 +19,11 @@ export extern "C++" namespace fungl::vector
         float miterLimit{DefaultMiterLimit};
         StrokeUnits units{StrokeUnits::Local};
         std::optional<EdgeMode> edges = std::nullopt;
+        // Alternating dash and gap lengths along the path in local units.
+        // Empty is solid. A positive offset starts farther into the pattern.
+        // GCC warns about omitted aggregate members without an explicit default.
+        // NOLINTNEXTLINE(readability-redundant-member-init)
+        DashPattern dashes{};
+        float dashOffset{};
     };
 }
