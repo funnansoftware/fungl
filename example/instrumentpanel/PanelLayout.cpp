@@ -1,5 +1,7 @@
 #include "PanelLayout.h"
 
+#include "LinearLayout.h"
+
 namespace panel
 {
     namespace
@@ -7,6 +9,9 @@ namespace panel
         using fungl::Bounds;
         using fungl::Point;
         using fungl::Size;
+        using Align = LinearLayout::Align;
+        using Direction = LinearLayout::Direction;
+        constexpr Bounds TitleBar{.top = -PanelLayout::Bar, .right = PanelLayout::FrameSize.x};
 
         [[nodiscard]] auto Fit(Size size, Size design) -> float
         {
@@ -14,11 +19,70 @@ namespace panel
                             static_cast<float>(size.height) / static_cast<float>(design.height));
         }
 
-        [[nodiscard]] auto Button(Point center, float width) -> Bounds
+        [[nodiscard]] constexpr auto Button(float width) -> LayoutSize
         {
-            constexpr float halfHeight = 17;
-            const float halfWidth = width * 0.5F;
-            return {.left = center.x - halfWidth, .top = center.y - halfHeight, .right = center.x + halfWidth, .bottom = center.y + halfHeight};
+            constexpr float height = 34;
+            return LayoutSize::fixed({.x = width, .y = height});
+        }
+
+        [[nodiscard]] auto CenterOf(Bounds box) -> Point
+        {
+            return {.x = std::midpoint(box.left, box.right), .y = std::midpoint(box.top, box.bottom)};
+        }
+
+        [[nodiscard]] auto ArrangeHeader(Size design) -> PanelLayout::Header
+        {
+            // Leave the crest on the left. The caption takes the space left
+            // between the fixed labels and the two groups of controls.
+            constexpr LinearLayout row{.padding = {.left = 63, .right = 21}, .spacing = 10};
+            constexpr LinearLayout playback{.spacing = 8};
+            constexpr std::array buttons{Button(110), Button(108)};
+            constexpr auto tile = Button(88);
+            constexpr LayoutSize caption{.minimum = {.x = 170, .y = 21}, .preferred = {.x = 200, .y = 21}, .maximum = {.x = 240, .y = 21}};
+            const auto controls = playback.measure(buttons);
+            const Bounds bar{.right = static_cast<float>(design.width), .bottom = PanelLayout::HeaderHeight};
+            PanelLayout::Header header;
+            Bounds group;
+
+            if (design == PanelLayout::Wide)
+            {
+                constexpr auto title = LayoutSize::fixed({.x = 284, .y = 21});
+                constexpr auto status = LayoutSize::fixed({.x = 240, .y = 14});
+                const auto [name, hint, clock, item, actions] = row.arrange(bar, std::array{title, caption, status, tile, controls});
+                header.title = CenterOf(name);
+                header.caption = CenterOf(hint);
+                constexpr float indicatorInset = 23;
+                constexpr float timeInset = 117;
+                header.indicator = {.x = clock.left + indicatorInset, .y = CenterOf(clock).y};
+                header.clock = {.x = clock.left + timeInset, .y = CenterOf(clock).y};
+                header.tile = item;
+                group = actions;
+            }
+            else
+            {
+                const auto [name, item, actions] = row.arrange(bar, std::array{caption, tile, controls});
+                header.caption = CenterOf(name);
+                header.tile = item;
+                group = actions;
+            }
+
+            const auto [pause, reset] = playback.arrange(group, buttons);
+            header.pause = pause;
+            header.reset = reset;
+            return header;
+        }
+
+        [[nodiscard]] auto ArrangeSlots(Size design) -> std::array<Bounds, 2>
+        {
+            constexpr auto frame = LayoutSize::fixed(PanelLayout::FrameSize);
+            constexpr LinearLayout row{.spacing = 20, .main = Align::Center};
+            constexpr LinearLayout column{.direction = Direction::Column, .spacing = 16, .main = Align::Center};
+            constexpr float above = 16;
+            constexpr float below = 24;
+            const Bounds area{.top = PanelLayout::HeaderHeight + above,
+                              .right = static_cast<float>(design.width),
+                              .bottom = static_cast<float>(design.height) - below};
+            return (design == PanelLayout::Wide ? row : column).arrange(area, std::array{frame, frame});
         }
     }
 
@@ -36,23 +100,26 @@ namespace panel
         const float y = (static_cast<float>(size.height) - (height * zoom)) * 0.5F;
         dashboard = {.transform = {.xx = zoom, .yy = zoom, .tx = x, .ty = y}, .edges = fungl::EdgeMode::Smooth};
         constexpr float inset = 12;
-        constexpr float header = 64;
         const float side = zoom > 0 ? x / zoom : 0;
         const float extra = zoom > 0 ? y / zoom : 0;
-        workspace = {.left = inset - side, .top = header + inset, .right = width + side - inset, .bottom = height + extra - inset};
+        workspace = {.left = inset - side, .top = HeaderHeight + inset, .right = width + side - inset, .bottom = height + extra - inset};
+    }
+
+    // Only the design changes these bounds. Resizing within a design changes
+    // the dashboard transform, and dragging changes the portal placements.
+    auto PanelLayout::header() const -> const Header&
+    {
+        static const auto wide = ArrangeHeader(Wide);
+        static const auto tall = ArrangeHeader(Tall);
+        return design == Wide ? wide : tall;
     }
 
     auto PanelLayout::slot(Dock dock) const -> Bounds
     {
-        constexpr Point left{.x = 22, .y = 80};
-        constexpr Point right{.x = 602, .y = 80};
-        constexpr Point top{.x = 20, .y = 80};
-        constexpr Point bottom{.x = 20, .y = 672};
-        const bool first = dock == Dock::First;
-        const auto horizontal = first ? left : right;
-        const auto vertical = first ? top : bottom;
-        const auto start = design == Wide ? horizontal : vertical;
-        return {.left = start.x, .top = start.y, .right = start.x + FrameSize.x, .bottom = start.y + FrameSize.y};
+        static const auto row = ArrangeSlots(Wide);
+        static const auto column = ArrangeSlots(Tall);
+        const auto& slots = design == Wide ? row : column;
+        return dock == Dock::First ? slots.front() : slots.back();
     }
 
     auto PanelLayout::dropTarget(Dock dock) const -> Bounds
@@ -133,39 +200,24 @@ namespace panel
         return {.viewport = viewport(Portal::Flight), .camera = fungl::Camera{.position = Center, .zoom = scale}, .edges = fungl::EdgeMode::Smooth};
     }
 
-    auto PanelLayout::rangeButton(std::size_t index) -> Bounds
+    auto PanelLayout::rangeButtons() -> const std::array<Bounds, std::size(Ranges)>&
     {
-        constexpr Point first{.x = 342, .y = -24};
-        constexpr float step = 49;
-        constexpr float width = 44;
-        return Button(first + Point{.x = step * static_cast<float>(index)}, width);
+        constexpr LinearLayout row{.padding = {.right = 49}, .spacing = 5, .main = Align::End};
+        constexpr auto sizes = []
+        {
+            constexpr auto button = Button(44);
+            std::array<LayoutSize, std::size(Ranges)> items;
+            items.fill(button);
+            return items;
+        }();
+        static const auto buttons = row.arrange(TitleBar, sizes);
+        return buttons;
     }
 
     auto PanelLayout::autoButton() -> Bounds
     {
-        constexpr Point offset{.x = 482, .y = -24};
-        constexpr float width = 132;
-        return Button(offset, width);
-    }
-
-    auto PanelLayout::tileButton() const -> Bounds
-    {
-        constexpr float width = 88;
-        constexpr Point offset{.x = -301, .y = 32};
-        return Button(Point{.x = static_cast<float>(design.width)} + offset, width);
-    }
-
-    auto PanelLayout::pauseButton() const -> Bounds
-    {
-        constexpr float width = 110;
-        constexpr Point offset{.x = -192, .y = 32};
-        return Button(Point{.x = static_cast<float>(design.width)} + offset, width);
-    }
-
-    auto PanelLayout::resetButton() const -> Bounds
-    {
-        constexpr float width = 108;
-        constexpr Point offset{.x = -75, .y = 32};
-        return Button(Point{.x = static_cast<float>(design.width)} + offset, width);
+        constexpr LinearLayout row{.padding = {.right = 12}, .main = Align::End};
+        static const auto buttons = row.arrange(TitleBar, std::array{Button(132)});
+        return buttons.front();
     }
 }

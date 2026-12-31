@@ -19,10 +19,9 @@ namespace panel
 
         auto Header(DrawList& target, const PanelLayout& layout, const InstrumentPanel& instruments) -> void
         {
-            constexpr int height = 64;
-            constexpr Point title{.x = 205, .y = 32};
+            constexpr int height = PanelLayout::HeaderHeight;
             constexpr float titleHeight = 21;
-            constexpr Point crest{.x = 36, .y = 32};
+            constexpr Point crest{.x = 36, .y = height / 2.0F};
             constexpr float half = 15;
             constexpr float drop = 10;
             const auto width = static_cast<float>(layout.design.width);
@@ -39,13 +38,12 @@ namespace panel
             if (layout.design == PanelLayout::Wide)
             {
                 constexpr int minute = 60;
-                constexpr Point status{.x = 706, .y = 32};
-                constexpr Point indicator{.x = 612, .y = 32};
-                Label(target, title, "INSTRUMENT PANEL", White, titleHeight);
+                const auto& header = layout.header();
+                Label(target, header.title, "INSTRUMENT PANEL", White, titleHeight);
                 const int ticks = static_cast<int>(instruments.time());
                 const auto color = paused ? Amber : Mint;
-                target.draw(fungl::Circle{.center = indicator, .radius = 4, .color = color});
-                Label(target, status, std::format("{}  {:02}:{:02}", paused ? "PAUSED" : "LIVE", ticks / minute, ticks % minute), color);
+                target.draw(fungl::Circle{.center = header.indicator, .radius = 4, .color = color});
+                Label(target, header.clock, std::format("{}  {:02}:{:02}", paused ? "PAUSED" : "LIVE", ticks / minute, ticks % minute), color);
             }
         }
 
@@ -328,26 +326,25 @@ namespace panel
         const bool paused = instruments.paused();
         const bool docking = instruments.dropTarget().has_value();
         const int ticks = static_cast<int>(instruments.time());
+        const auto& header = layout.header();
 
-        if (auto result = tile_.arrange(scene_, header_, layout.tileButton(), "TILE", Cyan); !result)
+        if (auto result = tile_.arrange(scene_, header_, header.tile, "TILE", Cyan); !result)
         {
             return result;
         }
 
-        if (auto result = reset_.arrange(scene_, header_, layout.resetButton(), "RESET", White); !result)
+        if (auto result = reset_.arrange(scene_, header_, header.reset, "RESET", White); !result)
         {
             return result;
         }
 
-        if (auto result = pause_.arrange(scene_, header_, layout.pauseButton(), paused ? "RESUME" : "PAUSE", paused ? Amber : White, paused); !result)
+        if (auto result = pause_.arrange(scene_, header_, header.pause, paused ? "RESUME" : "PAUSE", paused ? Amber : White, paused); !result)
         {
             return result;
         }
 
         if (design_ != layout.design || docking_ != docking)
         {
-            constexpr Point help{.x = 468, .y = 32};
-            constexpr Point compact{.x = 154, .y = 32};
             constexpr float compactHeight = 12.25F;
             const bool wide = layout.design == PanelLayout::Wide;
             const auto* hint = docking ? "DROP AT EDGE TO DOCK" : "DRAG TITLE TO MOVE";
@@ -360,7 +357,7 @@ namespace panel
                 return result;
             }
 
-            const auto transform = LabelTransform(wide ? help : compact, caption.text, wide ? Small : compactHeight);
+            const auto transform = LabelTransform(header.caption, caption.text, wide ? Small : compactHeight);
 
             if (auto result = scene_.setTransform(caption_, transform); !result)
             {
@@ -385,11 +382,11 @@ namespace panel
 
     auto Dashboard::updateControls(const InstrumentPanel& instruments) -> std::expected<void, fungl::Error>
     {
-        for (auto&& [i, range, button] : std::views::zip(std::views::iota(0UZ), PanelLayout::Ranges, ranges_))
+        for (auto&& [bounds, range, button] : std::views::zip(PanelLayout::rangeButtons(), PanelLayout::Ranges, ranges_))
         {
             const bool active = range == instruments.range();
 
-            if (auto result = button.arrange(scene_, panes_.front().group, PanelLayout::rangeButton(i), std::to_string(range), Mint, active); !result)
+            if (auto result = button.arrange(scene_, panes_.front().group, bounds, std::to_string(range), Mint, active); !result)
             {
                 return result;
             }

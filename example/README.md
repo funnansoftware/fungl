@@ -71,6 +71,30 @@ The pointer that starts a drag keeps control even when it crosses the
 other portal. Resizing the window or losing focus cancels an unfinished
 layout change.
 
+### Row and column layout
+
+Resize the window from wide to tall. The two dock slots change from a row
+to a column. The header drops the clock and drag hint to make room for the
+title. Floating portals keep their relative positions in the workspace.
+
+The example's [LinearLayout](instrumentpanel/LinearLayout.h) works in local
+coordinates. Each child supplies a [minimum, preferred and maximum size](instrumentpanel/LayoutSize.h).
+`measure` combines those sizes with padding and spacing, so a parent can treat
+a whole row as one child. For example, the [header](instrumentpanel/PanelLayout.cpp)
+measures **Pause** and **Reset** together, gives the caption the remaining
+width, then arranges the two buttons inside their assigned space.
+
+`arrange` returns one rectangle per child in order. Children share extra
+space or a shortage in proportion to how far they can grow or shrink.
+Once every child reaches its maximum, alignment positions the group.
+Below the combined minimum, the children and gaps shrink together inside
+the padding. The [layout tests](../test/LinearLayout.test.cpp) exercise
+these rules without a window or GPU.
+
+The panel computes these rectangles once for each design. Resizing within
+the same design scales the scene, including the button hit areas. The
+radar range row stays in the portal's local coordinates as the portal moves.
+
 ### Reopen a saved layout
 
 Move and resize the radar, then close the example or reload the page.

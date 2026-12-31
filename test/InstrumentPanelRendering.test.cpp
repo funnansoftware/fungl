@@ -85,6 +85,27 @@ GPU_TEST(InstrumentPanelRendering, ZoomMovesTheContactWithoutScalingItsMarkerOrL
     }
 }
 
+GPU_TEST(InstrumentPanelRendering, SwitchingBetweenRowAndColumnMatchesAFreshSceneAtEachSize)
+{
+    constexpr Size landscape{.width = 1184, .height = 680};
+    constexpr Size portrait{.width = 414, .height = 896};
+    constexpr Size small{.width = 592, .height = 340};
+    panel::InstrumentPanel instruments;
+
+    for (const auto size : {landscape, portrait, small})
+    {
+        SCOPED_TRACE(size.width);
+        auto target = fungl::RenderTexture::create(size);
+        ASSERT_TRUE(target) << target.error().message;
+        const auto frame = Capture(*target, size, instruments);
+        ASSERT_TRUE(frame) << frame.error().message;
+        constexpr int bright = 128;
+        constexpr int minimumInk = 1000;
+        EXPECT_GT(std::ranges::count_if(frame->pixels(), [](const auto& pixel) { return pixel.g > bright; }), minimumInk);
+        ExpectReopened(*target, instruments.settings(), *frame);
+    }
+}
+
 GPU_TEST(InstrumentPanelRendering, ResetRestoresTheInitialFrameAfterAnimationAndControlChanges)
 {
     constexpr auto size = panel::PanelLayout::Wide;

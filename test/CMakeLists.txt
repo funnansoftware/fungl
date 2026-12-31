@@ -250,6 +250,7 @@ if(TARGET instrumentpanel)
         ../example/instrumentpanel/FlightDisplay.cpp
         ../example/instrumentpanel/InstrumentPanel.cpp
         ../example/instrumentpanel/LayoutSettings.cpp
+        ../example/instrumentpanel/LinearLayout.cpp
         ../example/instrumentpanel/PanelButton.cpp
         ../example/instrumentpanel/PanelLayout.cpp
         ../example/instrumentpanel/PortalDrag.cpp
@@ -259,8 +260,10 @@ if(TARGET instrumentpanel)
     target_sources(${discovery_target} PRIVATE
         InstrumentPanel.test.cpp
         LayoutSettings.test.cpp
+        LinearLayout.test.cpp
         PanelButton.test.cpp
         PanelInput.test.cpp
+        PanelLayout.test.cpp
         ../example/instrumentpanel/PanelInput.cpp
         ${panel_model}
     )
