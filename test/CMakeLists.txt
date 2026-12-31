@@ -133,6 +133,17 @@ else()
             fungl_stage_runtime(fungl-aa-benchmark)
             target_sources(fungl-tests PRIVATE Antialiasing.test.cpp)
             target_link_libraries(fungl-tests PRIVATE fungl-aa-workload)
+
+            add_library(fungl-path-workload OBJECT
+                benchmark/paths/Geometry.cpp
+                benchmark/paths/Workload.cpp
+            )
+            target_link_libraries(fungl-path-workload PRIVATE fungl::vector)
+            add_executable(fungl-path-benchmark benchmark/paths/main.cpp)
+            target_link_libraries(fungl-path-benchmark PRIVATE fungl::vector fungl-path-workload fungl-aa-workload)
+            fungl_stage_runtime(fungl-path-benchmark)
+            target_sources(fungl-tests PRIVATE PathBenchmark.test.cpp)
+            target_link_libraries(fungl-tests PRIVATE fungl-path-workload)
         endif()
 
         # Replacing operator new in an executable does not intercept allocations
