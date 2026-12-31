@@ -358,6 +358,12 @@ auto PickLayer(const fungl::scene::Scene& scene, fungl::scene::NodeId sticker,
 }
 ```
 
+The [Instrument Panel](../example/instrumentpanel/Dashboard.cpp) uses a
+predicate to accept buttons and the solid part of each portal frame. Labels,
+instrument artwork and shadows let the query continue. This keeps an exposed
+button clickable under a shadow while a frame covering the button blocks it.
+Raising a portal group changes which control wins the next pick.
+
 Use `scene.localBounds(leaf)` for the box enclosing the captured vertices
 even if the leaf is hidden. A sprite's own origin and rotation are already
 part of the capture. Use a node transform for rotation when the local box

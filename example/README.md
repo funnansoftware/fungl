@@ -502,17 +502,24 @@ Press Ctrl+C in the terminal to stop the server.
   **S** reads the original image directly. **W** calls `window.capture()` before
   drawing the save confirmation. Edits waiting for the next display stay out
   of the screenshot. All three use [the same PNG writer](pixelpainter/exportPng.cpp).
-- **Instrument Panel** uses the same [viewports and cameras](instrumentpanel/PanelLayout.cpp)
-  for drawing and [pointer input](instrumentpanel/InstrumentPanel.cpp).
+- **Instrument Panel** keeps the header and both portals in one
+  [scene](../docs/scene-graph.md#the-optional-scene-module). The
+  [dashboard](instrumentpanel/Dashboard.cpp) groups each portal's frame,
+  controls and clipped instrument. Raising a group changes both the draw
+  order and which control receives a click, even before the next frame.
+  The header, range selector and flight mode share a [button](instrumentpanel/PanelButton.cpp)
+  that keeps its scene node when moved or relabeled. Each instrument uses the
+  same [viewport and camera](instrumentpanel/PanelLayout.cpp) for drawing and
+  [pointer input](instrumentpanel/InstrumentPanel.cpp).
   [Dragging](instrumentpanel/PortalDrag.cpp) previews both placements until
   release. Only the [committed layout](instrumentpanel/LayoutSettings.cpp)
   is saved. The [input handler](instrumentpanel/PanelInput.cpp) tracks the
-  initiating mouse or touch contact. The [dashboard](instrumentpanel/Dashboard.cpp)
-  draws the focused portal last and checks it first when picking.
+  initiating mouse or touch contact. The dashboard draws temporary docking
+  guides over the scene during a move.
   The [radar](instrumentpanel/Radar.cpp) positions tracks in nautical miles
   and cancels the range zoom when drawing markers and labels. Its
   [circular mask](../README.md#circular-viewport-masks) also limits picking
-  and wheel zoom. The [flight display](instrumentpanel/Flight.cpp) moves
+  and wheel zoom. The [flight display](instrumentpanel/FlightDisplay.cpp) moves
   the horizon and pitch ladder behind a fixed aircraft symbol.
 - **Scene Editor** [picks sprites](sceneeditor/SceneEditor.cpp) in reverse
   painter order. A custom circle test lets clicks pass through the sticker's

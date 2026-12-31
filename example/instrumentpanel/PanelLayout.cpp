@@ -100,19 +100,6 @@ namespace panel
         return {.left = x, .top = y, .right = x + size.x, .bottom = y + size.y};
     }
 
-    auto PanelLayout::hit(Point local, Portal front) const -> std::optional<Portal>
-    {
-        for (const auto portal : {front, Other(front)})
-        {
-            if (bounds(portal).contains(local))
-            {
-                return portal;
-            }
-        }
-
-        return std::nullopt;
-    }
-
     auto PanelLayout::frame(Portal portal) const -> fungl::RenderState
     {
         const auto box = bounds(portal);

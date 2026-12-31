@@ -245,15 +245,21 @@ endif()
 
 if(TARGET instrumentpanel)
     set(panel_model
+        ../example/instrumentpanel/Dashboard.cpp
+        ../example/instrumentpanel/Drawing.cpp
+        ../example/instrumentpanel/FlightDisplay.cpp
         ../example/instrumentpanel/InstrumentPanel.cpp
         ../example/instrumentpanel/LayoutSettings.cpp
+        ../example/instrumentpanel/PanelButton.cpp
         ../example/instrumentpanel/PanelLayout.cpp
         ../example/instrumentpanel/PortalDrag.cpp
+        ../example/instrumentpanel/Radar.cpp
         ../example/instrumentpanel/Track.cpp
     )
     target_sources(${discovery_target} PRIVATE
         InstrumentPanel.test.cpp
         LayoutSettings.test.cpp
+        PanelButton.test.cpp
         PanelInput.test.cpp
         ../example/instrumentpanel/PanelInput.cpp
         ${panel_model}
@@ -266,13 +272,7 @@ if(TARGET instrumentpanel)
             ../example/instrumentpanel/LayoutStorage.cpp
         )
     endif()
-    target_sources(fungl-tests PRIVATE
-        InstrumentPanelRendering.test.cpp
-        ../example/instrumentpanel/Dashboard.cpp
-        ../example/instrumentpanel/Drawing.cpp
-        ../example/instrumentpanel/Flight.cpp
-        ../example/instrumentpanel/Radar.cpp
-    )
+    target_sources(fungl-tests PRIVATE InstrumentPanelRendering.test.cpp)
 endif()
 
 if(TARGET meteorcourier)

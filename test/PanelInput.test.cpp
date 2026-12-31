@@ -17,6 +17,11 @@ namespace
     constexpr fungl::Point Flight{.x = 882, .y = 368};
     constexpr fungl::Point Radar{.x = 302, .y = 368};
     constexpr Mouse Grab{.type = Mouse::Type::ButtonPressed, .position = Title, .button = Mouse::Button::Left};
+
+    auto ExpectSuccess(const std::expected<void, fungl::Error>& result) -> void
+    {
+        EXPECT_TRUE(result) << result.error().message;
+    }
 }
 
 UNIT_TEST(PanelInput, MouseCaptureUsesTheInitiatingButtonAndDeviceAndIncludesTheReleasePosition)
@@ -24,15 +29,16 @@ UNIT_TEST(PanelInput, MouseCaptureUsesTheInitiatingButtonAndDeviceAndIncludesThe
     panel::InstrumentPanel instruments;
     panel::PanelInput input;
     const auto initial = instruments.layout(Wide).bounds(Portal::Radar);
-    input.mouse(instruments, Grab, Wide);
-    input.mouse(instruments, {.type = Mouse::Type::Moved, .device = 1, .position = Drop}, Wide);
-    input.mouse(instruments, {.type = Mouse::Type::ButtonReleased, .device = 1, .position = Drop, .button = Mouse::Button::Left}, Wide);
-    input.mouse(instruments, {.type = Mouse::Type::ButtonReleased, .position = Drop, .button = Mouse::Button::Right}, Wide);
-    input.touch(instruments, {.type = Touch::Type::Pressed, .position = Flight}, Wide);
-    input.touch(instruments, {.type = Touch::Type::Released, .position = Flight}, Wide);
+    ExpectSuccess(input.mouse(instruments, Grab, Wide));
+    ExpectSuccess(input.mouse(instruments, {.type = Mouse::Type::Moved, .device = 1, .position = Drop}, Wide));
+    ExpectSuccess(
+        input.mouse(instruments, {.type = Mouse::Type::ButtonReleased, .device = 1, .position = Drop, .button = Mouse::Button::Left}, Wide));
+    ExpectSuccess(input.mouse(instruments, {.type = Mouse::Type::ButtonReleased, .position = Drop, .button = Mouse::Button::Right}, Wide));
+    ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Pressed, .position = Flight}, Wide));
+    ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Released, .position = Flight}, Wide));
     EXPECT_EQ(instruments.layout(Wide).bounds(Portal::Radar), initial);
     EXPECT_TRUE(instruments.automatic());
-    input.mouse(instruments, {.type = Mouse::Type::ButtonReleased, .position = Drop, .button = Mouse::Button::Left}, Wide);
+    ExpectSuccess(input.mouse(instruments, {.type = Mouse::Type::ButtonReleased, .position = Drop, .button = Mouse::Button::Left}, Wide));
     EXPECT_NE(instruments.layout(Wide).bounds(Portal::Radar), initial);
 }
 
@@ -41,18 +47,18 @@ UNIT_TEST(PanelInput, OnlyTheCapturedFingerOnTheSameDeviceCanMoveOrReleaseThePor
     panel::InstrumentPanel instruments;
     panel::PanelInput input;
     const auto initial = instruments.layout(Wide).bounds(Portal::Radar);
-    input.touch(instruments, {.type = Touch::Type::Pressed, .position = Title}, Wide);
-    input.touch(instruments, {.type = Touch::Type::Pressed, .finger = 1, .position = Flight}, Wide);
-    input.touch(instruments, {.type = Touch::Type::Moved, .device = 1, .position = Drop}, Wide);
-    input.touch(instruments, {.type = Touch::Type::Released, .finger = 1, .position = Drop}, Wide);
-    input.mouse(instruments, {.type = Mouse::Type::ButtonPressed, .position = Flight, .button = Mouse::Button::Left}, Wide);
-    input.mouse(instruments, {.type = Mouse::Type::WheelScrolled, .position = Radar, .delta = {.y = 1}}, Wide);
+    ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Pressed, .position = Title}, Wide));
+    ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Pressed, .finger = 1, .position = Flight}, Wide));
+    ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Moved, .device = 1, .position = Drop}, Wide));
+    ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Released, .finger = 1, .position = Drop}, Wide));
+    ExpectSuccess(input.mouse(instruments, {.type = Mouse::Type::ButtonPressed, .position = Flight, .button = Mouse::Button::Left}, Wide));
+    ExpectSuccess(input.mouse(instruments, {.type = Mouse::Type::WheelScrolled, .position = Radar, .delta = {.y = 1}}, Wide));
     input.keyboard(instruments, {.key = Key::Tab});
     EXPECT_EQ(instruments.focus(), Portal::Radar);
     EXPECT_EQ(instruments.layout(Wide).bounds(Portal::Radar), initial);
     EXPECT_TRUE(instruments.automatic());
     EXPECT_EQ(instruments.range(), 40);
-    input.touch(instruments, {.type = Touch::Type::Released, .position = Drop}, Wide);
+    ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Released, .position = Drop}, Wide));
     EXPECT_NE(instruments.layout(Wide).bounds(Portal::Radar), initial);
     input.keyboard(instruments, {.key = Key::Tab});
     EXPECT_EQ(instruments.focus(), Portal::Flight);
@@ -63,13 +69,13 @@ UNIT_TEST(PanelInput, CancelingTouchRestoresTheLayoutAndAllowsMouseInput)
     panel::InstrumentPanel instruments;
     panel::PanelInput input;
     const auto initial = instruments.layout(Wide).bounds(Portal::Radar);
-    input.touch(instruments, {.type = Touch::Type::Pressed, .position = Title}, Wide);
-    input.touch(instruments, {.type = Touch::Type::Moved, .position = Drop}, Wide);
+    ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Pressed, .position = Title}, Wide));
+    ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Moved, .position = Drop}, Wide));
     ASSERT_NE(instruments.layout(Wide).bounds(Portal::Radar), initial);
-    input.touch(instruments, {.type = Touch::Type::Canceled, .position = Drop}, Wide);
-    input.touch(instruments, {.type = Touch::Type::Released, .position = Drop}, Wide);
+    ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Canceled, .position = Drop}, Wide));
+    ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Released, .position = Drop}, Wide));
     EXPECT_EQ(instruments.layout(Wide).bounds(Portal::Radar), initial);
-    input.mouse(instruments, {.type = Mouse::Type::WheelScrolled, .position = Radar, .delta = {.y = 1}}, Wide);
+    ExpectSuccess(input.mouse(instruments, {.type = Mouse::Type::WheelScrolled, .position = Radar, .delta = {.y = 1}}, Wide));
     EXPECT_EQ(instruments.range(), 20);
 }
 
@@ -81,13 +87,13 @@ UNIT_TEST(PanelInput, WindowChangesCancelTheDragAndDiscardALateRelease)
         panel::InstrumentPanel instruments;
         panel::PanelInput input;
         const auto initial = instruments.layout(Wide).bounds(Portal::Radar);
-        input.mouse(instruments, Grab, Wide);
-        input.mouse(instruments, {.type = Mouse::Type::Moved, .position = Drop}, Wide);
+        ExpectSuccess(input.mouse(instruments, Grab, Wide));
+        ExpectSuccess(input.mouse(instruments, {.type = Mouse::Type::Moved, .position = Drop}, Wide));
         ASSERT_NE(instruments.layout(Wide).bounds(Portal::Radar), initial);
         input.window(instruments, change);
-        input.mouse(instruments, {.type = Mouse::Type::ButtonReleased, .position = Drop, .button = Mouse::Button::Left}, Wide);
+        ExpectSuccess(input.mouse(instruments, {.type = Mouse::Type::ButtonReleased, .position = Drop, .button = Mouse::Button::Left}, Wide));
         EXPECT_EQ(instruments.layout(Wide).bounds(Portal::Radar), initial);
-        input.touch(instruments, {.type = Touch::Type::Pressed, .position = Flight}, Wide);
+        ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Pressed, .position = Flight}, Wide));
         EXPECT_FALSE(instruments.automatic());
     }
 }
@@ -97,13 +103,14 @@ UNIT_TEST(PanelInput, EscapeAbortsTheDragAndSyntheticEventsCannotAcquireCapture)
     panel::InstrumentPanel instruments;
     panel::PanelInput input;
     const auto initial = instruments.layout(Wide).bounds(Portal::Radar);
-    input.mouse(instruments, Grab, Wide);
-    input.mouse(instruments, {.type = Mouse::Type::Moved, .position = Drop}, Wide);
+    ExpectSuccess(input.mouse(instruments, Grab, Wide));
+    ExpectSuccess(input.mouse(instruments, {.type = Mouse::Type::Moved, .position = Drop}, Wide));
     input.keyboard(instruments, {.key = Key::Escape});
     EXPECT_EQ(instruments.layout(Wide).bounds(Portal::Radar), initial);
-    input.mouse(instruments, {.type = Mouse::Type::ButtonPressed, .position = Flight, .button = Mouse::Button::Left, .synthetic = true}, Wide);
-    input.touch(instruments, {.type = Touch::Type::Pressed, .position = Flight, .synthetic = true}, Wide);
+    ExpectSuccess(
+        input.mouse(instruments, {.type = Mouse::Type::ButtonPressed, .position = Flight, .button = Mouse::Button::Left, .synthetic = true}, Wide));
+    ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Pressed, .position = Flight, .synthetic = true}, Wide));
     EXPECT_TRUE(instruments.automatic());
-    input.touch(instruments, {.type = Touch::Type::Pressed, .position = Flight}, Wide);
+    ExpectSuccess(input.touch(instruments, {.type = Touch::Type::Pressed, .position = Flight}, Wide));
     EXPECT_FALSE(instruments.automatic());
 }

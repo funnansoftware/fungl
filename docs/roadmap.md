@@ -1,23 +1,25 @@
 # fungl development roadmap
 
-**Current game priority** — Extend the [saved Instrument Panel layout](../example/README.md#reopen-a-saved-layout)
-with display preferences and input settings. Check the restored layout
-and [text at display scale](../README.md#text-at-display-scale) by moving
-the paused example between monitors with different pixel densities.
+**Current priority** — Build [UI and layout](#2-ui-and-layout) on
+[`fungl.scene`](scene-graph.md#the-optional-scene-module). The
+[Instrument Panel](../example/README.md#instrument-panel) now draws and
+picks its controls in one scene. Next, use rows and columns to arrange
+the header, range buttons and portals as the window changes size.
 
-**Next game checks** — Try [portal dragging](../example/README.md#arrange-the-portals)
-and [Scene Editor gestures](#controls-and-animation) on a physical touchscreen.
-Check gamepad and audio behavior in
-[Meteor Courier](../example/README.md#meteor-courier).
-For desktop applications, check [candidate placement](#text-composition-and-caret-placement)
-with a real IME, then work on [text layout and editing](#text-layout-and-editing).
+**Hardware checks** — Move the paused panel between displays with different
+pixel densities. Check the [restored layout](../example/README.md#reopen-a-saved-layout)
+and [text at display scale](../README.md#text-at-display-scale). Try portal
+dragging and [Scene Editor gestures](#controls-and-animation) on a physical
+touchscreen. Check gamepad and audio behavior in [Meteor Courier](../example/README.md#meteor-courier)
+and [candidate placement](#text-composition-and-caret-placement) with a real IME.
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Display and input settings, hardware and browser checks | Instrument Panel, Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
-| [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
-| [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
+| [2. UI and layout](#2-ui-and-layout) | Layout containers, input routing and reusable controls | Instrument Panel and Pixel Painter |
+| [3. Game readiness](#3-game-readiness) | Rendering, hardware and browser checks | Instrument Panel, Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
+| [4. Application readiness](#4-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
+| [5. Ecosystem and release](#5-ecosystem-and-release) | Integration, packaging, API docs and platform validation | Standalone consumers |
 
 These are proposed milestones. They can proceed independently. As work
 lands, check off the item, link the merged PR and update the starting point.
@@ -122,14 +124,47 @@ the pinned `emsdk` submodule.
   [taps and held input](../test/Brush.test.cpp), [queued commands, pauses
   and collision feedback](../test/Simulation.test.cpp).
 
-## 2. Game readiness
+## 2. UI and layout
+
+Prototype layout and interaction in the [Instrument Panel](../example/README.md#arrange-the-portals)
+before extracting reusable behavior into an optional `fungl.ui` module.
+Use `fungl.scene` for retained drawing, transforms, clipping and
+[picking](scene-graph.md#picking-and-bounds). Keep the flight simulation,
+radar data and saved layout format in the example.
+
+1. [x] **Retain the panel in a scene.** The [dashboard](../example/instrumentpanel/Dashboard.cpp)
+   groups each portal's frame, controls and clipped content. A [button](../test/PanelButton.test.cpp)
+   keeps its node when its label, size or position changes. [Input tests](../test/InstrumentPanel.test.cpp)
+   check which overlapping control receives a click after a focus change,
+   even before the next draw. [Rendering tests](../test/InstrumentPanelRendering.test.cpp)
+   compare frames after reset and [layout restore](../example/README.md#reopen-a-saved-layout).
+2. [ ] **Measure and arrange.** Lay out the header and radar range buttons
+   in rows and stack panels in a column. Measure minimum, preferred and
+   maximum sizes, then arrange children in the available space with padding,
+   spacing and alignment. Test the resulting bounds without a window or GPU,
+   including when the available space is smaller than the preferred size.
+3. [ ] **Route input.** Generalize the panel's mapping from scene picks
+   to controls. Track hover, keyboard focus and tab order separately from
+   portal stacking. Keep a drag with its initiating mouse or finger until
+   release or cancellation. Test overlapping controls, clipped children
+   and focus loss.
+4. [ ] **Reuse controls.** Extract labels, buttons and selection controls
+   from the panel. Try them in [Pixel Painter](../example/README.md#pixel-painter)
+   to check that the same controls work outside the dashboard. Include
+   accessible names, roles and keyboard activation. Test with a screen reader.
+
+Compare the prototype with an existing toolkit before committing to a public
+API. Add scrolling, text fields, menus, dialogs and styling as examples need them.
+Use the [existing rendering and input checks](#instrument-rendering-and-layout)
+to catch changes in the panel's appearance or behavior.
+
+## 3. Game readiness
 
 ### Instrument rendering and layout
 
-The next use case is a 2D game played through a user-arranged cockpit.
-Each **portal** is a panel with its own view, input mapping and instrument.
-Keep radar data, track symbols and flight rules in the game. Use this sequence
-to decide which drawing and layout features belong in fungl.
+Each **portal** in the Instrument Panel has its own view, input mapping and
+instrument. The radar and flight display already exercise the rendering
+features needed for [UI and layout](#2-ui-and-layout).
 
 1. [x] **Compare anti-aliasing techniques.** [Benchmark](instrument-antialiasing.md)
    the current renderer, 4× hardware multisampling, coverage fringes, analytic
@@ -208,21 +243,11 @@ to decide which drawing and layout features belong in fungl.
    compare the pixels restored when a covered portal returns to the front.
    [Capture beyond the window](#desktop-windows-and-application-input) remains
    a separate windowing task.
-8. [ ] **Persistent configuration.**
-   - [x] [Save portal layouts](../example/README.md#reopen-a-saved-layout)
-     in [per-user storage](#files-and-storage). Restore dock assignments,
-     relative positions, sizes and stacking order. [Layout tests](../test/InstrumentPanel.test.cpp)
-     cover canceled changes and reopening in portrait. [Metal and WebGPU](../test/InstrumentPanelRendering.test.cpp)
-     compare the restored dashboard with the original frame pixel for pixel.
-   - [ ] Save display preferences and input settings. Check the restored
-     layout on a different monitor and at a different resolution.
-9. [ ] **Effects and camera feed.** Try sweep persistence and fading trails,
-   then composite a simulated camera feed from a separate render texture.
-   Allow the feed its own update rate and resolution while drawing the reticle
-   and labels at native resolution. Measure the extra passes and memory.
-10. [ ] **Standalone game template.** Use the [distribution work](#distribution)
-    to start a separate game from a clean checkout, load packaged assets and
-    persist a custom panel layout.
+8. [x] **[Save portal layouts](https://github.com/funnansoftware/fungl/pull/75).**
+   Restore dock assignments, relative positions, sizes and stacking order
+   from [per-user storage](#files-and-storage). [Layout tests](../test/InstrumentPanel.test.cpp)
+   cover canceled changes and reopening in portrait. [Metal and WebGPU](../test/InstrumentPanelRendering.test.cpp)
+   compare the restored dashboard with the original frame pixel for pixel.
 
 ### Audio
 
@@ -415,7 +440,7 @@ to decide which drawing and layout features belong in fungl.
   The first frame took about 3 ms longer. Both backends passed pixel
   checks for painter order and pages moving between cameras.
 
-## 3. Application readiness
+## 4. Application readiness
 
 ### Text composition and caret placement
 
@@ -515,22 +540,13 @@ text exactly once. Canceling leaves the document unchanged.
   where supported. Check held input, simulation time, audio, pending saves
   and rendering after a long suspension. Verify these on an actual device.
 
-## 4. Ecosystem and release
-
-### Optional UI
-
-- [ ] Compare an existing toolkit integration with an optional `fungl.ui`
-  module. Prototype a settings panel with labels, buttons, checkboxes,
-  sliders and a text field. Reuse coordinate mapping, clipping and retained
-  drawing. Check keyboard focus, tab order, pointer capture and scaling.
-- [ ] Add layout containers, scrolling, multiline editing, menus, modal
-  dialogs, styling and themes as needed. Include accessible names, roles,
-  focus and keyboard navigation in the design. Test with a screen reader.
+## 5. Ecosystem and release
 
 ### Distribution
 
 - [ ] Turn the working `add_subdirectory` integration into minimal standalone
   game and application templates. Link `fungl` and optionally `fungl::scene`.
+  Start from a clean checkout, load packaged assets and save a custom layout.
   Document module imports, shared libraries, assets and the shader toolchain.
 - [ ] Add CMake install rules and package exports for
   `find_package(fungl CONFIG REQUIRED)`. Build an external consumer from

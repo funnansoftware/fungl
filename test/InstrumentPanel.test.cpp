@@ -45,9 +45,14 @@ namespace
         EXPECT_FLOAT_EQ(actual.altitude, expected.altitude);
     }
 
+    auto ExpectSuccess(const std::expected<void, fungl::Error>& result) -> void
+    {
+        EXPECT_TRUE(result) << result.error().message;
+    }
+
     auto Drag(InstrumentPanel& instruments, Point from, Size size, Point to) -> void
     {
-        instruments.press(from, size);
+        ExpectSuccess(instruments.press(from, size));
         instruments.drag(to, size);
         instruments.release();
     }
@@ -58,7 +63,7 @@ namespace
         InstrumentPanel instruments;
         const auto saved = instruments.settings();
         const auto initial = instruments.layout(Wide).bounds(Portal::Radar);
-        instruments.press(start, Wide);
+        ExpectSuccess(instruments.press(start, Wide));
         instruments.drag(Floating, Wide);
         ASSERT_NE(instruments.layout(Wide).bounds(Portal::Radar), initial);
         EXPECT_EQ(instruments.settings(), saved);
@@ -163,12 +168,12 @@ UNIT_TEST(InstrumentPanel, WheelZoomStopsAtTheRoundRadarRimAcrossLayouts)
     {
         SCOPED_TRACE(size.width);
         InstrumentPanel instruments;
-        instruments.wheel(flight, size, 1);
-        instruments.wheel(radar + corner * scale, size, 1);
+        ExpectSuccess(instruments.wheel(flight, size, 1));
+        ExpectSuccess(instruments.wheel(radar + corner * scale, size, 1));
         EXPECT_EQ(instruments.range(), 40);
-        instruments.wheel(radar + insideRim * scale, size, 1);
+        ExpectSuccess(instruments.wheel(radar + insideRim * scale, size, 1));
         EXPECT_EQ(instruments.range(), 20);
-        instruments.wheel(radar, size, -1);
+        ExpectSuccess(instruments.wheel(radar, size, -1));
         EXPECT_EQ(instruments.range(), 40);
     }
 }
@@ -181,10 +186,10 @@ UNIT_TEST(InstrumentPanel, SteeringFollowsTheFlightDisplayAcrossLayouts)
     {
         SCOPED_TRACE(size.width);
         InstrumentPanel instruments;
-        instruments.press(radar, size);
-        instruments.press(flight + outside * scale, size);
+        ExpectSuccess(instruments.press(radar, size));
+        ExpectSuccess(instruments.press(flight + outside * scale, size));
         EXPECT_TRUE(instruments.automatic());
-        instruments.press(flight + SteerRightUp * scale, size);
+        ExpectSuccess(instruments.press(flight + SteerRightUp * scale, size));
         EXPECT_FALSE(instruments.automatic());
         EXPECT_GT(instruments.flight().bank, 0);
         EXPECT_GT(instruments.flight().pitch, 0);
@@ -194,7 +199,7 @@ UNIT_TEST(InstrumentPanel, SteeringFollowsTheFlightDisplayAcrossLayouts)
 UNIT_TEST(InstrumentPanel, SteeringIgnoresDragsOutsideTheDisplayAndAfterRelease)
 {
     InstrumentPanel instruments;
-    instruments.press(FlightCenter, Wide);
+    ExpectSuccess(instruments.press(FlightCenter, Wide));
     instruments.drag(FlightCenter - SteerRightUp, Wide);
     const auto leftDown = instruments.flight();
     EXPECT_LT(leftDown.bank, 0);
@@ -213,14 +218,14 @@ UNIT_TEST(InstrumentPanel, EmptySpaceClearsSelectionAndPickingFollowsTheRadarRan
     constexpr float unitsPerMile = 5.25F;
     const auto contact = Radar + flight271 * unitsPerMile;
     EXPECT_EQ(instruments.selected(), 0UZ);
-    instruments.press(Radar, Wide);
+    ExpectSuccess(instruments.press(Radar, Wide));
     EXPECT_FALSE(instruments.selected());
-    instruments.press(contact, Wide);
+    ExpectSuccess(instruments.press(contact, Wide));
     EXPECT_EQ(instruments.selected(), 0UZ);
     instruments.key(Key::Minus);
-    instruments.press(contact, Wide);
+    ExpectSuccess(instruments.press(contact, Wide));
     EXPECT_FALSE(instruments.selected());
-    instruments.press(Radar + flight271 * (unitsPerMile / 2), Wide);
+    ExpectSuccess(instruments.press(Radar + flight271 * (unitsPerMile / 2), Wide));
     EXPECT_EQ(instruments.selected(), 0UZ);
 }
 
@@ -233,13 +238,13 @@ UNIT_TEST(InstrumentPanel, ToolbarAndRangeButtonsMoveWithTheCenteredDashboard)
     constexpr Point pause{.x = 992, .y = 32};
     constexpr Point reset{.x = 1109, .y = 32};
     InstrumentPanel instruments;
-    instruments.press(margin + tenMiles, window);
+    ExpectSuccess(instruments.press(margin + tenMiles, window));
     EXPECT_EQ(instruments.range(), 10);
-    instruments.press(margin + automatic, window);
+    ExpectSuccess(instruments.press(margin + automatic, window));
     EXPECT_FALSE(instruments.automatic());
-    instruments.press(margin + pause, window);
+    ExpectSuccess(instruments.press(margin + pause, window));
     EXPECT_TRUE(instruments.paused());
-    instruments.press(margin + reset, window);
+    ExpectSuccess(instruments.press(margin + reset, window));
     EXPECT_FALSE(instruments.paused());
     EXPECT_TRUE(instruments.automatic());
     EXPECT_EQ(instruments.range(), 40);
@@ -254,16 +259,16 @@ UNIT_TEST(InstrumentPanel, FloatingRadarPicksTracksAfterTheWindowIsScaledAndCent
     const auto initial = instruments.layout(Wide);
     Drag(instruments, RadarTitle, Wide, Floating);
     EXPECT_EQ(instruments.layout(Wide).bounds(Portal::Flight), initial.bounds(Portal::Flight));
-    instruments.wheel(Radar, Wide, 1);
+    ExpectSuccess(instruments.wheel(Radar, Wide, 1));
     EXPECT_EQ(instruments.range(), 40);
 
     const auto layout = instruments.layout(larger);
     const auto frame = layout.bounds(Portal::Radar);
     ASSERT_GT(frame.left, initial.bounds(Portal::Radar).left);
-    instruments.press(layout.dashboard.transform.apply(InFrame(frame, center)), larger);
+    ExpectSuccess(instruments.press(layout.dashboard.transform.apply(InFrame(frame, center)), larger));
     instruments.release();
     EXPECT_FALSE(instruments.selected());
-    instruments.press(layout.dashboard.transform.apply(InFrame(frame, center + flight271)), larger);
+    ExpectSuccess(instruments.press(layout.dashboard.transform.apply(InFrame(frame, center + flight271)), larger));
     EXPECT_EQ(instruments.selected(), 0UZ);
     EXPECT_TRUE(instruments.automatic());
 }
@@ -281,7 +286,7 @@ UNIT_TEST(InstrumentPanel, ResizingKeepsTheOppositeCornerAndMovesTheRangeButtons
     ASSERT_LT(frame.right, before.right);
     ASSERT_LT(frame.bottom, before.bottom);
     EXPECT_FLOAT_EQ((frame.right - frame.left) / (before.right - before.left), (frame.bottom - frame.top) / (before.bottom - before.top));
-    instruments.press(InFrame(frame, tenMiles), Wide);
+    ExpectSuccess(instruments.press(InFrame(frame, tenMiles), Wide));
     EXPECT_EQ(instruments.range(), 10);
 }
 
@@ -290,7 +295,7 @@ UNIT_TEST(InstrumentPanel, ResizeStopsAtAMinimumBeforeTheFrameInverts)
     constexpr Point outside{.x = -200, .y = -200};
     InstrumentPanel instruments;
     const auto initial = instruments.layout(Wide).bounds(Portal::Radar);
-    instruments.press(RadarGrip, Wide);
+    ExpectSuccess(instruments.press(RadarGrip, Wide));
     instruments.drag({}, Wide);
     const auto minimum = instruments.layout(Wide).bounds(Portal::Radar);
     ASSERT_FALSE(minimum.empty());
@@ -305,18 +310,18 @@ UNIT_TEST(InstrumentPanel, DockingInAnOccupiedSlotPreviewsBothPositionsAndSwapsT
     constexpr Point right{.x = 1179, .y = 140};
     InstrumentPanel instruments;
     const auto initial = instruments.layout(Wide);
-    instruments.press(RadarTitle, Wide);
+    ExpectSuccess(instruments.press(RadarTitle, Wide));
     instruments.drag(right, Wide);
     const auto preview = instruments.layout(Wide);
     EXPECT_EQ(preview.bounds(Portal::Radar), initial.bounds(Portal::Flight));
     EXPECT_EQ(preview.bounds(Portal::Flight), initial.bounds(Portal::Radar));
     instruments.release();
     EXPECT_EQ(instruments.layout(Wide).bounds(Portal::Radar), preview.bounds(Portal::Radar));
-    instruments.press(Radar + SteerRightUp, Wide);
+    ExpectSuccess(instruments.press(Radar + SteerRightUp, Wide));
     instruments.release();
     EXPECT_FALSE(instruments.automatic());
     EXPECT_GT(instruments.flight().bank, 0);
-    instruments.wheel(FlightCenter, Wide, 1);
+    ExpectSuccess(instruments.wheel(FlightCenter, Wide, 1));
     EXPECT_EQ(instruments.range(), 20);
 }
 
@@ -329,7 +334,7 @@ UNIT_TEST(InstrumentPanel, DockingAtTheBottomBecomesTheRightSlotInLandscape)
     EXPECT_EQ(instruments.layout(Tall).bounds(Portal::Radar), initial.bounds(Portal::Flight));
     EXPECT_EQ(instruments.layout(Tall).bounds(Portal::Flight), initial.bounds(Portal::Radar));
     InstrumentPanel restored{instruments.settings()};
-    restored.wheel(FlightCenter, Wide, 1);
+    ExpectSuccess(restored.wheel(FlightCenter, Wide, 1));
     EXPECT_EQ(restored.range(), 20);
 }
 
@@ -345,19 +350,40 @@ UNIT_TEST(InstrumentPanel, FrontPortalBlocksClicksAndWheelEventsUntilFocusChange
     const auto trackArea = InFrame(frame, insideCircle);
     ASSERT_TRUE(layout.bounds(Portal::Flight).contains(corner));
     ASSERT_TRUE(layout.bounds(Portal::Flight).contains(trackArea));
-    instruments.press(corner, Wide);
+    ExpectSuccess(instruments.press(corner, Wide));
     instruments.release();
     EXPECT_EQ(instruments.focus(), Portal::Radar);
     EXPECT_TRUE(instruments.automatic());
-    instruments.wheel(trackArea, Wide, 1);
+    ExpectSuccess(instruments.wheel(trackArea, Wide, 1));
     ASSERT_EQ(instruments.range(), 20);
     instruments.key(Key::Tab);
     EXPECT_EQ(instruments.focus(), Portal::Flight);
     EXPECT_EQ(InstrumentPanel{instruments.settings()}.focus(), Portal::Flight);
-    instruments.wheel(trackArea, Wide, 1);
+    ExpectSuccess(instruments.wheel(trackArea, Wide, 1));
     EXPECT_EQ(instruments.range(), 20);
-    instruments.press(corner, Wide);
+    ExpectSuccess(instruments.press(corner, Wide));
     EXPECT_FALSE(instruments.automatic());
+}
+
+UNIT_TEST(InstrumentPanel, OverlappingButtonsFollowTheSceneOrderBeforeTheNextDraw)
+{
+    // Float the radar so its scaled 80 NM button covers the flight display's Auto button.
+    constexpr Point drop{.x = 772, .y = 104};
+    constexpr Point eightyMiles{.x = 489, .y = 24};
+    InstrumentPanel instruments;
+    Drag(instruments, RadarTitle, Wide, drop);
+    const auto button = InFrame(instruments.layout(Wide).bounds(Portal::Radar), eightyMiles);
+    ExpectSuccess(instruments.press(button, Wide));
+    instruments.release();
+    EXPECT_EQ(instruments.range(), 80);
+    EXPECT_TRUE(instruments.automatic());
+
+    instruments.key(Key::Tab);
+    ExpectSuccess(instruments.press(button, Wide));
+    instruments.release();
+    EXPECT_EQ(instruments.range(), 80);
+    EXPECT_FALSE(instruments.automatic());
+    EXPECT_EQ(instruments.focus(), Portal::Flight);
 }
 
 UNIT_TEST(InstrumentPanel, EscapeRestoresThePlacementBeforeAnUnfinishedDrag)
@@ -389,11 +415,14 @@ UNIT_TEST(InstrumentPanel, SavedLayoutRestoresResizedPortalsAndTheirOrderWithAFr
     EXPECT_TRUE(portrait.workspace.encloses(portrait.bounds(Portal::Radar)));
     EXPECT_EQ(portrait.bounds(Portal::Radar), instruments.layout(Tall).bounds(Portal::Radar));
     EXPECT_EQ(restored.layout(Wide).bounds(Portal::Radar), resized);
-    EXPECT_EQ(restored.layout(Wide).hit(overlap, restored.focus()), Portal::Radar);
     EXPECT_TRUE(restored.automatic());
     EXPECT_FALSE(restored.paused());
     EXPECT_EQ(restored.time(), 0);
     EXPECT_EQ(restored.range(), InstrumentPanel{}.range());
+
+    ExpectSuccess(restored.wheel(overlap, Wide, 1));
+    EXPECT_EQ(restored.range(), 20);
+    EXPECT_EQ(restored.focus(), Portal::Radar);
 
     restored.key(Key::R);
     EXPECT_EQ(restored.settings(), panel::LayoutSettings{});
@@ -445,7 +474,7 @@ UNIT_TEST(InstrumentPanel, TileButtonRestoresBothSlotsWithoutResuming)
     const auto initial = instruments.layout(Wide);
     Drag(instruments, title, Wide, toLeft);
     ASSERT_EQ(instruments.layout(Wide).bounds(Portal::Flight), initial.bounds(Portal::Radar));
-    instruments.press(tile, Wide);
+    ExpectSuccess(instruments.press(tile, Wide));
     instruments.release();
     EXPECT_EQ(instruments.settings().placements, panel::Tiled);
     EXPECT_EQ(instruments.layout(Wide).bounds(Portal::Flight), initial.bounds(Portal::Flight));

@@ -1,8 +1,5 @@
 #pragma once
 
-import std;
-import fungl;
-
 namespace panel
 {
     struct Flight
@@ -13,6 +10,4 @@ namespace panel
         float speed{};
         float altitude{};
     };
-
-    auto DrawFlight(fungl::RenderTarget& target, const Flight& flight) -> void;
 }
