@@ -235,7 +235,7 @@ namespace panel
             const float course = std::remainder(heading, static_cast<float>(turn));
             const int current = static_cast<int>(std::floor(course / interval));
             target.draw(strip);
-            Line(target, {.y = top}, {.x = strip.size.width, .y = top}, Rule);
+            Line(target, {.y = top}, {.x = static_cast<float>(strip.size.width), .y = top}, Rule);
             Label(target, left, "HDG", Muted);
             Label(target, right, "MAG", Muted);
 

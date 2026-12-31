@@ -74,7 +74,7 @@ namespace panel
             for (const auto y : {0, body.height})
             {
                 const auto start = origin + Point{.y = static_cast<float>(y)};
-                Line(target, start, start + Point{.x = body.width}, Rule);
+                Line(target, start, start + Point{.x = static_cast<float>(body.width)}, Rule);
             }
         }
 
