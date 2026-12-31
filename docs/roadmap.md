@@ -163,7 +163,10 @@ to decide which drawing and layout features belong in fungl.
      even-odd winding. [Test](../test/FillRendering.test.cpp) holes,
      translucent overlaps, self-intersections and smooth Bézier edges at
      1×, 4× and 16× zoom on Direct3D 12 and Vulkan.
-   - [ ] Add dashes and gradients.
+   - [x] Add [dashed strokes](../README.md#dashed-strokes) with signed
+     offsets. [Test](../test/StrokeRendering.test.cpp) cap placement on
+     Bézier curves, closed joins and zoom on Direct3D 12 and Vulkan.
+   - [ ] Add gradients.
    - [ ] Measure the cost of updating paths. Compare analytic primitives
      with tessellated paths in the same frame.
 4. [ ] **Clipping and masks.** Clip a sweep, range rings and moving tracks to a

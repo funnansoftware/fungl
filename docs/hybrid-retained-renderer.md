@@ -51,6 +51,14 @@ offsets in the last vertex of the quad. Its local bounds include the
 control points, stroke width and join extensions. A depth limit bounds
 the work near cusps, where a remaining irregular span uses its chord.
 
+[Dashed strokes](../README.md#dashed-strokes) measure distance along the
+local centerline during preparation. For each cubic span, five-point
+Gauss–Legendre integration estimates arc length. Up to four Newton steps
+locate each cut, then de Casteljau subdivision preserves the painted
+section as a cubic. Gaps separate capped ends. Painted spans that meet
+at a corner or across a closed contour's seam share a join. Each view
+reuses the resulting geometry and the same shader as a solid stroke.
+
 The vertex shader transforms the controls and endpoint tangents for each
 view. The fragment shader starts from a projection onto the chord and
 refines the curve parameter with four Newton steps. The resulting normal

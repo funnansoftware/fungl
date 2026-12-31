@@ -1375,6 +1375,43 @@ Caps and joins follow the curve tangents. A curve can return to its
 start and still draw a loop. Call `close()` to join the ends. A curve
 whose controls and endpoints all coincide contributes no geometry.
 
+### Dashed strokes
+
+Give the [route above](#bezier-curves) a repeating dash-dot pattern.
+Each pair in `dashes` specifies a painted length followed by a gap.
+
+```cpp
+auto prediction = fv::Stroke::create(route, {
+    .thickness = 2.0F,
+    .color = {1, 0.7F, 0.2F},
+    .cap = fungl::LineCap::Round,
+    .units = fungl::StrokeUnits::Pixels,
+    .edges = fungl::EdgeMode::Smooth,
+    .dashes = {16, 9, 1, 9},
+    .dashOffset = 4,
+});
+```
+
+The first dash starts four units into its 16-unit length, leaving 12
+units to draw. A negative offset moves backward through the pattern.
+Spacing follows the centerline through corners and Bézier curves and
+restarts at each `moveTo`. On a closed contour, a dash that crosses the
+closing point uses the selected join there.
+
+- Dash lengths and offsets use local path units. At 2× zoom the spacing
+  doubles, while `StrokeUnits::Pixels` keeps the line above two pixels
+  wide. Round and square caps extend half the width into each
+  gap, so they can overlap at small scales.
+- An empty pattern gives a solid stroke. An odd number of lengths repeats
+  twice per cycle, so `{6}` is equivalent to `{6, 6}`. The
+  [pattern](src/vector/DashPattern.ixx) owns its lengths. You can also
+  construct it from an array or span of floats. Prepare a new stroke to
+  change the pattern or offset.
+- Use positive finite lengths and a finite offset. `Stroke::create` returns
+  `ErrorCode::InvalidStroke` for invalid values or if splitting the path
+  would exceed 1,048,576 intervals, including gaps and subdivisions at
+  span boundaries. A valid path entirely inside a gap draws nothing.
+
 ### Path fills
 
 Use [`Fill::create`](src/vector/Fill.ixx) to prepare a solid interior

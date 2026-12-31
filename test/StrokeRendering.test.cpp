@@ -128,6 +128,219 @@ GPU_TEST(StrokeRendering, TracksBothSidesOfACubicBezierInflectionUnderZoom)
                     });
 }
 
+GPU_TEST(StrokeRendering, WrapsSignedOffsetsAndRestartsOnlyAtANewContour)
+{
+    constexpr fungl::Size size{.width = 36, .height = 16};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    constexpr fungl::Point start{.x = 4, .y = 4};
+    constexpr fungl::Point split{.x = 13, .y = start.y};
+    constexpr fungl::Point end{.x = 31, .y = start.y};
+    constexpr fungl::Point shift{.y = 6};
+    fv::Path path;
+    path.moveTo(start).lineTo(split).lineTo(end);
+    path.moveTo(start + shift).lineTo(end + shift);
+    constexpr int dash = 6;
+    constexpr int gap = 4;
+    constexpr int period = dash + gap;
+    constexpr std::array offsets{2, -2, 22, -22};
+
+    for (const int offset : offsets)
+    {
+        SCOPED_TRACE(offset);
+        const auto stroke = fv::Stroke::create(path, {.thickness = 2,
+                                                      .edges = fungl::EdgeMode::Hard,
+                                                      .dashes = {static_cast<float>(dash), static_cast<float>(gap)},
+                                                      .dashOffset = static_cast<float>(offset)});
+        ASSERT_TRUE(stroke) << stroke.error().message;
+        target->clear({.a = 0});
+        target->draw(*stroke);
+        const auto image = Capture(*target);
+        ASSERT_TRUE(image) << image.error().message;
+
+        for (const int x : std::views::iota(static_cast<int>(start.x), static_cast<int>(end.x)))
+        {
+            SCOPED_TRACE(x);
+            const int phase = (x - static_cast<int>(start.x) + offset) % period;
+            const bool painted = (phase + period) % period < dash;
+            EXPECT_EQ(PixelAt(*image, x, 4).a, painted ? 255 : 0);
+            EXPECT_EQ(PixelAt(*image, x, 10).a, painted ? 255 : 0);
+        }
+    }
+}
+
+GPU_TEST(StrokeRendering, AppliesSmoothCapsAtBothSidesOfAnInternalGap)
+{
+    constexpr fungl::Size size{.width = 48, .height = 16};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    constexpr fungl::Point start{.x = 8.25F, .y = 8};
+    constexpr fungl::Point end{.x = 40, .y = start.y};
+    fv::Path path;
+    path.moveTo(start).lineTo(end);
+    using enum fungl::LineCap;
+
+    for (const auto cap : {Flat, Square, Round})
+    {
+        SCOPED_TRACE(static_cast<int>(cap));
+        const auto stroke = fv::Stroke::create(path, {.thickness = 8, .cap = cap, .edges = fungl::EdgeMode::Smooth, .dashes = {8, 12}});
+        ASSERT_TRUE(stroke) << stroke.error().message;
+        target->clear({.a = 0});
+        target->draw(*stroke);
+        const auto image = Capture(*target);
+        ASSERT_TRUE(image) << image.error().message;
+
+        // The first dash ends at 16.25 and the second starts at 28.25.
+        EXPECT_NEAR(PixelAt(*image, 16, 8).a, cap == Flat ? 64 : 255, 1);
+        EXPECT_NEAR(PixelAt(*image, 28, 8).a, cap == Flat ? 191 : 255, 1);
+        EXPECT_EQ(PixelAt(*image, 18, 8).a, cap == Flat ? 0 : 255);
+        EXPECT_EQ(PixelAt(*image, 25, 8).a, cap == Flat ? 0 : 255);
+        EXPECT_EQ(PixelAt(*image, 19, 4).a, cap == Square ? 255 : 0);
+        EXPECT_EQ(PixelAt(*image, 22, 8).a, 0);
+    }
+}
+
+GPU_TEST(StrokeRendering, JoinsTranslucentDashesOnceAcrossCornersAndTheClosingSeam)
+{
+    constexpr fungl::Size size{.width = 36, .height = 32};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    constexpr fungl::Point a{.x = 8, .y = 8};
+    constexpr fungl::Point b{.x = 28, .y = 8};
+    constexpr fungl::Point c{.x = 28, .y = 24};
+    constexpr fungl::Point d{.x = 8, .y = 24};
+    fv::Path path;
+    path.moveTo(a).lineTo(b).lineTo(c).lineTo(d).close();
+
+    // Four periods fit the perimeter. The dash at the seam starts four
+    // units before the close and continues eight units along the top.
+    constexpr int radius = 3;
+    const auto stroke =
+        fv::Stroke::create(path, {.thickness = static_cast<float>(2 * radius), .color = {.r = 1, .a = 0.5F}, .dashes = {12, 6}, .dashOffset = 4});
+    ASSERT_TRUE(stroke) << stroke.error().message;
+    target->clear({.a = 0});
+    target->draw(*stroke, {.edges = fungl::EdgeMode::Smooth});
+    const auto image = Capture(*target);
+    ASSERT_TRUE(image) << image.error().message;
+
+    for (const auto corner : {a, b, c, d})
+    {
+        const int x = static_cast<int>(corner.x);
+        const int y = static_cast<int>(corner.y);
+
+        for (const int row : std::views::iota(y - radius, y + radius))
+        {
+            for (const int column : std::views::iota(x - radius, x + radius))
+            {
+                ASSERT_NEAR(PixelAt(*image, column, row).a, 128, 1) << column << ", " << row;
+            }
+        }
+    }
+
+    EXPECT_EQ(PixelAt(*image, 18, 8).a, 0);
+    EXPECT_EQ(PixelAt(*image, 28, 17).a, 0);
+    EXPECT_EQ(PixelAt(*image, 17, 24).a, 0);
+    EXPECT_EQ(PixelAt(*image, 8, 15).a, 0);
+}
+
+GPU_TEST(StrokeRendering, ZoomsRetainedDashLengthsWhileKeepingPixelWidth)
+{
+    constexpr fungl::Size size{.width = 96, .height = 24};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    constexpr int dash = 3;
+    constexpr int extent = 3 * dash;
+    fv::Path path;
+    path.moveTo({.x = -static_cast<float>(extent)}).lineTo({.x = static_cast<float>(extent)});
+    const auto stroke = fv::Stroke::create(
+        path, {.thickness = 2, .units = fungl::StrokeUnits::Pixels, .dashes = {static_cast<float>(dash), static_cast<float>(dash)}});
+    ASSERT_TRUE(stroke) << stroke.error().message;
+    fungl::RenderList list;
+    const auto id = list.add(*stroke);
+    ASSERT_TRUE(list.setTransform(id, {.tx = 1, .ty = 1}));
+
+    for (const int scale : {1, 4})
+    {
+        SCOPED_TRACE(scale);
+        const fungl::Camera camera{.position = fungl::Point{}, .zoom = static_cast<float>(scale)};
+        target->clear({.a = 0});
+        target->draw(list, {.camera = camera, .edges = fungl::EdgeMode::Smooth});
+        const auto image = Capture(*target);
+        ASSERT_TRUE(image) << image.error().message;
+        const int first = (size.width / 2) + ((1 - extent) * scale);
+        const int row = (size.height / 2) + scale;
+        const int length = dash * scale;
+
+        for (const int dx : std::views::iota(0, 2 * extent * scale))
+        {
+            SCOPED_TRACE(dx);
+            const bool painted = dx % (2 * length) < length;
+            EXPECT_EQ(PixelAt(*image, first + dx, row - 2).a, 0);
+            EXPECT_EQ(PixelAt(*image, first + dx, row - 1).a, painted ? 255 : 0);
+            EXPECT_EQ(PixelAt(*image, first + dx, row).a, painted ? 255 : 0);
+            EXPECT_EQ(PixelAt(*image, first + dx, row + 1).a, 0);
+        }
+    }
+}
+
+GPU_TEST(StrokeRendering, PositionsDashCapsByArcLengthAcrossLinesAndBezierSpans)
+{
+    constexpr fungl::Size size{.width = 48, .height = 24};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+
+    // Each path begins with a unit line. End the second dash at the origin,
+    // where the tangent is horizontal and a flat cap cuts a pixel vertically.
+    const auto checkCap = [](const fungl::Image& image)
+    {
+        const int x = image.size().width / 2;
+        const int y = image.size().height / 2;
+        EXPECT_EQ(PixelAt(image, x - 1, y).a, 255);
+        EXPECT_NEAR(PixelAt(image, x, y).a, 64, 6);
+        EXPECT_EQ(PixelAt(image, x + 1, y).a, 0);
+    };
+    const auto check = [&](const fv::Path& path, double lengthToOrigin)
+    {
+        SCOPED_TRACE(lengthToOrigin);
+        const auto interval = static_cast<float>((1 + lengthToOrigin) / 3);
+        const auto stroke = fv::Stroke::create(
+            path, {.thickness = 3, .units = fungl::StrokeUnits::Pixels, .edges = fungl::EdgeMode::Smooth, .dashes = {interval, interval}});
+        ASSERT_TRUE(stroke) << stroke.error().message;
+        constexpr std::array zoomLevels{8.0F, 64.0F};
+
+        for (const float zoom : zoomLevels)
+        {
+            SCOPED_TRACE(zoom);
+            const fungl::Camera camera{.position = fungl::Point{.x = -Shift / zoom}, .zoom = zoom};
+            target->clear({.a = 0});
+            target->draw(*stroke, {.camera = camera});
+            const auto image = Capture(*target);
+            ASSERT_TRUE(image) << image.error().message;
+            checkCap(*image);
+        }
+    };
+
+    // The parabola y = x²/16 reaches the origin at t = 2/3. Integrate
+    // sqrt(1 + (x/8)²) from -8 to 0 independently of the stroke subdivision.
+    fv::Path quadratic;
+    constexpr fungl::Point start{.x = -8, .y = 4};
+    constexpr fungl::Point control{.x = -2, .y = -2};
+    constexpr fungl::Point end{.x = 4, .y = 1};
+    constexpr fungl::Point lead{.y = 1};
+    quadratic.moveTo(start + lead).lineTo(start).quadraticTo(control, end);
+    check(quadratic, 4 * (std::numbers::sqrt2 + std::asinh(1.0)));
+
+    // With u = 3t - 1 the cubic is (3u - u³, 3u²). Its speed 3(1 + u²)
+    // integrates to 4 from u = -1 to the origin at t = 1/3.
+    fv::Path cubic;
+    constexpr fungl::Point from{.x = -2, .y = 3};
+    constexpr fungl::Point first{.x = -2, .y = -3};
+    constexpr fungl::Point second{.x = 7};
+    constexpr fungl::Point to{.x = -2, .y = 12};
+    cubic.moveTo(from + lead).lineTo(from).cubicTo(first, second, to);
+    check(cubic, 4);
+}
+
 GPU_TEST(StrokeRendering, ScalesLocalWidthAcrossTangentLineAndBezierJoins)
 {
     constexpr fungl::Size size{.width = 64, .height = 48};

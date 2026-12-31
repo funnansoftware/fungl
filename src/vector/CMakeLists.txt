@@ -5,6 +5,7 @@ target_sources(fungl_vector
     PRIVATE Fill.cpp Stroke.cpp
     PUBLIC FILE_SET cxx_modules TYPE CXX_MODULES FILES
         Module.ixx
+        DashPattern.ixx
         Fill.ixx
         FillRule.ixx
         FillStyle.ixx

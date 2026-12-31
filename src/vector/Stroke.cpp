@@ -26,6 +26,9 @@ extern "C++" namespace fungl::vector
             Point first;
             Point second;
             Point end;
+            // A gap cuts the join with the preceding span, even if the
+            // path loops back to the same point before the next dash.
+            bool breakBefore{};
 
             [[nodiscard]] auto straight() const noexcept -> bool
             {
@@ -70,15 +73,14 @@ extern "C++" namespace fungl::vector
             return span.first == span.start || span.second == span.end || (close(span.first - span.start) && close(span.end - span.second));
         }
 
-        [[nodiscard]] auto Split(const Span& span) noexcept -> std::pair<Span, Span>
+        [[nodiscard]] auto Split(const Span& span, auto interpolate) noexcept -> std::pair<Span, Span>
         {
-            const auto middle = [](Point a, Point b) { return Point{.x = std::midpoint(a.x, b.x), .y = std::midpoint(a.y, b.y)}; };
-            const auto a = middle(span.start, span.first);
-            const auto b = middle(span.first, span.second);
-            const auto c = middle(span.second, span.end);
-            const auto left = middle(a, b);
-            const auto right = middle(b, c);
-            const auto center = middle(left, right);
+            const auto a = interpolate(span.start, span.first);
+            const auto b = interpolate(span.first, span.second);
+            const auto c = interpolate(span.second, span.end);
+            const auto left = interpolate(a, b);
+            const auto right = interpolate(b, c);
+            const auto center = interpolate(left, right);
             return {{.start = span.start, .first = a, .second = left, .end = center},
                     {.start = center, .first = right, .second = c, .end = span.end}};
         }
@@ -117,7 +119,8 @@ extern "C++" namespace fungl::vector
                 }
                 else
                 {
-                    const auto [left, right] = Split(span);
+                    const auto [left, right] =
+                        Split(span, [](Point a, Point b) { return Point{.x = std::midpoint(a.x, b.x), .y = std::midpoint(a.y, b.y)}; });
                     stack[count++] = {.span = right, .depth = depth + 1};
                     stack[count++] = {.span = left, .depth = depth + 1};
                 }
@@ -186,6 +189,211 @@ extern "C++" namespace fungl::vector
             return true;
         }
 
+        [[nodiscard]] auto Speed(const Span& span, double t) noexcept -> double
+        {
+            const auto derivative = [t](double start, double first, double second, double end)
+            {
+                const auto a = std::lerp(first - start, second - first, t);
+                const auto b = std::lerp(second - first, end - second, t);
+                return 3 * std::lerp(a, b, t);
+            };
+            const double dx = derivative(span.start.x, span.first.x, span.second.x, span.end.x);
+            const double dy = derivative(span.start.y, span.first.y, span.second.y, span.end.y);
+            return std::sqrt((dx * dx) + (dy * dy));
+        }
+
+        // Five-point Gauss-Legendre integration on a regular cubic span. Measure
+        // the arc itself so changing the number of spans doesn't move the dashes.
+        [[nodiscard]] auto ArcLength(const Span& span, double t = 1) noexcept -> double
+        {
+            if (span.straight())
+            {
+                return t * std::hypot(static_cast<double>(span.end.x) - span.start.x, static_cast<double>(span.end.y) - span.start.y);
+            }
+
+            constexpr double inner = 0.5384693101056831;
+            constexpr double outer = 0.9061798459386640;
+            constexpr double middleWeight = 0.5688888888888889;
+            constexpr double innerWeight = 0.4786286704993665;
+            constexpr double outerWeight = 0.2369268850561891;
+            const double mid = t / 2;
+            const auto pair = [&](double node) { return Speed(span, mid * (1 - node)) + Speed(span, mid * (1 + node)); };
+            return mid * ((middleWeight * Speed(span, mid)) + (innerWeight * pair(inner)) + (outerWeight * pair(outer)));
+        }
+
+        [[nodiscard]] auto Parameter(const Span& span, double distance, double length) noexcept -> double
+        {
+            double t = distance / length;
+
+            if (span.straight() || distance == 0 || distance == length)
+            {
+                return t;
+            }
+
+            // At a stationary endpoint distance grows quadratically. Start
+            // Newton's method with the inverse of that speed profile.
+            if (span.start == span.first)
+            {
+                t = std::sqrt(t);
+            }
+            else if (span.end == span.second)
+            {
+                t = 1 - std::sqrt(1 - t);
+            }
+
+            constexpr int iterations = 4;
+
+            for (int i = 0; i < iterations; ++i)
+            {
+                const double speed = Speed(span, t);
+
+                if (speed == 0)
+                {
+                    break;
+                }
+
+                t = std::clamp(t + ((distance - ArcLength(span, t)) / speed), 0.0, 1.0);
+            }
+
+            return t;
+        }
+
+        // Cut from the original span each time. Repeated cuts of a shrinking
+        // remainder would accumulate rounding error over long paths.
+        [[nodiscard]] auto Slice(const Span& span, double from, double to) noexcept -> Span
+        {
+            const auto at = [](double t)
+            {
+                return [t](Point a, Point b)
+                { return Point{.x = static_cast<float>(std::lerp(a.x, b.x, t)), .y = static_cast<float>(std::lerp(a.y, b.y, t))}; };
+            };
+
+            if (span.straight())
+            {
+                return LineSpan(at(from)(span.start, span.end), at(to)(span.start, span.end));
+            }
+
+            const auto prefix = to == 1 ? span : Split(span, at(to)).first;
+            return from == 0 ? prefix : Split(prefix, at(from / to)).second;
+        }
+
+        struct DashCursor
+        {
+            std::span<const float> lengths;
+            double period{};
+            double remaining{};
+            std::size_t index{};
+            bool painted{true};
+
+            [[nodiscard]] auto consume(double available) noexcept -> double
+            {
+                if (remaining > available)
+                {
+                    remaining -= available;
+                    return available;
+                }
+
+                const double step = remaining;
+                index = (index + 1) % std::size(lengths);
+                remaining = lengths[index];
+                painted = !painted;
+                return step;
+            }
+        };
+
+        [[nodiscard]] auto StartDashes(const StrokeStyle& style) noexcept -> DashCursor
+        {
+            const auto lengths = style.dashes.lengths();
+            DashCursor cursor{.lengths = lengths};
+
+            if (std::empty(lengths))
+            {
+                return cursor;
+            }
+
+            // An odd list swaps paint and gap on its second pass.
+            const double sum = std::accumulate(std::begin(lengths), std::end(lengths), 0.0);
+            cursor.period = std::size(lengths) % 2 == 0 ? sum : 2 * sum;
+            cursor.remaining = lengths.front();
+            double offset = std::fmod(style.dashOffset, cursor.period);
+
+            while (offset > 0)
+            {
+                offset -= cursor.consume(offset);
+            }
+
+            // Walk backwards for a negative offset. Adding the period can
+            // lose a small offset entirely when the last gap is very long.
+            while (offset < 0)
+            {
+                cursor.index = cursor.index == 0 ? std::size(lengths) - 1 : cursor.index - 1;
+                cursor.remaining = -offset;
+                cursor.painted = !cursor.painted;
+                offset += lengths[cursor.index];
+            }
+
+            return cursor;
+        }
+
+        [[nodiscard]] auto DashContour(std::span<const Span> spans, bool closed, DashCursor cursor, std::size_t& budget, std::vector<Span>& pieces)
+            -> bool
+        {
+            bool gap{};
+            pieces.clear();
+
+            for (const auto& span : spans)
+            {
+                const double length = ArcLength(span);
+
+                if (!std::isfinite(length) || length <= 0 || length / cursor.period > static_cast<double>(budget))
+                {
+                    return false;
+                }
+
+                double position{};
+
+                while (position < length)
+                {
+                    const bool painted = cursor.painted;
+                    const double start = position;
+                    const double available = length - position;
+                    const double step = cursor.consume(available);
+                    position = step == available ? length : std::min(start + step, length);
+
+                    if (position <= start || budget == 0)
+                    {
+                        return false;
+                    }
+
+                    --budget;
+
+                    if (!painted)
+                    {
+                        gap = true;
+                        continue;
+                    }
+
+                    auto piece = Slice(span, Parameter(span, start, length), Parameter(span, position, length));
+
+                    // A dash that rounds to a point cannot bridge a gap.
+                    if (piece.start != piece.end)
+                    {
+                        piece.breakBefore = gap;
+                        pieces.push_back(piece);
+                        gap = false;
+                    }
+                }
+            }
+
+            // Only join across the seam if the path has ink on both sides.
+            if (!std::empty(pieces) && (!closed || gap))
+            {
+                pieces.front().breakBefore = true;
+            }
+
+            return true;
+        }
+
         // Bound both segments at a corner by the same radius. For two unit
         // vectors pointing away from the corner, their distance is twice the
         // sine of the half angle. A miter beyond the limit becomes a bevel.
@@ -211,11 +419,11 @@ extern "C++" namespace fungl::vector
             return radius;
         }
 
-        [[nodiscard]] auto Encode(std::span<const Span> spans, std::size_t i, bool closed, const StrokeStyle& style) noexcept -> std::optional<Quad>
+        [[nodiscard]] auto Encode(std::span<const Span> spans, std::size_t i, const StrokeStyle& style) noexcept -> std::optional<Quad>
         {
             const auto count = std::size(spans);
             const auto& span = spans[i];
-            const auto& [start, first, second, end] = span;
+            const auto& [start, first, second, end, breakBefore] = span;
             const auto delta = end - start;
             const float length = Length(delta);
 
@@ -225,8 +433,9 @@ extern "C++" namespace fungl::vector
             }
 
             const auto tangent = Normalize(delta);
-            const auto previous = i == 0 && !closed ? Point{} : spans[(i + count - 1) % count].fromEnd();
-            const auto next = i + 1 == count && !closed ? Point{} : spans[(i + 1) % count].fromStart();
+            const auto& following = spans[(i + 1) % count];
+            const auto previous = breakBefore ? Point{} : spans[(i + count - 1) % count].fromEnd();
+            const auto next = following.breakBefore ? Point{} : following.fromStart();
             const float from = Reach(span.straight() ? tangent : span.fromStart(), previous, style);
             const float to = Reach(span.straight() ? -tangent : span.fromEnd(), next, style);
             const float radius = style.thickness * 0.5F;
@@ -276,36 +485,58 @@ extern "C++" namespace fungl::vector
                                .texCoord = {.x = static_cast<float>(style.cap), .y = style.miterLimit}},
                         Vertex{.x = d.x, .y = d.y, .color = handles}};
         }
+
+        [[nodiscard]] auto Validate(const StrokeStyle& style) -> std::expected<void, Error>
+        {
+            const float radius = style.thickness * 0.5F;
+
+            if (!std::isfinite(radius) || radius <= 0)
+            {
+                return InvalidStroke("Stroke thickness must have a positive finite half width");
+            }
+
+            if (!std::isfinite(style.miterLimit) || style.miterLimit < 1)
+            {
+                return InvalidStroke("Stroke miter limit must be finite and at least one");
+            }
+
+            const auto& [red, green, blue, alpha] = style.color;
+
+            if (!std::isfinite(red) || !std::isfinite(green) || !std::isfinite(blue) || !std::isfinite(alpha))
+            {
+                return InvalidStroke("Stroke color components must be finite");
+            }
+
+            if (style.cap > LineCap::Round || style.join > LineJoin::Round || style.units > StrokeUnits::Pixels || style.edges > EdgeMode::Smooth)
+            {
+                return InvalidStroke("Invalid stroke cap, join, units or edge mode");
+            }
+
+            if (!std::isfinite(style.dashOffset)
+                || !std::ranges::all_of(style.dashes.lengths(), [](float length) { return length > 0 && std::isfinite(length); }))
+            {
+                return InvalidStroke("Dash lengths must be positive and finite and the offset must be finite");
+            }
+
+            return {};
+        }
     }
 
-    auto Stroke::create(const Path& path, StrokeStyle style) -> std::expected<Stroke, Error>
+    auto Stroke::create(const Path& path, const StrokeStyle& style) -> std::expected<Stroke, Error>
     {
-        const float radius = style.thickness * 0.5F;
-
-        if (!std::isfinite(radius) || radius <= 0)
+        if (auto valid = Validate(style); !valid)
         {
-            return InvalidStroke("Stroke thickness must have a positive finite half width");
+            return std::unexpected{std::move(valid.error())};
         }
 
-        if (!std::isfinite(style.miterLimit) || style.miterLimit < 1)
-        {
-            return InvalidStroke("Stroke miter limit must be finite and at least one");
-        }
-
-        const auto& [red, green, blue, alpha] = style.color;
-
-        if (!std::isfinite(red) || !std::isfinite(green) || !std::isfinite(blue) || !std::isfinite(alpha))
-        {
-            return InvalidStroke("Stroke color components must be finite");
-        }
-
-        if (style.cap > LineCap::Round || style.join > LineJoin::Round || style.units > StrokeUnits::Pixels || style.edges > EdgeMode::Smooth)
-        {
-            return InvalidStroke("Invalid stroke cap, join, units or edge mode");
-        }
-
+        // Bound expansion across the whole path, including tiny or collapsed intervals.
+        constexpr auto maxIntervals = 1'048'576UZ;
+        auto budget = maxIntervals;
+        const auto pattern = StartDashes(style);
+        bool hasSegments{};
         std::vector<Quad> quads;
         std::vector<Span> spans;
+        std::vector<Span> pieces;
 
         for (const auto& contour : path.contours_)
         {
@@ -321,7 +552,19 @@ extern "C++" namespace fungl::vector
                 continue;
             }
 
+            hasSegments = true;
             const bool closed = contour.closed && Close(spans);
+            spans.front().breakBefore = !closed;
+
+            if (!std::empty(pattern.lengths))
+            {
+                if (!DashContour(spans, closed, pattern, budget, pieces))
+                {
+                    return InvalidStroke("Dash pattern produces too many pieces or cannot be represented");
+                }
+
+                spans.swap(pieces);
+            }
 
             if (std::empty(quads))
             {
@@ -330,7 +573,7 @@ extern "C++" namespace fungl::vector
 
             for (const auto i : std::views::iota(0UZ, std::size(spans)))
             {
-                const auto quad = Encode(spans, i, closed, style);
+                const auto quad = Encode(spans, i, style);
 
                 if (!quad)
                 {
@@ -341,7 +584,7 @@ extern "C++" namespace fungl::vector
             }
         }
 
-        if (std::empty(quads))
+        if (!hasSegments)
         {
             return InvalidStroke("A stroke needs at least one nonzero segment");
         }
