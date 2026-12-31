@@ -96,6 +96,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         Bounds.ixx
         Camera.ixx
         Circle.ixx
+        CircleMask.ixx
         ClipRect.ixx
         ClipRun.ixx
         Color.ixx

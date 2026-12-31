@@ -28,5 +28,5 @@ namespace fungl::detail
         [[nodiscard]] auto operator==(const ResolvedState&) const noexcept -> bool = default;
     };
 
-    [[nodiscard]] extern auto ResolveState(const ResolvedState& parent, RenderState local) noexcept -> ResolvedState;
+    [[nodiscard]] extern auto ResolveState(const ResolvedState& parent, RenderState local) -> ResolvedState;
 }

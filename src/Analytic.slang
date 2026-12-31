@@ -103,6 +103,7 @@ AnalyticInputs projectQuad(Quad quad, uint index, bool pad)
     output.handles = float4(0.0);
     output.path = float3(quad.witness.zw, pad ? 1.0 : 0.0);
     output.localBasis = inverse * quad.axis.xxyy;
+    output.mask = viewportMask;
     return output;
 }
 
@@ -278,6 +279,8 @@ float arcArea(AnalyticInputs input, float2 p, bool pad)
 [shader("fragment")]
 float4 smoothMain(AnalyticInputs input) : SV_Target0
 {
+    clipViewport(input.position.xy, input.mask);
+
     if (input.style.x == strokeKind || input.style.x == bezierKind)
     {
         return float4(input.color.rgb, input.color.a * strokeCoverage(input, true));
@@ -319,6 +322,8 @@ float4 smoothMain(AnalyticInputs input) : SV_Target0
 [shader("fragment")]
 float4 hardMain(AnalyticInputs input) : SV_Target0
 {
+    clipViewport(input.position.xy, input.mask);
+
     if (input.style.x == strokeKind || input.style.x == bezierKind)
     {
         return float4(input.color.rgb, input.color.a * strokeCoverage(input, false));

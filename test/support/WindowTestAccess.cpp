@@ -255,8 +255,8 @@ namespace test
         return Resource(texture)->staging.sizes();
     }
 
-    extern "C++" auto ResolveMapping(fungl::Size windowSize, std::optional<fungl::Size> logicalSize,
-                                     std::initializer_list<fungl::RenderState> states) noexcept -> fungl::ViewMapping
+    extern "C++" auto ResolveMapping(fungl::Size windowSize, std::optional<fungl::Size> logicalSize, std::initializer_list<fungl::RenderState> states)
+        -> fungl::ViewMapping
     {
         fungl::detail::ResolvedState state{.extent = logicalSize.value_or(windowSize), .shader = {}};
 
@@ -274,7 +274,7 @@ namespace test
     }
 
     extern "C++" auto MapRoot(fungl::Size windowSize, std::optional<fungl::Size> logicalSize, fungl::Size pixels,
-                              std::optional<fungl::Viewport> viewport) noexcept -> std::pair<fungl::Transform2D, std::array<int, 4>>
+                              std::optional<fungl::Viewport> viewport) -> std::pair<fungl::Transform2D, std::array<int, 4>>
     {
         const fungl::detail::RootMapping mapping{windowSize, logicalSize};
         const auto state = fungl::detail::ResolveState({.extent = logicalSize.value_or(windowSize), .shader = {}}, {.viewport = viewport});

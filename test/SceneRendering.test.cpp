@@ -348,6 +348,120 @@ GPU_TEST(Scene, PicksTheVisibleSpriteAtEachPixelCenterAcrossNestedViews)
     }
 }
 
+GPU_TEST(Viewport, ClipsSmoothRadarDrawsToBothCirclesAndBothViewportBounds)
+{
+    constexpr fungl::Size size{.width = 48, .height = 48};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    constexpr fungl::Viewport outer{.position = {.x = 4, .y = 8},
+                                    .size = {.width = 40, .height = 36},
+                                    .mask = fungl::CircleMask{.center = {.x = 16.5F, .y = 16.5F}, .radius = 20}};
+    constexpr fungl::Viewport inner{.position = {.x = 8, .y = -4},
+                                    .size = {.width = 40, .height = 32},
+                                    .mask = fungl::CircleMask{.center = {.x = 16.5F, .y = 20.5F}, .radius = 20}};
+    constexpr fungl::Camera camera{.position = fungl::Point{.x = 10, .y = 8}, .zoom = 2};
+    constexpr fungl::Rectangle sky{.position = {.x = -8, .y = -4}, .size = {.width = 32, .height = 28}, .color = {.b = 1}};
+    constexpr fungl::Circle ring{.center = {.x = 6, .y = 10}, .radius = 7.5F, .color = {.a = 0}, .outline = {.color = {.g = 1}, .thickness = 1}};
+    constexpr fungl::Line sweep{.start = {.x = -4, .y = 5.25F}, .end = {.x = 18, .y = 15.25F}, .color = {.r = 1}};
+
+    // Render the zoomed instrument without clipping. The camera doubles world
+    // coordinates relative to the inner origin, but neither mask moves with it.
+    constexpr fungl::RenderState flat{.transform = {.xx = 2, .yy = 2, .tx = 12, .ty = 4}, .edges = fungl::EdgeMode::Smooth};
+    target->draw(sky, flat);
+    target->draw(ring, flat);
+    target->draw(sweep, flat);
+    ASSERT_TRUE(target->display());
+    auto expected = target->capture();
+    ASSERT_TRUE(expected) << expected.error().message;
+
+    constexpr fungl::Bounds clip{.left = 12, .top = 8, .right = 44, .bottom = 36};
+    constexpr fungl::Point left{.x = 20.5F, .y = 24.5F};
+    constexpr fungl::Point right{.x = 28.5F, .y = 24.5F};
+    constexpr float radius = 20;
+
+    for (const auto y : std::views::iota(0, size.height))
+    {
+        for (const auto x : std::views::iota(0, size.width))
+        {
+            const fungl::Point center{.x = static_cast<float>(x) + 0.5F, .y = static_cast<float>(y) + 0.5F};
+
+            if (!clip.contains(center) || fungl::Distance(center, left) > radius || fungl::Distance(center, right) > radius)
+            {
+                ASSERT_TRUE(expected->setPixel(x, y, {}));
+            }
+        }
+    }
+
+    ASSERT_TRUE(std::ranges::any_of(expected->pixels(), [](fungl::Pixel pixel) { return pixel.g != 0; }));
+    ASSERT_TRUE(std::ranges::any_of(expected->pixels(), [](fungl::Pixel pixel) { return pixel.r != 0; }));
+    constexpr fungl::RenderState panel{.viewport = outer, .edges = fungl::EdgeMode::Smooth};
+    target->clear();
+
+    {
+        const fungl::RenderScope board{*target, panel};
+        const fungl::RenderScope radar{*target, {.viewport = inner, .camera = camera}};
+        target->draw(sky);
+        target->draw(ring);
+        target->draw(sweep);
+    }
+
+    ASSERT_TRUE(target->display());
+    ASSERT_NO_FATAL_FAILURE(CompareImages("radar-immediate", target->capture(), expected));
+
+    fungl::scene::Scene scene;
+    ASSERT_TRUE(scene.setViewport(scene.root(), inner));
+    ASSERT_TRUE(scene.setCamera(scene.root(), camera));
+    ASSERT_TRUE(scene.add(scene.root(), sky));
+    ASSERT_TRUE(scene.add(scene.root(), ring));
+    ASSERT_TRUE(scene.add(scene.root(), sweep));
+    target->clear();
+    target->draw(scene, panel);
+    ASSERT_TRUE(target->display());
+    ASSERT_NO_FATAL_FAILURE(CompareImages("radar-retained", target->capture(), expected));
+}
+
+GPU_TEST(Viewport, PicksMovingTracksAtTheSamePixelCentersAsScaledReplay)
+{
+    constexpr fungl::Size logical{.width = 32, .height = 24};
+    auto window = fungl::Window::create({.logicalSize = logical});
+    ASSERT_TRUE(window) << window.error().message;
+    const auto texture = SolidTexture({.r = 255});
+    ASSERT_TRUE(texture);
+    constexpr fungl::Viewport pane{
+        .position = {.x = 4, .y = 2}, .size = {.width = 22, .height = 20}, .mask = fungl::CircleMask{.center = {.x = 9, .y = 10}, .radius = 8}};
+    const fungl::ViewMapping view{logical, logical};
+    fungl::scene::Scene scene;
+    ASSERT_TRUE(scene.setViewport(scene.root(), pane));
+    const auto track = scene.add(scene.root(), fungl::Sprite{.texture = *texture, .size = {.width = 8, .height = 10}});
+    ASSERT_TRUE(track);
+
+    // Fit with side margins and replay with twice as many horizontal pixels per window unit.
+    constexpr fungl::Size size{.width = 80, .height = 48};
+    constexpr fungl::Size pixels{.width = 160, .height = 48};
+
+    for (const auto offset : {5.0F, 14.0F})
+    {
+        ASSERT_TRUE(scene.setTransform(*track, {.tx = offset, .ty = 5}));
+        window->clear();
+        window->draw(scene);
+        ASSERT_TRUE(window->display());
+        const auto frame = test::CaptureFrame(*window, size, pixels);
+        ASSERT_TRUE(frame) << frame.error().message;
+        ASSERT_TRUE(std::ranges::any_of(frame->pixels(), [](fungl::Pixel pixel) { return pixel.r != 0; }));
+
+        for (int y = 0; y < pixels.height; ++y)
+        {
+            for (int x = 0; x < pixels.width; ++x)
+            {
+                const fungl::Point pointer{.x = (static_cast<float>(x) + 0.5F) / 2, .y = static_cast<float>(y) + 0.5F};
+                const auto pixel = frame->getPixel(x, y);
+                ASSERT_TRUE(pixel);
+                ASSERT_EQ(pixel->r != 0, scene.pick(pointer, size, view).has_value()) << x << ", " << y;
+            }
+        }
+    }
+}
+
 GPU_TEST(Scene, RenderTextureMatchesDirectDrawingWithTextAndMixedSprites)
 {
     auto window = fungl::RenderWindow::create();

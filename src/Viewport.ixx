@@ -1,5 +1,7 @@
 export module fungl:viewport;
 
+import std;
+export import :circle_mask;
 import :point;
 import :size;
 
@@ -10,6 +12,7 @@ export namespace fungl
     {
         Point position{};
         Size size{};
+        std::optional<CircleMask> mask = std::nullopt;
 
         constexpr auto operator==(const Viewport&) const noexcept -> bool = default;
     };

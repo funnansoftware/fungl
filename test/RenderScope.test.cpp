@@ -213,6 +213,23 @@ GPU_TEST_F(RenderScope, InvalidOverridesAreRejectedOnlyWhenUsedAndBeforeUserCode
     EXPECT_EQ(source.reads, 1);
 }
 
+GPU_TEST_F(RenderScope, RejectsInvalidMaskBeforeCallingNestedDrawables)
+{
+    const Source source;
+    std::vector<std::size_t> calls;
+    const test::RecordCount record{calls};
+    constexpr fungl::Viewport masked{.size = Pane.size, .mask = fungl::CircleMask{.radius = std::numeric_limits<float>::infinity()}};
+    const fungl::RenderScope invalid{window(), {.viewport = masked}};
+    const auto mapping = window().viewMapping();
+    ASSERT_FALSE(mapping);
+    EXPECT_EQ(mapping.error().code, fungl::ErrorCode::InvalidClip);
+    window().draw(source, {.viewport = Pane});
+    window().draw(record);
+    ExpectFailure(window(), fungl::ErrorCode::InvalidClip);
+    EXPECT_TRUE(std::empty(calls));
+    EXPECT_EQ(source.reads, 0);
+}
+
 GPU_TEST_F(RenderScope, ClearingAndDisplayingFramesPreserveTheStackAndErrorOrder)
 {
     const fungl::RenderScope outer{window(), Shift};

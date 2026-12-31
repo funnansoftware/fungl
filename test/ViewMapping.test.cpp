@@ -8,6 +8,7 @@ import fungl;
 namespace
 {
     using fungl::Camera;
+    using fungl::CircleMask;
     using fungl::Point;
     using fungl::RenderState;
     using fungl::Size;
@@ -20,6 +21,7 @@ namespace
     constexpr auto Invalid = std::numeric_limits<float>::quiet_NaN();
 
     static_assert(std::is_aggregate_v<Viewport> && std::is_aggregate_v<Camera> && std::is_aggregate_v<fungl::WindowOptions>);
+    static_assert(std::is_aggregate_v<CircleMask> && !Viewport{}.mask);
     static_assert(!fungl::WindowOptions{}.logicalSize);
     constexpr Point Origin{.x = 4, .y = 5};
     constexpr Point Translated{.x = 7, .y = 7};
@@ -162,6 +164,83 @@ UNIT_TEST(ViewMapping, ChildResetsCameraAndModelWhileKeepingItsUnclippedOriginAn
     zoomed.camera = Camera{.zoom = 2};
     const auto centered = test::ResolveMapping(WindowSize, {}, {parent, zoomed});
     EXPECT_EQ(centered.toLocal({47.5F, 54.5F}, WindowSize), (Point{20.5F, 20.5F}));
+}
+
+UNIT_TEST(ViewMapping, CircleMaskFollowsTheLogicalFitButIgnoresCameraAndObjectTransforms)
+{
+    constexpr Size logical{.width = 100, .height = 80};
+    constexpr Size window{.width = 200, .height = 200};
+    constexpr Viewport pane{
+        .position = {.x = 10, .y = 5}, .size = {.width = 60, .height = 50}, .mask = CircleMask{.center = {.x = 20, .y = 20}, .radius = 10}};
+    constexpr Camera camera{.position = Point{.x = 10, .y = 5}, .zoom = 2};
+    constexpr Transform2D placement{.xx = 2, .yy = 0.5F, .tx = 3, .ty = 1};
+    const fungl::ViewMapping root{logical, logical};
+    const auto mapping = root.nested({.transform = placement, .viewport = pane, .camera = camera});
+
+    // The fitted circle has center (60, 70) and radius 20. Its rim belongs to the mask.
+    EXPECT_EQ(mapping.toLocal({60, 70}, window), (Point{1, 3}));
+    EXPECT_EQ(mapping.toLocal({80, 70}, window), (Point{3.5F, 3}));
+    EXPECT_EQ(mapping.toLocal({60, 90}, window), (Point{1, 13}));
+    EXPECT_EQ(mapping.toLocal({72, 86}, window), (Point{2.5F, 11}));
+    EXPECT_FALSE(mapping.toLocal({72.25F, 86}, window));
+
+    // The strip crosses the rim even though its center and all four corners lie outside.
+    constexpr fungl::Bounds strip{.left = 3, .top = -10, .right = 10, .bottom = 20};
+    EXPECT_TRUE(mapping.toWindow(strip, window).encloses({.left = 76, .top = 64, .right = 79, .bottom = 76}));
+    EXPECT_TRUE(mapping.toWindow({.left = 3, .top = 10, .right = 4, .bottom = 12}, window).empty());
+}
+
+UNIT_TEST(ViewMapping, ProjectedBoundsIncludeTheCircleRimButKeepBoxEdgesHalfOpen)
+{
+    constexpr Size size{.width = 20, .height = 20};
+    constexpr Viewport pane{.size = size, .mask = CircleMask{.center = {.x = 10.5F, .y = 10.5F}, .radius = 5}};
+    const auto mapping = fungl::ViewMapping{size}.nested({.viewport = pane});
+    const auto disk = mapping.toWindow({.right = 20, .bottom = 20}, size);
+    EXPECT_TRUE(disk.contains({15.5F, 10.5F}));
+    EXPECT_TRUE(disk.contains({10.5F, 15.5F}));
+
+    // A single pixel center touches the left edge of this box.
+    const auto tangent = mapping.toWindow({.left = 15.5F, .right = 20, .bottom = 20}, size);
+    EXPECT_TRUE(tangent.contains({15.5F, 10.5F}));
+    EXPECT_FALSE(tangent.contains({16.5F, 10.5F}));
+    EXPECT_TRUE(mapping.toWindow({.right = 5.5F, .bottom = 20}, size).empty());
+    EXPECT_TRUE(mapping.toWindow({.right = 20, .bottom = 5.5F}, size).empty());
+    EXPECT_FALSE(mapping.toWindow({.right = 15.5F, .bottom = 20}, size).contains({15.5F, 10.5F}));
+}
+
+UNIT_TEST(ViewMapping, NestedViewportIntersectsBothAncestorCirclesAndRectangles)
+{
+    constexpr Viewport outer{
+        .position = {.x = 10, .y = 10}, .size = {.width = 35, .height = 40}, .mask = CircleMask{.center = {.x = 25, .y = 20}, .radius = 15}};
+    constexpr Viewport inner{
+        .position = {.x = 10, .y = -5}, .size = {.width = 40, .height = 40}, .mask = CircleMask{.center = {.x = 20, .y = 25}, .radius = 15}};
+    constexpr Viewport child{.position = {.y = 20}, .size = {.width = 40, .height = 30}};
+    const auto parent = test::ResolveMapping(WindowSize, {}, {{.viewport = outer}});
+    const auto mapping = parent.nested({.viewport = inner}).nested({.viewport = child});
+
+    // Centers are (35, 30) and (40, 30). Entering an unmasked child preserves both clips.
+    EXPECT_EQ(mapping.toLocal({44, 42}, WindowSize), (Point{24, 17}));
+    EXPECT_FALSE(mapping.toLocal({44, 43}, WindowSize)); // Outside the outer circle only.
+    EXPECT_FALSE(mapping.toLocal({29, 41}, WindowSize)); // Outside the inner circle only.
+    EXPECT_FALSE(mapping.toLocal({45, 30}, WindowSize)); // The outer pane ends here.
+    EXPECT_FALSE(mapping.toLocal({40, 24}, WindowSize)); // Above the child.
+    EXPECT_EQ(parent.toLocal({29, 41}, WindowSize), (Point{19, 31}));
+}
+
+UNIT_TEST(ViewMapping, EmptyAndNonfiniteCircleMasksStayClippedInChildren)
+{
+    constexpr auto infinity = std::numeric_limits<float>::infinity();
+    const fungl::ViewMapping root{WindowSize};
+    constexpr Viewport child{.size = WindowSize};
+
+    for (const auto mask : {CircleMask{}, CircleMask{.radius = -1}, CircleMask{.radius = Invalid}, CircleMask{.radius = infinity},
+                            CircleMask{.center = {.x = Invalid}, .radius = 10}, CircleMask{.center = {.y = -infinity}, .radius = 10}})
+    {
+        const auto pane = root.nested({.viewport = Viewport{.size = WindowSize, .mask = mask}});
+        EXPECT_FALSE(pane.toLocal({}, WindowSize));
+        EXPECT_FALSE(pane.nested({.viewport = child}).toLocal({}, WindowSize));
+        EXPECT_TRUE(pane.toWindow({.right = 10, .bottom = 10}, WindowSize).empty());
+    }
 }
 
 UNIT_TEST(ViewMapping, CameraLooksClockwiseAndComposesModelsBeforeProjection)

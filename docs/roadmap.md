@@ -1,11 +1,11 @@
 # fungl development roadmap
 
-**Current game priority** — Add clipping and masks for
-[cockpit instruments](#instrument-rendering-and-layout). Use the radar
-scope from the [instrument benchmark](instrument-antialiasing.md)
-(`--target fungl-aa-benchmark`) to check that drawing and pointer hit
-tests agree at the circular boundary. Keep `EdgeMode::Hard` as the library
-default and set `EdgeMode::Smooth` on each [panel's `RenderScope`](../README.md#line-edges-widths-and-caps).
+**Current game priority** — Check text at display scale for
+[cockpit instruments](#instrument-rendering-and-layout). Use the
+[circular radar view](../README.md#circular-viewport-masks) to check
+flight numbers and bearings as tracks move across the rim. Keep
+`EdgeMode::Hard` as the library default and set `EdgeMode::Smooth` on
+each [panel's `RenderScope`](../README.md#line-edges-widths-and-caps).
 
 **Next game checks** — Try [Scene Editor gestures](#controls-and-animation)
 on a physical touchscreen and check gamepad and audio behavior in
@@ -173,9 +173,10 @@ to decide which drawing and layout features belong in fungl.
    - [x] [Measure path updates](path-benchmark.md) for retained, prebuilt
      and rebuilt geometry. Compare analytic primitives with tessellated
      paths in the same frame on Direct3D 12, Vulkan, Metal and WebGPU.
-4. [ ] **Clipping and masks.** Clip a sweep, range rings and moving tracks to a
-   circular scope inside a rectangular viewport. Match pointer hit tests to
-   the visible mask, including nested clips and partially visible symbols.
+4. [x] **Clipping and masks.** Use a [circular viewport mask](../README.md#circular-viewport-masks)
+   for the sweep, range rings and moving tracks. [Compare rendered pixels
+   with pointer hits](../test/SceneRendering.test.cpp) across nested clips,
+   partially visible symbols and changes in display scale.
 5. [ ] **Text at display scale.** Keep flight numbers, bearings and labels
    sharp at fractional desktop scales and across mixed-density displays.
    Check [text layout](#text-layout-and-editing) as labels move and resize.

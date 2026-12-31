@@ -189,6 +189,40 @@ GPU_TEST(FillRendering, ResolvesWindingAndOverlapBeforeBlending)
     }
 }
 
+GPU_TEST(FillRendering, IncludesPixelCentersOnTheMaskAndRestoresTheRectangularClip)
+{
+    constexpr fungl::Size size{.width = 15, .height = 11};
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    constexpr fungl::Viewport pane{.position = {.x = 2, .y = 1}, .size = {.width = 11, .height = 9}};
+    fv::Path path;
+    AddBox(path, {}, {.x = static_cast<float>(pane.size.width), .y = static_cast<float>(pane.size.height)});
+    const auto fill = fv::Fill::create(path);
+    ASSERT_TRUE(fill) << fill.error().message;
+    const fungl::RenderScope panel{*target, {.viewport = pane}};
+
+    {
+        constexpr fungl::Viewport radar{.size = pane.size, .mask = fungl::CircleMask{.center = {.x = 5.5F, .y = 4.5F}, .radius = 4}};
+        const fungl::RenderScope scope{*target, {.viewport = radar}};
+        target->draw(*fill);
+    }
+
+    // The second draw still has the same scissor and material, but no mask.
+    target->draw(*fill, {.transform = {.ty = static_cast<float>(pane.size.height - 1)}});
+    const auto frame = Capture(*target);
+    ASSERT_TRUE(frame) << frame.error().message;
+    constexpr std::array rows{
+        "...............", ".......#.......", ".....#####.....", "....#######....", "....#######....", "...#########...",
+        "....#######....", "....#######....", ".....#####.....", "..###########..", "...............",
+    };
+    ASSERT_EQ(std::ssize(rows), frame->size().height);
+
+    for (auto&& [y, row] : std::views::zip(std::views::iota(0), rows))
+    {
+        CheckRow(*frame, row, y);
+    }
+}
+
 GPU_TEST(FillRendering, ReplaysInheritedEdgesAndCompositesRecoloredCopiesInOrder)
 {
     constexpr fungl::Size size{.width = 24, .height = 24};

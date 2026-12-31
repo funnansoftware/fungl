@@ -34,7 +34,7 @@ namespace fungl::detail
                    * Transform2D::translation({.x = -eye.x, .y = -eye.y});
         }
 
-        auto EnterViewport(ResolvedState& state, const Viewport& pane) noexcept -> void
+        auto EnterViewport(ResolvedState& state, const Viewport& pane) -> void
         {
             state.x += pane.position.x;
             state.y += pane.position.y;
@@ -56,10 +56,30 @@ namespace fungl::detail
                 clip.right = std::min(clip.right, bounds.right);
                 clip.bottom = std::min(clip.bottom, bounds.bottom);
             }
+
+            if (pane.mask)
+            {
+                auto& clip = *state.clip;
+
+                if (!pane.mask->finite())
+                {
+                    // Preserve the invalid clip through child scopes until validation.
+                    clip.left = std::numeric_limits<double>::quiet_NaN();
+                }
+                else if (pane.mask->radius <= 0)
+                {
+                    clip.right = clip.left;
+                }
+                else
+                {
+                    clip.mask = std::make_shared<const ClipRect::Mask>(ClipRect::Mask{
+                        .x = state.x + pane.mask->center.x, .y = state.y + pane.mask->center.y, .radius = pane.mask->radius, .parent = clip.mask});
+                }
+            }
         }
     }
 
-    auto ResolveState(const ResolvedState& parent, RenderState local) noexcept -> ResolvedState
+    auto ResolveState(const ResolvedState& parent, RenderState local) -> ResolvedState
     {
         auto result = parent;
 

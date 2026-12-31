@@ -62,7 +62,14 @@ export namespace fungl
 
         auto draw(const Drawable auto& object, RenderState state) -> void
         {
-            drawResolved(object, detail::ResolveState(currentState(), std::move(state)));
+            // Resolving a mask may invoke a new-handler that replaces this target.
+            const auto surface = surface_;
+            const auto resolved = detail::ResolveState(currentState(), std::move(state));
+
+            if (surface == surface_)
+            {
+                drawResolved(object, resolved);
+            }
         }
 
         auto draw(const RenderList& list) -> void;
@@ -76,7 +83,13 @@ export namespace fungl
 
         auto draw(const RenderListSource auto& source, RenderState state) -> void
         {
-            drawSource(source, detail::ResolveState(currentState(), std::move(state)));
+            const auto surface = surface_;
+            const auto resolved = detail::ResolveState(currentState(), std::move(state));
+
+            if (surface == surface_)
+            {
+                drawSource(source, resolved);
+            }
         }
 
     private:

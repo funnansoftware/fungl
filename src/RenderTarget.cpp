@@ -60,7 +60,9 @@ namespace fungl
             return;
         }
 
-        auto& states = surface_->states;
+        // Resolving a mask can allocate and invoke a new-handler that moves the target.
+        const auto owner = surface_;
+        auto& states = owner->states;
         detail::StateEntry entry{.local = state, .resolved = detail::ResolveState(currentState(), state)};
 
         if (std::size(states) < states.capacity()) [[likely]]
@@ -71,7 +73,6 @@ namespace fungl
 
         // A new-handler can move the target or grow this same stack. Allocate
         // separately and take no iterators into the live stack until it returns.
-        const auto owner = surface_;
         // The count constructor lets a debug iterator allocation throw.
         std::vector<detail::StateEntry> storage(0);
 
@@ -117,7 +118,7 @@ namespace fungl
 
         if (state.clip && !detail::IsFinite(*state.clip))
         {
-            return std::unexpected{Error{.code = ErrorCode::InvalidClip, .message = "Viewport edges must be finite"}};
+            return std::unexpected{Error{.code = ErrorCode::InvalidClip, .message = "Viewport edges and mask must be finite"}};
         }
 
         if (!detail::IsFinite(state.transform))
@@ -356,7 +357,7 @@ namespace fungl
 
         if (code == ErrorCode::InvalidClip)
         {
-            message = "Viewport edges must be finite";
+            message = "Viewport edges and mask must be finite";
         }
         else if (code == ErrorCode::InvalidBlendMode)
         {
@@ -385,11 +386,11 @@ namespace fungl
     {
         if (isOpen())
         {
+            const auto surface = surface_;
             const auto resolved = detail::ResolveState(currentState(), std::move(state));
 
-            if (validate(resolved, true))
+            if (surface == surface_ && isOpen() && validate(resolved, true))
             {
-                const auto surface = surface_;
                 appendRetained(surface, list, resolved);
             }
         }

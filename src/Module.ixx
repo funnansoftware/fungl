@@ -7,6 +7,7 @@ export import :blend_mode;
 export import :bounds;
 export import :camera;
 export import :circle;
+export import :circle_mask;
 export import :clip_rect;
 export import :clip_run;
 export import :draw_list;

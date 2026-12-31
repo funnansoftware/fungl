@@ -39,10 +39,17 @@ namespace fungl::detail
         struct ViewBinding
         {
             std::optional<Transform2D> current;
+            const ClipRect::Mask* mask{};
 
-            [[nodiscard]] auto change(const Transform2D& view) noexcept -> bool
+            [[nodiscard]] auto change(const Transform2D& view, const std::optional<ClipRect>& clip) noexcept -> bool
             {
-                if (current == view)
+                // The submitted frame owns the masks for the entire pass.
+                const auto* next = clip ? clip->mask.get() : nullptr;
+
+                const bool same = mask == next || (mask != nullptr && next != nullptr && mask->sameCircle(*next));
+                mask = next;
+
+                if (current == view && same)
                 {
                     return false;
                 }
@@ -95,7 +102,7 @@ namespace fungl::detail
             std::swap(immediate, layer.before);
             layer.retained = std::move(snapshot);
             layer.transform = transform;
-            layer.clip = clip;
+            layer.clip = std::move(clip);
             layer.views = std::move(views);
             ++layerCount;
         }
@@ -324,42 +331,64 @@ namespace fungl::detail
         {
             ViewBinding binding;
             std::size_t count{};
-            const auto visit = [&](const Transform2D& view)
+            const auto visit = [&](const Transform2D& view, const std::optional<ClipRect>& clip)
             {
-                if (binding.change(view))
+                if (binding.change(view, clip))
                 {
                     ++count;
+                }
+            };
+            const auto visitImmediate = [&](const DrawList& list)
+            {
+                const auto view = SubmittedTransform(list);
+                std::size_t end{};
+
+                for (const auto& run : ClipRuns(list))
+                {
+                    if (run.firstTriangle > end)
+                    {
+                        visit(view, {});
+                    }
+
+                    visit(view, run.clip);
+                    end = run.firstTriangle + run.triangleCount;
+                }
+
+                if (end < std::size(SubmittedTriangles(list)))
+                {
+                    visit(view, {});
                 }
             };
 
             for (const auto& layer : submitted())
             {
-                if (!std::empty(SubmittedTriangles(layer.before)))
-                {
-                    visit(SubmittedTransform(layer.before));
-                }
+                visitImmediate(layer.before);
 
                 if (layer.retained && layer.retained->layout->count != 0)
                 {
-                    if (layer.views)
+                    if (ordered(layer))
+                    {
+                        for (const auto& draw : layer.views->draws)
+                        {
+                            const auto& range = layer.views->ranges[draw.view];
+                            visit(range.transform, range.clip);
+                        }
+                    }
+                    else if (layer.views)
                     {
                         for (const auto& range : layer.views->ranges)
                         {
-                            visit(range.transform);
+                            visit(range.transform, range.clip);
                         }
                     }
                     else
                     {
-                        visit(layer.transform);
+                        visit(layer.transform, layer.clip);
                     }
                 }
             }
 
-            if (!std::empty(SubmittedTriangles(immediate)))
-            {
-                visit(SubmittedTransform(immediate));
-            }
-
+            visitImmediate(immediate);
             return count;
         }
 #endif
