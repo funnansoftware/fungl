@@ -15,6 +15,8 @@ text in one frame.
 
 See the [development roadmap](docs/roadmap.md) for the current feature set,
 suggested next work and instructions for resuming on another machine.
+The [reusable UI controls proposal](docs/ui-controls.md) is open for design
+review and includes a control catalog, proposed C++ API and usage examples.
 
 Create and use windows on the main thread. `fungl::RenderWindow::create()`
 returns `std::expected<fungl::RenderWindow, fungl::Error>`. A successful result

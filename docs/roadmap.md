@@ -5,7 +5,8 @@
 [Instrument Panel](../example/README.md#instrument-panel) now arranges its
 controls and portals in [rows and columns](../example/README.md#row-and-column-layout).
 [Keyboard focus](../example/README.md#keyboard-focus-and-buttons) moves
-independently of portal stacking. Next, try the panel's controls in
+independently of portal stacking. Next, review the
+[reusable controls proposal](ui-controls.md) and try the controls in
 [Pixel Painter](../example/README.md#pixel-painter).
 
 **Hardware checks** — Move the paused panel between displays with different
@@ -150,7 +151,8 @@ radar data and saved layout format in the example.
    and [picking after a resize](../test/PanelLayout.test.cpp).
    [Rendering tests](../test/InstrumentPanelRendering.test.cpp) compare the
    resized scene with a fresh scene at each size.
-3. [x] **Route input.** The [dashboard](../example/instrumentpanel/Dashboard.cpp)
+3. [x] **[Route input](https://github.com/funnansoftware/fungl/pull/78).**
+   The [dashboard](../example/instrumentpanel/Dashboard.cpp)
    maps scene picks to [controls](../example/instrumentpanel/PanelControl.h).
    Hover, pressed state and keyboard focus are independent of portal order.
    The [input handler](../example/instrumentpanel/PanelInput.cpp) keeps each
@@ -158,10 +160,11 @@ radar data and saved layout format in the example.
    Tests cover [overlap and focus loss](../test/PanelInput.test.cpp),
    [clipped scene picks](../test/Scene.test.cpp) and
    [focus and press feedback](../test/InstrumentPanelRendering.test.cpp).
-4. [ ] **Reuse controls.** Extract labels, buttons and selection controls
-   from the panel. Try them in [Pixel Painter](../example/README.md#pixel-painter)
-   to check that the same controls work outside the dashboard. Include
-   accessible names, roles and keyboard activation. Test with a screen reader.
+4. [ ] **Reuse controls.** Review the proposed [control catalog](ui-controls.md#control-catalog),
+   [public API](ui-controls.md#public-api) and [usage examples](ui-controls.md#usage-examples).
+   Prototype the controls in the panel and [Pixel Painter](../example/README.md#pixel-painter).
+   Run the [prototype checks](ui-controls.md#prototype-checks), including
+   accessible names, roles, keyboard activation and a screen reader walkthrough.
 
 Compare the prototype with an existing toolkit before committing to a public
 API. Add scrolling, text fields, menus, dialogs and styling as examples need them.
