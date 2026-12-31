@@ -71,6 +71,7 @@ else()
         EventTouch.test.cpp
         EventWindow.test.cpp
         FillRendering.test.cpp
+        GradientRendering.test.cpp
         LineRendering.test.cpp
         Microphone.test.cpp
         RenderScope.test.cpp
@@ -184,6 +185,7 @@ target_sources(${discovery_target} PRIVATE
     FixedStepClock.test.cpp
     Fill.test.cpp
     Font.test.cpp
+    Gradient.test.cpp
     Image.test.cpp
     InputState.test.cpp
     Line.test.cpp

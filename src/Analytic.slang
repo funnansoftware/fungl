@@ -1,4 +1,5 @@
 #include "AnalyticInputs.slang"
+#include "StrokeCoverage.slang"
 
 float2 pixelVector(float2 v)
 {
@@ -15,17 +16,15 @@ struct Quad
     float2 dimensions : TEXCOORD5;
     float4 secondary : TEXCOORD6;
     float2 arc : TEXCOORD7;
-    float2 witness : TEXCOORD8;
+    float4 witness : TEXCOORD8;
     float4 handles : TEXCOORD9;
+    float2 axis : TEXCOORD10;
 };
 
 // Lines store a nonnegative pixel width. Curves reuse the same two triangles
 // and keep their parameters independent of any CPU-side position transforms.
 static const float ellipseKind = -1.0;
 static const float arcKind = -2.0;
-static const float strokeKind = -3.0;
-static const float bezierKind = -4.0;
-static const float fillKind = -5.0;
 
 float2 quadCorner(uint index)
 {
@@ -100,8 +99,10 @@ AnalyticInputs projectQuad(Quad quad, uint index, bool pad)
     output.dimensions = quad.dimensions;
     output.secondary = determinant != 0.0 ? quad.secondary : float4(0.0);
     output.ends = quad.arc;
-    output.last = float2(pad ? 1.0 : 0.0, 0.0); // Path fills share one fragment shader.
+    output.last = float2(0.0);
     output.handles = float4(0.0);
+    output.path = float3(quad.witness.zw, pad ? 1.0 : 0.0);
+    output.localBasis = inverse * quad.axis.xxyy;
     return output;
 }
 
@@ -119,28 +120,10 @@ AnalyticInputs hardVertexMain(Quad quad, uint index : SV_VertexID)
     return projectQuad(quad, index, false);
 }
 
-// A pixel cut by a straight edge first loses a triangle, then a trapezoid.
-// Both the signed distance and its gradient are in shape coordinates.
-float halfPlane(float inside, float2 gradient)
-{
-    float2 sides = abs(gradient);
-    float major = max(sides.x, sides.y);
-    float minor = min(sides.x, sides.y);
-    float reach = max(0.5 * (major + minor) - abs(inside), 0.0);
-    float corner = min(reach, minor);
-    float area = (max(reach - minor, 0.0) + 0.5 * corner * corner / max(minor, 1e-20)) / max(major, 1e-20);
-    return inside > 0.0 ? 1.0 - area : area;
-}
-
 float strip(float offset, float2 gradient)
 {
     // Both edges can cut the same pixel on a subpixel stroke.
     return halfPlane(1.0 - offset, gradient) + halfPlane(1.0 + offset, gradient) - 1.0;
-}
-
-float2 pixelGradient(float2 direction, float4 basis)
-{
-    return direction.x * basis.xy + direction.y * basis.zw;
 }
 
 // Return the closest boundary point on the unit circle before scaling by
@@ -208,16 +191,6 @@ float4 smoothEllipse(AnalyticInputs input, float2 p)
     float alpha = weights.x + weights.y;
     float3 rgb = input.color.rgb * weights.x + input.secondary.rgb * weights.y;
     return float4(rgb / max(alpha, 1e-20), alpha);
-}
-
-float edgeArea(float inside, float2 gradient, bool pad)
-{
-    return pad ? halfPlane(inside, gradient) : (inside >= 0.0 ? 1.0 : 0.0);
-}
-
-float strokeArea(float offset, float width, float2 gradient, bool pad)
-{
-    return saturate(edgeArea(width - offset, gradient, pad) + edgeArea(width + offset, gradient, pad) - 1.0);
 }
 
 // x is the fraction past this angular cut into the arc, y is the cap

@@ -467,6 +467,8 @@ extern "C++" namespace fungl::vector
 
             // Analytic.slang reads neighbors in this segment's local basis.
             // A zero direction denotes a cap. A negative radius requests pixels.
+            // Keep the local origin and tangent for gradient sampling after
+            // transforms, even when the stroke width is in physical pixels.
             constexpr float stroke = -3.0F;
             constexpr float bezier = -4.0F;
             const Color neighbors{.r = Dot(tangent, previous), .g = Cross(tangent, previous), .b = Dot(tangent, next), .a = Cross(tangent, next)};
@@ -481,9 +483,9 @@ extern "C++" namespace fungl::vector
                                .texCoord = {.x = length, .y = style.units == StrokeUnits::Pixels ? -radius : radius}},
                         Vertex{.x = c.x,
                                .y = c.y,
-                               .color = {.r = basis.x, .g = basis.y},
+                               .color = {.r = basis.x, .g = basis.y, .b = start.x, .a = start.y},
                                .texCoord = {.x = static_cast<float>(style.cap), .y = style.miterLimit}},
-                        Vertex{.x = d.x, .y = d.y, .color = handles}};
+                        Vertex{.x = d.x, .y = d.y, .color = handles, .texCoord = tangent}};
         }
 
         [[nodiscard]] auto Validate(const StrokeStyle& style) -> std::expected<void, Error>
@@ -527,6 +529,20 @@ extern "C++" namespace fungl::vector
         if (auto valid = Validate(style); !valid)
         {
             return std::unexpected{std::move(valid.error())};
+        }
+
+        std::shared_ptr<const detail::PathRecords> paint;
+
+        if (style.gradient)
+        {
+            detail::PathRecords records;
+
+            if (auto result = style.gradient->appendTo(records, ErrorCode::InvalidStroke); !result)
+            {
+                return std::unexpected{std::move(result.error())};
+            }
+
+            paint = std::make_shared<const detail::PathRecords>(std::move(records));
         }
 
         // Bound expansion across the whole path, including tiny or collapsed intervals.
@@ -589,6 +605,6 @@ extern "C++" namespace fungl::vector
             return InvalidStroke("A stroke needs at least one nonzero segment");
         }
 
-        return Stroke{detail::PreparedPath{std::move(quads), style.edges}, style.color};
+        return Stroke{detail::PreparedPath{std::move(quads), style.edges, std::move(paint)}, style.color};
     }
 }

@@ -263,20 +263,25 @@ namespace fungl::detail
 
         [[nodiscard]] auto fitsFragmentBudget(std::size_t lastOffset) const noexcept -> bool
         {
-            FragmentBinding fragment;
-            std::size_t offset{};
+            struct Budget
+            {
+                FragmentBinding fragment;
+                std::size_t offset{};
+            };
+
+            Budget budget;
             const auto fits = [&](const ShaderBinding& shader)
             {
-                if (const auto* binding = ShaderAccess::get(shader); binding && fragment.change(*binding))
+                if (const auto* binding = ShaderAccess::get(shader); binding && budget.fragment.change(*binding))
                 {
                     // SDL reserves a 32 KiB binding at every 256-byte aligned offset.
-                    if (offset > lastOffset)
+                    if (budget.offset > lastOffset)
                     {
                         return false;
                     }
 
-                    const auto slots = (std::size(fragment.current) + UniformAlignment - 1) / UniformAlignment;
-                    offset += slots * UniformAlignment;
+                    const auto slots = (std::size(budget.fragment.current) + UniformAlignment - 1) / UniformAlignment;
+                    budget.offset += slots * UniformAlignment;
                 }
 
                 return true;
