@@ -243,6 +243,25 @@ if(TARGET fallingsand)
     )
 endif()
 
+if(TARGET instrumentpanel)
+    set(panel_model
+        ../example/instrumentpanel/InstrumentPanel.cpp
+        ../example/instrumentpanel/PanelLayout.cpp
+        ../example/instrumentpanel/Track.cpp
+    )
+    target_sources(${discovery_target} PRIVATE InstrumentPanel.test.cpp ${panel_model})
+    if(EMSCRIPTEN)
+        target_sources(fungl-tests PRIVATE ${panel_model})
+    endif()
+    target_sources(fungl-tests PRIVATE
+        InstrumentPanelRendering.test.cpp
+        ../example/instrumentpanel/Dashboard.cpp
+        ../example/instrumentpanel/Drawing.cpp
+        ../example/instrumentpanel/Flight.cpp
+        ../example/instrumentpanel/Radar.cpp
+    )
+endif()
+
 if(TARGET meteorcourier)
     target_sources(${discovery_target} PRIVATE
         Controls.test.cpp

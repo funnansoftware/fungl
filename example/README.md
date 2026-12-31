@@ -44,6 +44,31 @@ On desktop, exports go to the working directory as `pixel-painter.png`,
 add a number to the filename. The terminal shows the path. In a browser,
 export starts a PNG download.
 
+## [Instrument Panel](instrumentpanel/main.cpp)
+
+Track simulated aircraft on a north-up radar and steer the horizon on a
+primary flight display. Resize the window to see the instruments side by
+side or stacked. Each has its own camera.
+
+| Action | Controls |
+| --- | --- |
+| Select a track | Click or tap its marker to see the call sign, bearing and distance below the radar. Select empty space inside the circle to clear it. |
+| Change range | Choose **10**, **20**, **40** or **80** nautical miles (NM), scroll over the radar or press **+** or **−**. |
+| Adjust pitch and bank | Drag on the flight display or use the arrow keys. Up and down change pitch. Left and right change bank. |
+| Switch between manual and automatic attitude | Choose **Auto** or **Manual**, or press **A**. Airspeed, altitude and heading continue to animate in either mode. |
+| Pause or resume | Choose **Pause** or **Resume**, or press **Space**. You can still select tracks, change range and steer while paused. |
+| Restart | Choose **Reset** or press **R** to restore the initial tracks, 40 NM range and automatic flight. |
+
+Pause at the start and switch from 40 to 80 NM. The amber diamond for
+**FL271** moves halfway toward the center. Its size, stroke width and
+call sign stay the same. At 10 NM the track is outside the circle, but
+the readout still shows its bearing and distance.
+
+The example uses the built-in bitmap font by default. On desktop, pass
+`--font path/to/font.ttf` to the executable to draw the call signs with
+a [font at display scale](../README.md#text-at-display-scale). Try moving
+the window between displays while paused to compare the same labels.
+
 ## [Scene Editor](sceneeditor/main.cpp)
 
 Arrange two landscape postcards and a round sticker. The mint frame
@@ -344,6 +369,7 @@ cmake --build --preset windows-debug
 .\build\windows-debug\example\fireworks.exe
 .\build\windows-debug\example\fallingsand.exe
 .\build\windows-debug\example\pixelpainter.exe
+.\build\windows-debug\example\instrumentpanel.exe
 .\build\windows-debug\example\sceneeditor.exe
 .\build\windows-debug\example\meteorcourier.exe
 .\build\windows-debug\example\pushtotalk.exe
@@ -362,6 +388,7 @@ cmake --build --preset linux-gcc-debug
 ./build/linux-gcc-debug/example/fireworks
 ./build/linux-gcc-debug/example/fallingsand
 ./build/linux-gcc-debug/example/pixelpainter
+./build/linux-gcc-debug/example/instrumentpanel
 ./build/linux-gcc-debug/example/sceneeditor
 ./build/linux-gcc-debug/example/meteorcourier
 ./build/linux-gcc-debug/example/pushtotalk
@@ -383,6 +410,7 @@ Open [Bouncing Ball](http://127.0.0.1:8136/bouncingball.html),
 [Fireworks](http://127.0.0.1:8136/fireworks.html),
 [Falling Sand](http://127.0.0.1:8136/fallingsand.html),
 [Pixel Painter](http://127.0.0.1:8136/pixelpainter.html),
+[Instrument Panel](http://127.0.0.1:8136/instrumentpanel.html),
 [Scene Editor](http://127.0.0.1:8136/sceneeditor.html),
 [Meteor Courier](http://127.0.0.1:8136/meteorcourier.html),
 [Push to Talk](http://127.0.0.1:8136/pushtotalk.html) or
@@ -427,6 +455,13 @@ Press Ctrl+C in the terminal to stop the server.
   **S** reads the original image directly. **W** calls `window.capture()` before
   drawing the save confirmation. Edits waiting for the next display stay out
   of the screenshot. All three use [the same PNG writer](pixelpainter/exportPng.cpp).
+- **Instrument Panel** uses the same [viewports and cameras](instrumentpanel/PanelLayout.cpp)
+  for drawing and [pointer input](instrumentpanel/InstrumentPanel.cpp).
+  The [radar](instrumentpanel/Radar.cpp) positions tracks in nautical miles
+  and cancels the range zoom when drawing markers and labels. Its
+  [circular mask](../README.md#circular-viewport-masks) also limits picking
+  and wheel zoom. The [flight display](instrumentpanel/Flight.cpp) moves
+  the horizon and pitch ladder behind a fixed aircraft symbol.
 - **Scene Editor** [picks sprites](sceneeditor/SceneEditor.cpp) in reverse
   painter order. A custom circle test lets clicks pass through the sticker's
   corners. The editor tracks contacts by device and finger ID and reads

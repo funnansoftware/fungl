@@ -3,6 +3,7 @@
 fungl is a C++23 window and drawing library. Use `import fungl` to access its
 public API. Explore the [working examples](example/README.md) to animate
 a bouncing ball, launch fireworks, [pour sand](example/README.md#falling-sand),
+[track aircraft on radar](example/README.md#instrument-panel),
 [arrange postcards](example/README.md#scene-editor),
 [edit a large document](example/README.md#text-editor) or paint a spaceship and fly it in
 [Meteor Courier](example/README.md#meteor-courier) with optional
@@ -2037,6 +2038,11 @@ a draw transform magnifies the label, include that magnification in
 `rasterScale`. For example, a 1.5× panel on a 2× display needs a value of
 3 at `label.scale == 1`. Use `displayScale()` to choose the size of UI
 elements separately.
+
+Try the [Instrument Panel](example/README.md#instrument-panel) with
+`--font path/to/font.ttf`. Its [radar](example/instrumentpanel/Radar.cpp)
+multiplies the panel's scale by the window's pixel density for call signs.
+Changing the radar range moves the aircraft without resizing their labels.
 
 `rasterScale` defaults to 1 and accepts finite positive values for loaded
 fonts. The built-in bitmap atlas stays fixed. Changing the value rebuilds
