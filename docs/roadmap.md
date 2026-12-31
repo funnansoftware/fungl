@@ -1,9 +1,8 @@
 # fungl development roadmap
 
-**Current game priority** — Save and restore the [Instrument Panel layout](../example/README.md#arrange-the-portals)
-in [per-user storage](#files-and-storage). Check the restored positions
-after changing window size or orientation.
-Check [text at display scale](../README.md#text-at-display-scale) by moving
+**Current game priority** — Extend the [saved Instrument Panel layout](../example/README.md#reopen-a-saved-layout)
+with display preferences and input settings. Check the restored layout
+and [text at display scale](../README.md#text-at-display-scale) by moving
 the paused example between monitors with different pixel densities.
 
 **Next game checks** — Try [portal dragging](../example/README.md#arrange-the-portals)
@@ -16,7 +15,7 @@ with a real IME, then work on [text layout and editing](#text-layout-and-editing
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. Game readiness](#2-game-readiness) | Saved layouts, configurable displays, hardware and browser checks | Instrument Panel, Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
+| [2. Game readiness](#2-game-readiness) | Display and input settings, hardware and browser checks | Instrument Panel, Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [3. Application readiness](#3-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [4. Ecosystem and release](#4-ecosystem-and-release) | Optional UI, integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -209,9 +208,14 @@ to decide which drawing and layout features belong in fungl.
    compare the pixels restored when a covered portal returns to the front.
    [Capture beyond the window](#desktop-windows-and-application-input) remains
    a separate windowing task.
-8. [ ] **Persistent configuration.** Save layout, display preferences and input
-   settings in [per-user storage](#files-and-storage). Restore them within the
-   available area after a monitor or resolution change.
+8. [ ] **Persistent configuration.**
+   - [x] [Save portal layouts](../example/README.md#reopen-a-saved-layout)
+     in [per-user storage](#files-and-storage). Restore dock assignments,
+     relative positions, sizes and stacking order. [Layout tests](../test/InstrumentPanel.test.cpp)
+     cover canceled changes and reopening in portrait. [Metal and WebGPU](../test/InstrumentPanelRendering.test.cpp)
+     compare the restored dashboard with the original frame pixel for pixel.
+   - [ ] Save display preferences and input settings. Check the restored
+     layout on a different monitor and at a different resolution.
 9. [ ] **Effects and camera feed.** Try sweep persistence and fading trails,
    then composite a simulated camera feed from a separate render texture.
    Allow the feed its own update rate and resolution while drawing the reticle
@@ -466,10 +470,16 @@ text exactly once. Canceling leaves the document unchanged.
 
 ### Files and storage
 
+- [x] **Per-user layout.** [Instrument Panel](../example/instrumentpanel/LayoutStorage.cpp)
+  uses SDL's preferences directory on desktop and browser storage on the web.
+  [File tests](../test/LayoutStorage.test.cpp) cover replacement and failed
+  writes. [Format tests](../test/LayoutSettings.test.cpp) reject invalid
+  placements and unknown versions. Verified restart from a different working
+  directory on macOS and page reloads in landscape and portrait on WebGPU.
 - [ ] **Asset and save locations.** Provide a recipe for finding packaged
   assets and writable per-user settings outside the working directory.
   Reuse byte-based [image](../src/Image.ixx) and [font](../src/Font.ixx) loading.
-  Launch from a different directory and verify saved settings after restart.
+  Check packaged asset loading when launched from a different directory.
 - [ ] **Open, save and paste.** Decide where native file dialogs and browser
   adapters belong. Add open and save dialogs to Pixel Painter. Reuse
   [PNG export](../example/pixelpainter/exportPng.cpp),

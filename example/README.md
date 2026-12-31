@@ -48,8 +48,8 @@ export starts a PNG download.
 
 Track simulated aircraft on a north-up radar and steer the horizon on a
 primary flight display. Each instrument occupies a **portal** with its
-own camera and controls. The two portals start side by side in a wide
-window and stack in a tall one.
+own camera and controls. On first launch the two portals sit side by side
+in a wide window and stack in a tall one.
 
 ### Arrange the portals
 
@@ -69,7 +69,31 @@ keep the new arrangement or press **Esc** to cancel.
 
 The pointer that starts a drag keeps control even when it crosses the
 other portal. Resizing the window or losing focus cancels an unfinished
-layout change. The layout lasts until you reset or close the example.
+layout change.
+
+### Reopen a saved layout
+
+Move and resize the radar, then close the example or reload the page.
+The panel automatically saves completed changes, even while paused.
+It remembers each portal's dock or floating position and size, along
+with which portal was in front. The flight, selected track, radar range
+and pause state start fresh. **Tile** saves the original arrangement
+and preserves the current simulation and focus. **Reset** also restarts
+the simulation and brings the flight display to the front.
+
+Try reopening in portrait. A portal docked on the right moves to the
+bottom. A floating portal keeps its relative position within the space
+it can travel, so its title and resize grip stay inside the window.
+
+The [example](instrumentpanel/LayoutStorage.cpp) writes `layout.txt` in
+the per-user directory returned by
+`SDL_GetPrefPath("funnansoftware", "instrumentpanel")`. On macOS this is
+`~/Library/Application Support/funnansoftware/instrumentpanel/`. The web
+build uses the `fungl.instrumentpanel.layout` key in `localStorage`.
+Reopen it with the same browser profile, protocol, host and port.
+If the layout is missing or invalid, the panel starts tiled. If storage
+is blocked, the panel still works for the session and reports the error
+in the console.
 
 ### Use the instruments
 
@@ -481,7 +505,8 @@ Press Ctrl+C in the terminal to stop the server.
 - **Instrument Panel** uses the same [viewports and cameras](instrumentpanel/PanelLayout.cpp)
   for drawing and [pointer input](instrumentpanel/InstrumentPanel.cpp).
   [Dragging](instrumentpanel/PortalDrag.cpp) previews both placements until
-  release. The [input handler](instrumentpanel/PanelInput.cpp) tracks the
+  release. Only the [committed layout](instrumentpanel/LayoutSettings.cpp)
+  is saved. The [input handler](instrumentpanel/PanelInput.cpp) tracks the
   initiating mouse or touch contact. The [dashboard](instrumentpanel/Dashboard.cpp)
   draws the focused portal last and checks it first when picking.
   The [radar](instrumentpanel/Radar.cpp) positions tracks in nautical miles

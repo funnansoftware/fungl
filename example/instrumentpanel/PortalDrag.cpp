@@ -9,7 +9,7 @@ namespace panel
 
         [[nodiscard]] auto ResizedScale(fungl::Bounds area, Point origin, float scale, Point delta) -> float
         {
-            constexpr float minimum = 0.6F;
+            constexpr float minimum = Placement::MinimumScale;
             const float maximum = std::min({1.0F, (area.right - origin.x) / Frame.x, (area.bottom - origin.y) / Frame.y});
 
             // Project motion along the diagonal to preserve the aspect ratio.
@@ -37,7 +37,7 @@ namespace panel
         }
     }
 
-    auto PortalDrag::update(const PanelLayout& initial, Portal portal, Point pointer) -> void
+    auto PortalDrag::update(const PanelLayout& initial, Point pointer) -> void
     {
         constexpr float threshold = 4;
         const auto delta = pointer - start;

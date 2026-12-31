@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Flight.h"
+#include "LayoutSettings.h"
 #include "PortalDrag.h"
 
 namespace panel
@@ -8,6 +9,9 @@ namespace panel
     class InstrumentPanel
     {
     public:
+        InstrumentPanel() = default;
+        explicit InstrumentPanel(LayoutSettings settings);
+
         auto advance(float seconds) -> void;
         auto key(fungl::EventKeyboard::Key key) -> void;
         auto press(fungl::Point point, fungl::Size size) -> void;
@@ -17,6 +21,7 @@ namespace panel
         auto cancel() -> void;
 
         [[nodiscard]] auto layout(fungl::Size size) const -> PanelLayout;
+        [[nodiscard]] auto settings() const -> const LayoutSettings&;
         [[nodiscard]] auto focus() const -> Portal;
         [[nodiscard]] auto dropTarget() const -> std::optional<Dock>;
         [[nodiscard]] auto flight() const -> Flight;
@@ -27,10 +32,9 @@ namespace panel
         [[nodiscard]] auto selected() const -> std::optional<std::size_t>;
 
     private:
-        auto pressPortal(fungl::Point point, fungl::Size size, const PanelLayout& view, fungl::Point local) -> void;
+        auto pressPortal(Portal portal, fungl::Point point, fungl::Size size, const PanelLayout& view, fungl::Point local) -> void;
 
-        Placements placements_{Tiled};
-        Portal focus_{Portal::Flight};
+        LayoutSettings settings_;
         std::optional<PortalDrag> drag_;
         float time_{};
         bool paused_{};

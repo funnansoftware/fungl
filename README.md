@@ -2289,6 +2289,9 @@ For overlapping panes, draw the focused pane last and test it first.
 [layout](example/instrumentpanel/PanelLayout.cpp) to map the pointer after
 each move or resize. The [input handler](example/instrumentpanel/PanelInput.cpp)
 keeps a drag with the mouse or finger that started it, even over another pane.
+The example [saves the layout](example/README.md#reopen-a-saved-layout) on
+release. It stores each floating pane's size and position as fractions so
+the pane still fits when reopened in a window of a different size.
 
 To move related objects together, link `fungl::scene` and use
 `import fungl.scene;` alongside `import fungl;`. The
