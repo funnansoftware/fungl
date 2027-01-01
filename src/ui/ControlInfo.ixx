@@ -35,3 +35,7 @@ export extern "C++" namespace fungl::ui
         bool customPainter{};
     };
 }
+
+// Resolve the implicit special members here so GCC 16 can import their
+// exception specifications when destroying an expected<ControlInfo, Error>.
+static_assert(std::default_initializable<fungl::ui::ControlInfo> && std::copyable<fungl::ui::ControlInfo>);
