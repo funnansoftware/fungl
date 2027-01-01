@@ -1,7 +1,10 @@
 # fungl development roadmap
 
-**Current priority** — Finish [game readiness](#3-game-readiness) on
-physical devices. The [macOS and Chrome checks](#repeat-the-game-checks)
+**Current priority** — Start [application readiness](#4-application-readiness)
+with text input, layout and editing in [Text Editor](../example/README.md#text-editor).
+Continue the [game readiness](#3-game-readiness) checks as devices become available.
+
+The [macOS and Chrome checks](#repeat-the-game-checks)
 cover the game loop, audio, keyboard focus, simulated controllers and touch.
 The [Windows checks](#windows-results) cover text scaling and Instrument
 Panel rendering on Direct3D 12 and Vulkan.

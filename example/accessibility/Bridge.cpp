@@ -54,19 +54,19 @@ namespace accessibility
             return std::unexpected{fungl::Error{.code = fungl::ErrorCode::InvalidOperation, .message = "Expected an open, unattached window"}};
         }
 
+#if defined(__EMSCRIPTEN__) || defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__)
 #ifdef __EMSCRIPTEN__
         platform_ = Create(nullptr, this, enqueue);
         controls_.setTabPolicy(ui::TabPolicy::Leave);
-#elifdef __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__
-        platform_ = Create(window.cocoaWindow(), this, enqueue);
 #else
-        return {};
+        platform_ = Create(window.cocoaWindow(), this, enqueue);
 #endif
 
         if (platform_ == nullptr)
         {
             return std::unexpected{fungl::Error{.code = fungl::ErrorCode::WindowOperationFailed, .message = "Cannot attach accessibility controls"}};
         }
+#endif
 
         return {};
     }
