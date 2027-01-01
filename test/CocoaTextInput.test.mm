@@ -25,12 +25,17 @@ GPU_TEST(CocoaTextInput, MovesOnlyAnUnambiguousStaleCandidatePanel)
     {
         [NSApplication sharedApplication];
         const auto screen = NSScreen.mainScreen.visibleFrame;
-        const auto caret = NSMakeRect(NSMidX(screen), NSMidY(screen), 1, 22);
+        const auto requested = NSMakeRect(NSMidX(screen), NSMidY(screen), 124, 140);
+        NSPanel* const candidates = Panel(requested);
+        NSPanel* const other = Panel(requested);
+
+        // A screen midpoint can fall between pixels. Anchor the caret to the
+        // frame AppKit actually placed, with both panels beside the same caret.
+        const auto original = candidates.frame;
+        ASSERT_TRUE(NSEqualRects(other.frame, original));
+        const auto caret = NSMakeRect(NSMinX(original) - 2, NSMaxY(original) + 7, 1, 22);
         const auto zoomed = NSOffsetRect(caret, -95, 27);
-        const auto original = NSMakeRect(NSMinX(caret) + 2, NSMinY(caret) - 147, 124, 140);
         const auto expected = NSOffsetRect(original, -95, 27);
-        NSPanel* const candidates = Panel(original);
-        NSPanel* const other = Panel(original);
         fungl::detail::CocoaTextInput input;
 
         // Two plausible matches, then a named application panel and an IME panel.
