@@ -6,6 +6,7 @@ if(EMSCRIPTEN)
 endif()
 
 add_custom_target(examples)
+add_subdirectory(accessibility)
 
 # Keep build directories separate from the same-named executables on Unix.
 set(example_targets

@@ -35,6 +35,10 @@ add_subdirectory(src/vector EXCLUDE_FROM_ALL)
 
 include(fungl_stage_runtime)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND (BUILD_ENABLE_EXAMPLES OR BUILD_ENABLE_TESTS))
+    enable_language(OBJCXX)
+endif()
+
 if(BUILD_ENABLE_EXAMPLES)
     find_package(utf8proc CONFIG REQUIRED)
     add_subdirectory(example)

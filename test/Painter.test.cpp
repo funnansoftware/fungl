@@ -28,7 +28,7 @@ namespace
         std::unique_ptr<Painter> model;
         std::unique_ptr<Toolbar> toolbar;
 
-#ifndef __EMSCRIPTEN__
+#ifndef FUNGL_NODE_TESTS
         [[nodiscard]] auto capture(fungl::RenderTexture& target) -> std::expected<fungl::Image, fungl::Error>
         {
             const auto frame = controls.sync(view);
@@ -206,7 +206,7 @@ UNIT_TEST_F(PainterInput, TilingOnlyChangesThePreviewSource)
     EXPECT_EQ(std::size(painter.history), 1U);
 }
 
-#ifndef __EMSCRIPTEN__
+#ifndef FUNGL_NODE_TESTS
 GPU_TEST(Painter, CapturesTheCurrentPreviewIncludingPendingEdits)
 {
     auto image = fungl::Image::create(Canvas, Transparent);
@@ -451,7 +451,7 @@ UNIT_TEST_F(PainterInput, SaveFailureAnnouncementsDoNotRepeatOnRefreshOrExpiry)
     EXPECT_EQ(controls.interaction().focused, ui::Target{toolbar->clear});
 }
 
-#ifndef __EMSCRIPTEN__
+#ifndef FUNGL_NODE_TESTS
 GPU_TEST_F(PainterInput, SmallTileCaptionSurvivesFocusAndAResize)
 {
     resize(Portrait);

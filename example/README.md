@@ -43,6 +43,13 @@ the tools. Use the arrow keys to select a color or switch tools. Press
 **Enter** or **Space** to activate the focused control. Selecting the current
 color again also returns to Pencil.
 
+On macOS and in the browser, the [accessibility adapters](../docs/ui-controls.md#platform-integration)
+expose the toolbar controls. Each swatch has a color name. **Undo** keeps
+its name when the button shows **Z**. Export results are announced without
+moving focus. The drawing grid itself has no screen reader controls.
+Tab wraps on desktop. In the browser, Tab past the last control or
+Shift+Tab before the first moves to a page link. Reverse direction to return.
+
 Buttons activate on release. Move off a button before releasing to cancel.
 Painting starts on press and keeps the same mouse button or finger until
 release. Crossing the toolbar during a stroke leaves its settings alone.
@@ -88,7 +95,7 @@ the pointer over a different button highlights it without moving the outline.
 
 | Action | Controls |
 | --- | --- |
-| Move keyboard focus | **Tab** moves forward and **Shift+Tab** moves backward. Both wrap around. |
+| Move keyboard focus | **Tab** moves forward and **Shift+Tab** moves backward. Both wrap on desktop. In the browser they move to page links at either end. Reverse direction to return. |
 | Activate a focused button | Press and release **Enter**, keypad **Enter** or **Space**. Holding the key down won't repeat the action. |
 | Cancel and clear focus | Press **Esc**. With no button focused, **Space** pauses or resumes the simulation. |
 | Click or tap | Press a button and release on the same button. Release elsewhere to cancel. A pointer press clears keyboard focus. |
@@ -222,6 +229,9 @@ D-pad to the right, switch away and return. The flight stays paused.
 Press **Space** while still holding right and the ship should move right.
 Restoring a held launch or pause button leaves the game paused.
 Some platforms clear held keys and require a fresh key press.
+The [macOS and Chrome checks](../docs/roadmap.md#repeat-the-game-checks)
+required a fresh keyboard direction. A held virtual D-pad kept steering
+after a fresh resume command.
 
 Listen for a rising chirp when you collect a crystal and a low thud when a
 meteor takes a heart. The game [generates both sounds](meteorcourier/Effects.cpp)
@@ -296,8 +306,10 @@ also pass a custom ship PNG in the same command.
 ```
 
 In a browser, press **B** on the launch screen to choose a WAV. The page
-copies the file into its local virtual filesystem. Wait for **WAV SELECTED**
-before launching. No file is uploaded.
+copies the file into its local virtual filesystem and shows **WAV SELECTED**.
+If you launch while the browser is reading a WAV or ship PNG, the game
+remembers the command until the read finishes. Switching away cancels
+the pending launch. No file is uploaded.
 
 Launch to start the track. Use **M** or **LB** for music and **F** or **RB**
 for effects. Each press lowers the corresponding volume in 25% steps

@@ -23,7 +23,10 @@ namespace panel
         explicit InstrumentPanel(LayoutSettings settings, const fungl::Font* font = nullptr);
 
         [[nodiscard]] auto draw(fungl::RenderTarget& target, fungl::Size size, float density) -> std::expected<void, fungl::Error>;
-        [[nodiscard]] auto input(const fungl::Event& event, fungl::Size size) -> std::expected<void, fungl::Error>;
+        [[nodiscard]] auto input(const fungl::Event& event, fungl::Size size, fungl::ui::TabExit* exit = nullptr)
+            -> std::expected<void, fungl::Error>;
+        [[nodiscard]] auto controls() -> fungl::ui::Controls&;
+        [[nodiscard]] auto apply(const fungl::ui::Reply& reply, fungl::Size size) -> std::expected<void, fungl::Error>;
 
         auto advance(float seconds) -> void;
         auto key(fungl::EventKeyboard::Key key) -> void;
