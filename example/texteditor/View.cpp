@@ -23,6 +23,7 @@ namespace
     constexpr fungl::Color Ink{.r = 0.84F, .g = 0.88F, .b = 0.93F};
     constexpr fungl::Color Muted{.r = 0.53F, .g = 0.62F, .b = 0.72F};
     constexpr fungl::Color Mint{.r = 0.43F, .g = 0.94F, .b = 0.78F};
+    constexpr fungl::Color Selection{.r = 0.24F, .g = 0.38F, .b = 0.51F};
     constexpr fungl::Color Gold{.r = 1.0F, .g = 0.78F, .b = 0.46F};
 
     [[nodiscard]] auto Point(int x, int y) -> fungl::Point
@@ -52,27 +53,39 @@ namespace
 View::View(std::string name) : name_{std::move(name)}, sampleStart_{std::chrono::steady_clock::now()}
 {
     title_.text = "TEXT EDITOR";
-    controls_.text = "F2  Paste 1,000 lines";
+    controls_.text = "F3 Open   F4 Save";
     timing_.text = "Type, paste or scroll to measure";
+}
+
+auto View::notice(std::string message) -> void
+{
+    timing_.text = std::move(message);
+}
+
+auto View::setName(std::string name) -> void
+{
+    name_ = std::move(name);
 }
 
 auto View::loadFont(const std::filesystem::path& path) -> std::expected<void, fungl::Error>
 {
     if (path.empty())
     {
-        glyph_.reset();
+        font_.reset();
+        lines_.clear();
         return {};
     }
 
-    auto font = fungl::Font::create(path, Cell);
+    constexpr float size = 16;
+    auto font = fungl::Font::create(path, size);
 
     if (!font)
     {
         return std::unexpected{std::move(font.error())};
     }
 
-    glyph_.emplace(*font);
-    glyph_->color = Ink;
+    font_ = *std::move(font);
+    lines_.clear();
     return {};
 }
 
@@ -138,20 +151,33 @@ auto View::invalidateTextInputArea() -> void
     areaDirty_ = true;
 }
 
-auto View::caretArea(const Document& document) const -> std::optional<fungl::Viewport>
+auto View::caretArea(const Document& document) -> std::optional<fungl::Viewport>
 {
     const auto [row, column] = document.caret();
     const auto caret = column + cursor_;
 
-    if (!focused_ || row < top_ || row - top_ >= page() || caret < left_ || caret - left_ >= columns_)
+    if (!focused_ || row < top_ || row - top_ >= page())
     {
         return std::nullopt;
     }
 
-    const int x = Origin + (static_cast<int>(caret - left_) * Cell);
-    const int y = FirstRow + (static_cast<int>(row - top_) * Pitch);
+    const auto& line = lines_[row - top_];
 
-    if (x >= size_.width - Track || y + Pitch > size_.height - Footer)
+    if (font_)
+    {
+        // drawFontLine propagates layout failures before the frame is presented.
+        const auto prepared = fontLine(document, row);
+
+        if (!prepared)
+        {
+            return std::nullopt;
+        }
+    }
+
+    const int x = xAt(line, caret);
+    const int y = rowY(row);
+
+    if (x < Origin || x >= Origin + (static_cast<int>(columns_) * Cell) || x >= size_.width - Track || y + Pitch > size_.height - Footer)
     {
         return std::nullopt;
     }
@@ -279,13 +305,15 @@ auto View::resize(fungl::Size size, const Document& document) -> void
     const bool following = page() == 0 || (row >= top_ && row - top_ < page());
     size_ = size;
     const int height = size.height - FirstRow - Margin - Footer;
-    lines_.resize(static_cast<std::size_t>(std::max(1, height / Pitch)));
+    const auto rows = static_cast<std::size_t>(std::max(1, height / Pitch));
+    lines_.resize(rows, Row{.label = font_ ? fungl::Text{*font_} : fungl::Text{}, .content = {}, .bytes = {}, .stops = {}});
     numbers_.resize(page());
     const auto columns = static_cast<std::size_t>(std::max(1, (size.width - Origin - Track) / Cell));
 
     if (columns > columns_)
     {
         left_ -= std::min(left_, columns - columns_);
+        scrollX_ = std::max(0, scrollX_ - (static_cast<int>(columns - columns_) * Cell));
     }
 
     columns_ = columns;
@@ -314,7 +342,21 @@ auto View::reveal(const Document& document) -> void
     };
 
     top_ = std::min(follow(top_, page(), document.caret().row), lastTop(document));
-    left_ = follow(left_, columns_, document.caret().column + cursor_);
+    const auto column = document.caret().column + cursor_;
+
+    if (font_ && page() != 0)
+    {
+        if (const auto prepared = fontLine(document, document.caret().row))
+        {
+            const auto& stops = (*prepared)->stops;
+            const int x = stops[std::min(column, std::size(stops) - 1)];
+            scrollX_ = std::clamp(scrollX_, x - (static_cast<int>(columns_) * Cell) + Cell, x);
+        }
+    }
+    else
+    {
+        left_ = follow(left_, columns_, column);
+    }
     nextBlink_.reset();
 }
 
@@ -328,12 +370,12 @@ auto View::scroll(const Document& document, float lines) -> void
     top_ = static_cast<std::size_t>(std::clamp(next, 0.0, static_cast<double>(lastTop(document))));
 }
 
-auto View::movePage(Document& document, bool down) -> void
+auto View::movePage(Document& document, bool down, bool extend) -> void
 {
     const auto [row, column] = document.caret();
     const auto from = std::clamp(row, top_, top_ + page() - 1);
     top_ = down ? std::min(top_ + page(), lastTop(document)) : top_ - std::min(top_, page());
-    document.moveTo({.row = down ? from + page() : from - std::min(from, page()), .column = column});
+    document.moveTo({.row = down ? from + page() : from - std::min(from, page()), .column = column}, extend);
 }
 
 auto View::press(Document& document, fungl::Point point) -> void
@@ -366,9 +408,48 @@ auto View::press(Document& document, fungl::Point point) -> void
         return;
     }
 
-    const auto column = std::round(std::max(0.0F, point.x - Origin) / Cell);
-    document.moveTo({.row = top_ + static_cast<std::size_t>(y / Pitch), .column = left_ + static_cast<std::size_t>(column)});
+    selecting_ = true;
+    hit(document, point, false);
+}
+
+auto View::hit(Document& document, fungl::Point point, bool extend) -> void
+{
+    const auto y = std::clamp(point.y - FirstRow, 0.0F, static_cast<float>((page() * Pitch) - 1));
+    const auto row = std::min(top_ + static_cast<std::size_t>(y / Pitch), document.lineCount() - 1);
+    const float x = std::max(0.0F, point.x - Origin);
+    auto column = left_ + static_cast<std::size_t>(std::round(x / Cell));
+
+    if (font_)
+    {
+        const auto prepared = fontLine(document, row);
+
+        if (!prepared)
+        {
+            return;
+        }
+
+        // Compare only grapheme midpoints. Never land inside a combining sequence.
+        const auto& stops = (*prepared)->stops;
+        const auto intervals = std::views::iota(0UZ, std::size(stops) - 1);
+        const auto right = std::ranges::partition_point(
+            intervals, [&](std::size_t i)
+            { return std::midpoint(static_cast<double>(stops[i]), static_cast<double>(stops[i + 1])) <= static_cast<double>(x) + scrollX_; });
+        column = static_cast<std::size_t>(right - std::begin(intervals));
+    }
+
+    document.moveTo({.row = row, .column = column}, extend);
     reveal(document);
+}
+
+auto View::select(Document& document, fungl::Point point) -> bool
+{
+    if (!selecting_)
+    {
+        return false;
+    }
+
+    hit(document, point, true);
+    return true;
 }
 
 auto View::drag(const Document& document, float y) -> bool
@@ -394,6 +475,7 @@ auto View::drag(const Document& document, float y) -> bool
 auto View::release() -> void
 {
     grabOffset_.reset();
+    selecting_ = false;
 }
 
 auto View::drawBars(fungl::Window& window, const Document& document) -> void
@@ -425,7 +507,7 @@ auto View::drawBars(fungl::Window& window, const Document& document) -> void
 
     if (fileSpace > Cell)
     {
-        file_.text = std::format("{}   {} lines", name_, document.lineCount());
+        file_.text = std::format("{}{}   {} lines", document.dirty() ? "* " : "", name_, document.lineCount());
         file_.text.resize(std::min(std::size(file_.text), static_cast<std::size_t>(fileSpace / Cell)));
         Label(window, file_, fileX, titleY, Muted);
     }
@@ -457,28 +539,14 @@ auto View::appendCells(fungl::Text& line, std::string_view text) -> void
 {
     if (IsPlainAscii(text))
     {
-        line.text += text;
+        std::ranges::replace_copy_if(text, std::back_inserter(line.text), [](unsigned char byte) { return byte < ' '; }, ' ');
         return;
     }
 
-    // Give the bitmap layout one character per cell, even when a font draws the cluster separately.
     while (!std::empty(text))
     {
         const auto cluster = TakeGrapheme(text).text;
-
-        if (IsPlainAscii(cluster))
-        {
-            line.text += cluster;
-        }
-        else if (glyph_ && std::size(cluster) > 1)
-        {
-            glyphs_.push_back({.column = std::size(line.text), .text = cluster});
-            line.text += ' ';
-        }
-        else
-        {
-            line.text += '?';
-        }
+        line.text += IsPlainAscii(cluster) ? std::max(' ', cluster.front()) : '?';
     }
 }
 
@@ -516,8 +584,7 @@ auto View::drawComposition(fungl::Window& window, const Document& document, int 
 
     for (const auto& rect : layout->selectionRects(selectedStart - left_, selectedEnd - left_))
     {
-        constexpr fungl::Color selection{.r = 0.24F, .g = 0.38F, .b = 0.51F};
-        Fill(window, static_cast<int>(rect.position.x), y, rect.size.width, Pitch, selection);
+        Fill(window, static_cast<int>(rect.position.x), y, rect.size.width, Pitch, Selection);
     }
 
     const auto x = [&](std::size_t pos) { return static_cast<int>(layout->caretPosition({.column = pos - left_}).x); };
@@ -525,20 +592,157 @@ auto View::drawComposition(fungl::Window& window, const Document& document, int 
     return {};
 }
 
-auto View::drawLine(fungl::Window& window, fungl::Text& line, int y) -> void
+auto View::fontLine(const Document& document, std::size_t row) -> std::expected<Row*, fungl::Error>
 {
-    if (glyph_)
+    if (!font_)
     {
-        for (const auto& [column, text] : glyphs_)
+        return std::unexpected{fungl::Error{.code = fungl::ErrorCode::InvalidOperation, .message = "Proportional layout needs a loaded font"}};
+    }
+
+    auto& line = lines_[row - top_];
+    const auto source = document.line({.row = row}, std::string_view::npos);
+    const bool preview = composing() && row == document.caret().row;
+
+    if (!preview && !line.preview && !std::empty(line.stops) && line.content == source)
+    {
+        return &line;
+    }
+
+    line.stops.clear();
+    line.bytes.clear();
+    line.preview = preview;
+    line.content = source;
+    const auto split = preview ? std::size(document.line({.row = row}, document.caret().column)) : 0;
+
+    if (preview)
+    {
+        line.content.insert(split, preedit_);
+    }
+
+    // Control characters remain in the document and occupy one visible space.
+    std::ranges::replace_if(line.content, [](unsigned char byte) { return byte < ' '; }, ' ');
+    // Font::layout measures without creating a texture for the entire row.
+    const auto layout = font_->layout(line.content);
+
+    if (!layout)
+    {
+        return std::unexpected{layout.error()};
+    }
+
+    line.stops.push_back(0);
+    line.bytes.push_back(0);
+    std::size_t offset{};
+    const auto append = [&](std::string_view part)
+    {
+        while (!std::empty(part))
         {
-            // A font may draw several glyphs for one cluster. Keep them inside their cell.
-            const auto position = Point(Origin + (static_cast<int>(column) * Cell), y);
-            glyph_->text = text;
-            window.draw(*glyph_, {.viewport = fungl::Viewport{.position = position, .size = {.width = Cell, .height = Pitch - TextInset}}});
+            const auto cluster = TakeGrapheme(part);
+            offset += cluster.codePoints;
+            line.bytes.push_back(line.bytes.back() + std::size(cluster.text));
+            line.stops.push_back(static_cast<int>(layout->caretPosition({.column = offset}).x));
+        }
+    };
+
+    // Keep provisional graphemes separate until the IME commits them.
+    append(source.substr(0, split));
+
+    if (preview)
+    {
+        append(preedit_);
+    }
+
+    append(source.substr(split));
+    return &line;
+}
+
+auto View::visibleText(Row& line) const -> void
+{
+    // Include a neighboring grapheme at each edge for kerning and overhang.
+    // Use the full line's advances for placement, even far from the origin.
+    const auto boundary = [&](int x) { return static_cast<std::size_t>(std::ranges::lower_bound(line.stops, x) - std::begin(line.stops)); };
+    const auto left = boundary(scrollX_);
+    const auto first = left - std::min(left, 2UZ);
+    const auto last = std::min(boundary(scrollX_ + (static_cast<int>(columns_) * Cell)) + 1, std::size(line.stops) - 1);
+    line.label.text.assign(line.content, line.bytes[first], line.bytes[last] - line.bytes[first]);
+    line.label.position = Point(line.stops[first] - scrollX_, 1);
+    line.label.color = Ink;
+}
+
+auto View::rowY(std::size_t row) const -> int
+{
+    return FirstRow + (static_cast<int>(row - top_) * Pitch);
+}
+
+auto View::xAt(const Row& line, std::size_t column) const -> int
+{
+    if (font_)
+    {
+        const auto x = line.stops[std::min(column, std::size(line.stops) - 1)];
+        return Origin + std::clamp(x - scrollX_, -Cell, static_cast<int>(columns_) * Cell);
+    }
+
+    const auto clipped = std::clamp(column, left_, left_ + columns_);
+    return column < left_ ? Origin - Cell : Origin + (static_cast<int>(clipped - left_) * Cell);
+}
+
+auto View::drawSelection(fungl::Window& window, const Document& document, std::size_t row) const -> void
+{
+    const auto [first, last] = document.selection();
+
+    if (!document.selected() || row < first.row || row > last.row)
+    {
+        return;
+    }
+
+    const auto& line = lines_[row - top_];
+    const auto end = row == last.row ? last.column : Document::width(document.line({.row = row}, std::string_view::npos));
+    const int y = rowY(row);
+    // The provisional string precedes a backwards selection until commit.
+    const auto shift = composing() && row == first.row && document.caret() == first ? preeditWidth_ : 0;
+    const int start = std::max(Origin, xAt(line, row == first.row ? first.column + shift : 0));
+    const int finish = std::min(size_.width - Track, xAt(line, end + shift) + (row < last.row ? Cell : 0));
+
+    if (finish > start)
+    {
+        Fill(window, start, y, finish - start, Pitch, Selection);
+    }
+}
+
+auto View::drawFontLine(fungl::Window& window, const Document& document, std::size_t row) -> std::expected<void, fungl::Error>
+{
+    auto prepared = fontLine(document, row);
+
+    if (!prepared)
+    {
+        return std::unexpected{std::move(prepared.error())};
+    }
+
+    auto& line = **prepared;
+    const int y = rowY(row);
+    drawSelection(window, document, row);
+
+    if (row == document.caret().row && composing())
+    {
+        const auto column = document.caret().column;
+        const auto x = [&](std::size_t offset) { return std::max(Origin, xAt(line, column + offset)); };
+        const int start = x(cursor_);
+        const int end = x(cursor_ + selected_);
+
+        if (end > start)
+        {
+            Fill(window, start, y, end - start, Pitch, Selection);
+        }
+
+        if (x(preeditWidth_) > x(0))
+        {
+            Fill(window, x(0), y + Pitch - 2, x(preeditWidth_) - x(0), 2, Gold);
         }
     }
 
-    Label(window, line, Origin, y, Ink);
+    visibleText(line);
+    const fungl::Viewport clip{.position = Point(Origin, y), .size = {.width = static_cast<int>(columns_) * Cell, .height = Pitch}};
+    window.draw(line.label, {.viewport = clip});
+    return {};
 }
 
 auto View::draw(fungl::Window& window, const Document& document) -> std::expected<void, fungl::Error>
@@ -563,10 +767,10 @@ auto View::draw(fungl::Window& window, const Document& document) -> std::expecte
         Fill(window, x, FirstRow + static_cast<int>(bar.offset), width, bar.height, Mint);
     }
 
-    // Keep one reusable Text per screen row. Only visible columns reach the renderer.
-    for (auto&& [row, number, line] : std::views::zip(std::views::iota(top_, std::max(top_, document.lineCount())), numbers_, lines_))
+    // Keep one reusable Text per screen row. Clip proportional text after layout.
+    for (auto&& [row, number, data] : std::views::zip(std::views::iota(top_, std::max(top_, document.lineCount())), numbers_, lines_))
     {
-        const int y = FirstRow + (static_cast<int>(row - top_) * Pitch);
+        const int y = rowY(row);
         const bool active = row == document.caret().row;
 
         if (active)
@@ -577,22 +781,33 @@ auto View::draw(fungl::Window& window, const Document& document) -> std::expecte
 
         number.text = std::to_string(row + 1);
         Label(window, number, Right(Gutter - Margin, number), y + TextInset, active ? Mint : Muted);
-        line.text.clear();
-        glyphs_.clear();
-
-        if (active && composing())
+        if (font_)
         {
-            if (auto drawn = drawComposition(window, document, y, line); !drawn)
+            if (auto drawn = drawFontLine(window, document, row); !drawn)
             {
                 return drawn;
             }
         }
         else
         {
-            appendCells(line, document.line({.row = row, .column = left_}, columns_));
-        }
+            auto& line = data.label;
+            line.text.clear();
+            drawSelection(window, document, row);
 
-        drawLine(window, line, y + TextInset);
+            if (active && composing())
+            {
+                if (auto drawn = drawComposition(window, document, y, line); !drawn)
+                {
+                    return drawn;
+                }
+            }
+            else
+            {
+                appendCells(line, document.line({.row = row, .column = left_}, columns_));
+            }
+
+            Label(window, line, Origin, y + TextInset, Ink);
+        }
 
         if (active && caret)
         {

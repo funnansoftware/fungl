@@ -14,7 +14,7 @@ struct Toolbar
 {
     using Id = fungl::ui::ControlId;
 
-    Id board, header, logo, title, commands, undo, clear, save;
+    Id board, header, logo, title, commands, open, saveAs, undo, clear, save;
     Id body, canvas, sidebar;
     Id previewSection, previewRow, previewLabel, previewCommands, tile, savePreview, preview;
     Id inkSection, paletteLabel, ink, tools;

@@ -528,3 +528,64 @@ GPU_TEST_F(PainterInput, CompactFailureColorMatchesEraserWithoutRecoloringTheInk
     EXPECT_GT(mint->g, mint->r);
 }
 #endif
+
+UNIT_TEST_F(PainterInput, OpenAndSaveAsAreAvailableInCompactModeAndBlockEditsWhilePending)
+{
+    resize(Compact);
+    EXPECT_TRUE(click(toolbar->open).activated(toolbar->open));
+    EXPECT_EQ(model->dialog, FileDialog::Mode::Open);
+    key(Key::E);
+    EXPECT_FALSE(model->erasing);
+    std::ignore = route(Mouse{.type = Mouse::Type::ButtonPressed, .position = toolbar->layout.canvas.position, .button = Mouse::Button::Left});
+    EXPECT_FALSE(toolbar->stroke);
+    model->finishDialog(false);
+    ASSERT_TRUE(toolbar->refresh(controls, *model));
+    EXPECT_TRUE(click(toolbar->saveAs).activated(toolbar->saveAs));
+    EXPECT_EQ(model->dialog, FileDialog::Mode::Save);
+}
+
+UNIT_TEST_F(PainterInput, OpenAndSaveAsShortcutsIgnoreRepeats)
+{
+    std::ignore = route(Keyboard{.key = Key::O, .repeat = true});
+    EXPECT_FALSE(model->dialog);
+    key(Key::O);
+    EXPECT_EQ(model->dialog, FileDialog::Mode::Open);
+    model->finishDialog(false);
+    ASSERT_TRUE(toolbar->refresh(controls, *model));
+    std::ignore = route(Keyboard{.key = Key::S, .modifiers = Keyboard::Modifiers::Super});
+    EXPECT_EQ(model->dialog, FileDialog::Mode::Save);
+}
+
+UNIT_TEST_F(PainterInput, BackgroundingEndsAnUnfinishedStroke)
+{
+    const auto origin = toolbar->layout.canvas.position;
+    std::ignore = route(Mouse{.type = Mouse::Type::ButtonPressed, .position = origin, .button = Mouse::Button::Left});
+    ASSERT_TRUE(toolbar->stroke);
+    std::ignore = route(fungl::EventWindow{.type = fungl::EventWindow::Type::Backgrounding});
+    EXPECT_TRUE(model->suspended);
+    EXPECT_FALSE(toolbar->stroke);
+    EXPECT_FALSE(model->hover);
+    key(Key::E);
+    EXPECT_FALSE(model->erasing);
+    EXPECT_TRUE(route(Keyboard{.key = Key::W}).handled);
+    std::ignore = route(fungl::EventWindow{.type = fungl::EventWindow::Type::Resumed});
+    EXPECT_FALSE(model->suspended);
+    key(Key::E);
+    EXPECT_TRUE(model->erasing);
+}
+
+UNIT_TEST_F(PainterInput, PendingSaveSurvivesSuspensionUntilTheDialogFinishes)
+{
+    using Type = fungl::EventWindow::Type;
+    std::ignore = route(Keyboard{.key = Key::S, .modifiers = Keyboard::Modifiers::Super});
+    ASSERT_EQ(model->dialog, FileDialog::Mode::Save);
+    std::ignore = route(fungl::EventWindow{.type = Type::Backgrounded});
+    EXPECT_TRUE(model->suspended);
+    std::ignore = route(fungl::EventWindow{.type = Type::Resuming});
+    EXPECT_TRUE(model->suspended);
+    std::ignore = route(fungl::EventWindow{.type = Type::Resumed});
+    EXPECT_FALSE(model->suspended);
+    EXPECT_EQ(model->dialog, FileDialog::Mode::Save);
+    model->finishDialog(true);
+    EXPECT_FALSE(model->dialog);
+}

@@ -16,6 +16,25 @@ auto Simulation::loseFocus() -> void
     }
 }
 
+auto Simulation::suspend() -> void
+{
+    loseFocus();
+    suspended_ = true;
+}
+
+auto Simulation::resume() -> void
+{
+    if (std::exchange(suspended_, false))
+    {
+        resetElapsed_ = true;
+    }
+}
+
+auto Simulation::suspended() const noexcept -> bool
+{
+    return suspended_;
+}
+
 auto Simulation::applyCommands(const Actions& actions, bool stepping) -> void
 {
     if (actions.pause)
@@ -51,6 +70,16 @@ auto Simulation::applyCommands(const Actions& actions, bool stepping) -> void
 auto Simulation::advance(std::chrono::nanoseconds elapsed, const Actions& actions, bool loading) -> FlightEvents
 {
     using enum Flight::Phase;
+
+    if (suspended_)
+    {
+        return {};
+    }
+
+    if (std::exchange(resetElapsed_, false))
+    {
+        elapsed = {};
+    }
 
     // A stopped clock has no next step. Resume immediately, without charging the last paused frame.
     if (clock_.paused())

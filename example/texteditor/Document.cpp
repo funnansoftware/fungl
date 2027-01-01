@@ -4,36 +4,65 @@
 
 namespace
 {
-    [[nodiscard]] auto SplitLines(std::string_view input) -> std::vector<std::string>
+    constexpr std::string_view Bom = "\xEF\xBB\xBF";
+
+    auto AppendRow(std::string& result, std::string_view row) -> void
     {
-        constexpr unsigned char del = 0x7F;
-        std::vector<std::string> lines(1);
-        char previous{};
-
-        for (const char byte : input)
+        // Editing a mixed-ending file can leave a bare CR immediately
+        // before an empty LF row. Encode that second break as CRLF so
+        // opening the saved file still gives two separate line breaks.
+        if (result.ends_with('\r') && row.starts_with('\n'))
         {
-            if (byte == '\r' || (byte == '\n' && previous != '\r'))
-            {
-                lines.emplace_back();
-            }
-            else if (byte == '\t')
-            {
-                lines.back() += "    ";
-            }
-            else if (static_cast<unsigned char>(byte) >= ' ' && static_cast<unsigned char>(byte) != del)
-            {
-                lines.back() += byte;
-            }
-
-            previous = byte;
+            result += '\r';
         }
 
+        result += row;
+    }
+
+    [[nodiscard]] auto Content(std::string_view line) -> std::string_view
+    {
+        if (line.ends_with('\n'))
+        {
+            line.remove_suffix(1);
+        }
+
+        if (line.ends_with('\r'))
+        {
+            line.remove_suffix(1);
+        }
+
+        return line;
+    }
+
+    [[nodiscard]] auto SplitLines(std::string_view input) -> std::vector<std::string>
+    {
+        std::vector<std::string> lines;
+
+        for (auto end = input.find_first_of("\r\n"); end != std::string_view::npos; end = input.find_first_of("\r\n"))
+        {
+            end += input.substr(end).starts_with("\r\n") ? 2U : 1U;
+            lines.emplace_back(input.substr(0, end));
+            input.remove_prefix(end);
+        }
+
+        lines.emplace_back(input);
         return lines;
     }
 }
 
-Document::Document(std::string_view input) : lines_{SplitLines(input)}
+Document::Document(std::string_view input) : bom_{input.starts_with(Bom)}
 {
+    lines_ = SplitLines(input.substr(bom_ ? std::size(Bom) : 0));
+
+    if (lines_.front().ends_with("\r\n"))
+    {
+        ending_ = "\r\n";
+    }
+    else if (lines_.front().ends_with('\r'))
+    {
+        ending_ = "\r";
+    }
+
     indexLine(0);
 }
 
@@ -81,7 +110,7 @@ auto Document::prefix(std::string_view text, std::size_t columns) -> std::string
 
 auto Document::indexLine(std::size_t byte) -> void
 {
-    const std::string_view text = lines_[caret_.row];
+    const std::string_view text = Content(lines_[caret_.row]);
     offsets_.clear();
 
     if (IsPlainAscii(text))
@@ -106,7 +135,7 @@ auto Document::indexLine(std::size_t byte) -> void
 
 auto Document::lineWidth() const -> std::size_t
 {
-    return std::empty(offsets_) ? std::size(lines_[caret_.row]) : std::size(offsets_) - 1;
+    return std::empty(offsets_) ? std::size(Content(lines_[caret_.row])) : std::size(offsets_) - 1;
 }
 
 auto Document::offset(std::size_t column) const -> std::size_t
@@ -131,7 +160,7 @@ auto Document::line(Position start, std::size_t columns) const -> std::string_vi
         return {};
     }
 
-    std::string_view text = lines_[start.row];
+    std::string_view text = Content(lines_[start.row]);
 
     if (start.row == caret_.row)
     {
@@ -145,7 +174,49 @@ auto Document::line(Position start, std::size_t columns) const -> std::string_vi
     return prefix(text, columns);
 }
 
-auto Document::moveTo(Position position) -> void
+auto Document::text() const -> std::string
+{
+    std::string result{bom_ ? Bom : ""};
+
+    for (const auto& row : lines_)
+    {
+        AppendRow(result, row);
+    }
+
+    return result;
+}
+
+auto Document::selected() const -> bool
+{
+    return anchor_ != caret_;
+}
+
+auto Document::selection() const -> std::pair<Position, Position>
+{
+    return std::minmax(anchor_, caret_);
+}
+
+auto Document::byteAt(Position position) const -> std::size_t
+{
+    return position.row == caret_.row ? offset(position.column) : std::size(prefix(Content(lines_[position.row]), position.column));
+}
+
+auto Document::selectedText() const -> std::string
+{
+    const auto [first, last] = selection();
+    std::string result;
+
+    for (const auto i : std::views::iota(first.row, last.row + 1))
+    {
+        const auto start = i == first.row ? byteAt(first) : 0;
+        const auto end = i == last.row ? byteAt(last) : std::size(lines_[i]);
+        AppendRow(result, std::string_view{lines_[i]}.substr(start, end - start));
+    }
+
+    return result;
+}
+
+auto Document::moveTo(Position position, bool extend) -> void
 {
     const auto row = std::min(position.row, lineCount() - 1);
 
@@ -156,91 +227,201 @@ auto Document::moveTo(Position position) -> void
     }
 
     caret_.column = std::min(position.column, lineWidth());
+
+    if (!extend)
+    {
+        anchor_ = caret_;
+    }
 }
 
-auto Document::left() -> void
+auto Document::left(bool extend) -> void
 {
-    if (caret_.column > 0)
+    if (!extend && selected())
     {
-        --caret_.column;
+        moveTo(selection().first);
+    }
+    else if (caret_.column > 0)
+    {
+        moveTo({.row = caret_.row, .column = caret_.column - 1}, extend);
     }
     else if (caret_.row > 0)
     {
-        moveTo({.row = caret_.row - 1, .column = std::string_view::npos});
+        moveTo({.row = caret_.row - 1, .column = std::string_view::npos}, extend);
     }
 }
 
-auto Document::right() -> void
+auto Document::right(bool extend) -> void
 {
-    if (caret_.column < lineWidth())
+    if (!extend && selected())
     {
-        ++caret_.column;
+        moveTo(selection().second);
+    }
+    else if (caret_.column < lineWidth())
+    {
+        moveTo({.row = caret_.row, .column = caret_.column + 1}, extend);
     }
     else if (caret_.row + 1 < lineCount())
     {
-        moveTo({.row = caret_.row + 1, .column = 0});
+        moveTo({.row = caret_.row + 1}, extend);
     }
+}
+
+auto Document::selectAll() -> void
+{
+    anchor_ = {};
+    moveTo({.row = lineCount() - 1, .column = std::string_view::npos}, true);
+}
+
+// Exchange the live rows with the saved rows. The same operation redoes an undo.
+auto Document::exchangeRows(Edit& edit) -> void
+{
+    const auto begin = std::next(std::begin(lines_), static_cast<std::ptrdiff_t>(edit.row));
+    const auto end = std::next(begin, static_cast<std::ptrdiff_t>(edit.count));
+    std::vector<std::string> old{std::make_move_iterator(begin), std::make_move_iterator(end)};
+    const auto common = std::min(edit.count, std::size(edit.rows));
+    const auto added = std::next(std::begin(edit.rows), static_cast<std::ptrdiff_t>(common));
+    const auto next = std::move(std::begin(edit.rows), added, begin);
+
+    if (next != end)
+    {
+        lines_.erase(next, end);
+    }
+    else if (added != std::end(edit.rows))
+    {
+        lines_.insert(end, std::make_move_iterator(added), std::make_move_iterator(std::end(edit.rows)));
+    }
+
+    edit.count = std::size(edit.rows);
+    edit.rows = std::move(old);
+    std::swap(caret_, edit.caret);
+    std::swap(anchor_, edit.anchor);
+    indexLine(std::size(prefix(Content(lines_[caret_.row]), caret_.column)));
+}
+
+auto Document::replace(Position first, Position last, std::string_view input) -> void
+{
+    auto rows = SplitLines(input);
+    rows.front().insert(0, lines_[first.row], 0, byteAt(first));
+    const auto end = std::size(rows.back());
+    rows.back().append(lines_[last.row], byteAt(last));
+
+    if (first.row == last.row && std::size(rows) == 1 && rows.front() == lines_[first.row])
+    {
+        moveTo(last);
+        return;
+    }
+
+    history_.resize(applied_);
+
+    if (saved_ && *saved_ > applied_)
+    {
+        saved_.reset();
+    }
+
+    const Position after{.row = first.row + std::size(rows) - 1};
+    auto& edit =
+        history_.emplace_back(Edit{.row = first.row, .count = last.row - first.row + 1, .rows = std::move(rows), .caret = after, .anchor = after});
+    exchangeRows(edit);
+    ++applied_;
+    // A splice can join characters on either side of the insertion.
+    indexLine(end);
+    anchor_ = caret_;
+}
+
+auto Document::normalizePaste(std::string_view input) const -> std::string
+{
+    constexpr unsigned char del = 0x7F;
+    std::string result;
+    char previous{};
+
+    for (const char byte : input)
+    {
+        if (byte == '\r' || (byte == '\n' && previous != '\r'))
+        {
+            result += ending_;
+        }
+        else if (byte == '\t')
+        {
+            result += "    ";
+        }
+        else if (static_cast<unsigned char>(byte) >= ' ' && static_cast<unsigned char>(byte) != del)
+        {
+            result += byte;
+        }
+
+        previous = byte;
+    }
+
+    return result;
 }
 
 auto Document::insert(std::string_view input) -> void
 {
-    auto added = SplitLines(input);
-    auto& current = lines_[caret_.row];
-    const auto byte = offset(caret_.column);
+    const auto normalized = normalizePaste(input);
 
-    if (std::size(added) == 1)
+    if (!std::empty(normalized))
     {
-        current.insert(byte, added.front());
-
-        if (std::empty(offsets_) && IsPlainAscii(added.front()))
-        {
-            caret_.column += std::size(added.front());
-        }
-        else
-        {
-            indexLine(byte + std::size(added.front()));
-        }
-
-        return;
+        const auto [first, last] = selection();
+        replace(first, last, normalized);
     }
-
-    // Splice the whole paste at once, keeping the caret before the original suffix.
-    const auto end = std::size(added.back());
-    added.back().append(current, byte);
-    current.replace(byte, std::size(current) - byte, added.front());
-    const auto after = std::next(std::begin(lines_), static_cast<std::ptrdiff_t>(caret_.row + 1));
-    lines_.insert(after, std::make_move_iterator(std::next(std::begin(added))), std::make_move_iterator(std::end(added)));
-    caret_.row += std::size(added) - 1;
-    indexLine(end);
 }
 
 auto Document::backspace() -> void
 {
-    if (caret_.row != 0 || caret_.column != 0)
+    if (selected())
     {
-        left();
         erase();
+    }
+    else if (caret_.column > 0)
+    {
+        replace({.row = caret_.row, .column = caret_.column - 1}, caret_, {});
+    }
+    else if (caret_.row > 0)
+    {
+        const auto row = caret_.row - 1;
+        replace({.row = row, .column = width(Content(lines_[row]))}, caret_, {});
     }
 }
 
 auto Document::erase() -> void
 {
-    auto& current = lines_[caret_.row];
-    const auto byte = offset(caret_.column);
-
-    if (byte < std::size(current))
+    if (selected())
     {
-        current.erase(byte, offset(caret_.column + 1) - byte);
-
-        if (!std::empty(offsets_))
-        {
-            indexLine(byte);
-        }
+        const auto [first, last] = selection();
+        replace(first, last, {});
+    }
+    else if (caret_.column < lineWidth())
+    {
+        replace(caret_, {.row = caret_.row, .column = caret_.column + 1}, {});
     }
     else if (caret_.row + 1 < lineCount())
     {
-        current += lines_[caret_.row + 1];
-        lines_.erase(std::next(std::begin(lines_), static_cast<std::ptrdiff_t>(caret_.row + 1)));
-        indexLine(byte);
+        replace(caret_, {.row = caret_.row + 1}, {});
     }
+}
+
+auto Document::undo() -> void
+{
+    if (applied_ > 0)
+    {
+        exchangeRows(history_[--applied_]);
+    }
+}
+
+auto Document::redo() -> void
+{
+    if (applied_ < std::size(history_))
+    {
+        exchangeRows(history_[applied_++]);
+    }
+}
+
+auto Document::dirty() const -> bool
+{
+    return saved_ != applied_;
+}
+
+auto Document::markSaved() -> void
+{
+    saved_ = applied_;
 }

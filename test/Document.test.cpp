@@ -196,3 +196,90 @@ UNIT_TEST(Document, ClampsNavigationAtTheEndOfTheFile)
     EXPECT_EQ(document.caret().column, 4U);
     EXPECT_EQ(document.line({.row = 1, .column = 0}, 4), "tail");
 }
+
+UNIT_TEST(Document, ReplacingAReversedSelectionRestoresBothEndpointsAndOriginalBytesOnUndo)
+{
+    constexpr auto input =
+        "\xEF\xBB\xBF"
+        "Ae\xCC\x81\r\n\tX\nY\r";
+    Document document{input};
+    EXPECT_EQ(document.text(), input);
+    EXPECT_FALSE(document.dirty());
+    document.moveTo({.row = 1, .column = 1});
+    document.moveTo({.column = 1}, true);
+    EXPECT_EQ(document.selectedText(), "e\xCC\x81\r\n\t");
+    document.insert("B\nC");
+    EXPECT_EQ(document.text(),
+              "\xEF\xBB\xBF"
+              "AB\r\nCX\nY\r");
+    EXPECT_TRUE(document.dirty());
+    EXPECT_FALSE(document.selected());
+    document.undo();
+    EXPECT_EQ(document.text(), input);
+    EXPECT_EQ(document.caret(), (Document::Position{.column = 1}));
+    EXPECT_EQ(document.selectedText(), "e\xCC\x81\r\n\t");
+    EXPECT_FALSE(document.dirty());
+    document.redo();
+    EXPECT_EQ(document.caret(), (Document::Position{.row = 1, .column = 1}));
+    EXPECT_FALSE(document.selected());
+    EXPECT_TRUE(document.dirty());
+}
+
+UNIT_TEST(Document, UndoSplitsJoinedClustersAndANewEditDiscardsTheSavedRedoBranch)
+{
+    Document document{"e\n\xCC\x81!"};
+    document.moveTo({.row = 1});
+    document.backspace();
+    document.markSaved();
+    document.undo();
+    EXPECT_EQ(document.text(), "e\n\xCC\x81!");
+    EXPECT_TRUE(document.dirty());
+    document.redo();
+    EXPECT_EQ(document.text(), "e\xCC\x81!");
+    EXPECT_FALSE(document.dirty());
+    document.undo();
+    document.insert("y");
+    EXPECT_TRUE(document.dirty());
+    document.redo();
+    EXPECT_EQ(document.text(), "e\ny\xCC\x81!");
+    EXPECT_TRUE(document.dirty());
+}
+
+UNIT_TEST(Document, SelectingAllAndDeletingIsOneReversibleEdit)
+{
+    Document document{"a\r\nb\nc"};
+    document.selectAll();
+    EXPECT_EQ(document.selectedText(), document.text());
+    document.erase();
+    EXPECT_EQ(document.text(), "");
+    EXPECT_EQ(document.lineCount(), 1U);
+    document.backspace();
+    document.undo();
+    EXPECT_EQ(document.text(), "a\r\nb\nc");
+    EXPECT_EQ(document.selectedText(), document.text());
+    document.left();
+    EXPECT_EQ(document.caret(), Document::Position{});
+    document.right(true);
+    EXPECT_EQ(document.selectedText(), "a");
+    document.backspace();
+    EXPECT_EQ(document.text(), "\r\nb\nc");
+}
+
+UNIT_TEST(Document, AdjacentMixedEndingsPreserveBlankRowsWhenCopiedOrReopened)
+{
+    constexpr std::string_view original = "a\rb\nc";
+    Document document{original};
+    document.moveTo({.row = 1, .column = 1});
+    document.backspace();
+    EXPECT_EQ(document.text(), "a\r\r\nc");
+    document.selectAll();
+    EXPECT_EQ(document.selectedText(), document.text());
+    const Document reopened{document.text()};
+    EXPECT_EQ(reopened.lineCount(), 3U);
+    EXPECT_TRUE(std::empty(reopened.line({.row = 1}, 1)));
+    document.undo();
+    EXPECT_EQ(document.text(), original);
+    document.insert("\n");
+    EXPECT_EQ(document.text(), "a\rb\r\r\nc");
+    EXPECT_EQ(Document{document.text()}.lineCount(), document.lineCount());
+}

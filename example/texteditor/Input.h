@@ -19,6 +19,18 @@ public:
     {
     };
 
+    enum class Command : std::uint8_t
+    {
+        Open,
+        Save,
+        SaveAs,
+        Close,
+        Copy,
+        Cut,
+        Paste
+    };
+
+    using Handler = std::function<void(Command)>;
     using Action = std::variant<std::string, fungl::EventTextEditing, fungl::EventKeyboard, fungl::EventMouse, fungl::EventWindow, Release, Paste>;
     using Redraw = std::function<std::expected<void, fungl::Error>()>;
 
@@ -31,8 +43,10 @@ public:
 
     // Replace the window's event handlers. Keep this object and the window in place while polling.
     [[nodiscard]] auto start(fungl::Window& window, Redraw redraw) -> std::expected<void, fungl::Error>;
-    [[nodiscard]] auto take(const fungl::Window& window) -> std::vector<Action>;
-    [[nodiscard]] static auto apply(Document& document, View& view, std::span<const Action> actions, std::string_view paste) -> std::string_view;
+    [[nodiscard]] auto suspended() const -> bool;
+    [[nodiscard]] auto take() -> std::vector<Action>;
+    [[nodiscard]] static auto apply(Document& document, View& view, std::span<const Action> actions, std::string_view paste,
+                                    const Handler& handler = {}) -> std::string_view;
 
 private:
     auto drainPastes() -> void;
@@ -42,4 +56,5 @@ private:
 
     std::vector<Action> actions_;
     bool dragging_{};
+    bool suspended_{};
 };

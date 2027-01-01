@@ -34,6 +34,68 @@ namespace
 {
     constexpr float WheelLines = 3;
 
+    [[nodiscard]] auto Shortcut(const fungl::EventKeyboard& event) -> char32_t
+    {
+        using enum fungl::EventKeyboard::Modifiers;
+
+        if (event.repeat || !event.modifiers.test({Control, Super}, fungl::FlagMatch::Any)
+            || event.modifiers.test({Alt, AltGr}, fungl::FlagMatch::Any))
+        {
+            return {};
+        }
+
+        // Browser key events carry the shifted character.
+        const auto ch = event.character;
+        return ch >= U'A' && ch <= U'Z' ? ch + (U'a' - U'A') : ch;
+    }
+
+    [[nodiscard]] auto CommandFor(const Input::Action& action) -> std::optional<Input::Command>
+    {
+        using enum Input::Command;
+        using Key = fungl::EventKeyboard::Key;
+
+        if (const auto* event = std::get_if<fungl::EventWindow>(&action); event != nullptr && event->type == fungl::EventWindow::Type::Closed)
+        {
+            return Close;
+        }
+
+        const auto* key = std::get_if<fungl::EventKeyboard>(&action);
+
+        if (key == nullptr || key->repeat
+            || key->modifiers.test({fungl::EventKeyboard::Modifiers::Alt, fungl::EventKeyboard::Modifiers::AltGr}, fungl::FlagMatch::Any))
+        {
+            return std::nullopt;
+        }
+
+        if (key->key == Key::F3)
+        {
+            return Open;
+        }
+
+        if (key->key == Key::F4)
+        {
+            return Save;
+        }
+
+        switch (Shortcut(*key))
+        {
+            case U'o':
+                return Open;
+            case U's':
+                return key->modifiers.test(fungl::EventKeyboard::Modifiers::Shift) ? SaveAs : Save;
+#ifndef __EMSCRIPTEN__
+            case U'c':
+                return Copy;
+            case U'x':
+                return Cut;
+            case U'v':
+                return Paste;
+#endif
+            default:
+                return std::nullopt;
+        }
+    }
+
     [[nodiscard]] auto Key(Document& document, View& view, const fungl::EventKeyboard& key, std::string_view paste) -> std::string_view
     {
         using Keys = fungl::EventKeyboard::Key;
@@ -41,6 +103,26 @@ namespace
         const auto [row, column] = document.caret();
         const bool shortcut = key.modifiers.test({Control, Super}, fungl::FlagMatch::Any);
         constexpr auto end = std::string_view::npos;
+        const bool extend = key.modifiers.test(Shift);
+        const auto command = Shortcut(key);
+
+        if (command == U'a')
+        {
+            document.selectAll();
+            return "Select all";
+        }
+
+        if (command == U'y' || (command == U'z' && extend))
+        {
+            document.redo();
+            return "Redo";
+        }
+
+        if (command == U'z')
+        {
+            document.undo();
+            return "Undo";
+        }
 
         switch (key.key)
         {
@@ -66,26 +148,26 @@ namespace
                 document.insert(paste);
                 return "Paste 1k";
             case Keys::Left:
-                document.left();
+                document.left(extend);
                 break;
             case Keys::Right:
-                document.right();
+                document.right(extend);
                 break;
             case Keys::Up:
-                document.moveTo({.row = row == 0 ? 0 : row - 1, .column = column});
+                document.moveTo({.row = row == 0 ? 0 : row - 1, .column = column}, extend);
                 break;
             case Keys::Down:
-                document.moveTo({.row = row + 1, .column = column});
+                document.moveTo({.row = row + 1, .column = column}, extend);
                 break;
             case Keys::PageUp:
             case Keys::PageDown:
-                view.movePage(document, key.key == Keys::PageDown);
+                view.movePage(document, key.key == Keys::PageDown, extend);
                 break;
             case Keys::Home:
-                document.moveTo({.row = shortcut ? 0 : row, .column = 0});
+                document.moveTo({.row = shortcut ? 0 : row, .column = 0}, extend);
                 break;
             case Keys::End:
-                document.moveTo({.row = shortcut ? end : row, .column = end});
+                document.moveTo({.row = shortcut ? end : row, .column = end}, extend);
                 break;
             default:
                 return {};
@@ -115,6 +197,11 @@ namespace
             return "Click";
         }
 
+        if (view.select(document, mouse.position))
+        {
+            return "Select";
+        }
+
         return view.drag(document, mouse.position.y) ? "Scroll" : "";
     }
 
@@ -122,7 +209,7 @@ namespace
     {
         using Type = fungl::EventWindow::Type;
 
-        if (event.type == Type::LostFocus)
+        if (event.type == Type::LostFocus || event.type == Type::Backgrounding || event.type == Type::Backgrounded)
         {
             view.release();
 
@@ -137,7 +224,7 @@ namespace
         {
             view.focus(true);
         }
-        else if (event.type == Type::ScaleChanged)
+        else if (event.type == Type::ScaleChanged || event.type == Type::Moved || event.type == Type::DisplayChanged)
         {
             view.invalidateTextInputArea();
         }
@@ -236,7 +323,12 @@ auto Input::start(fungl::Window& window, Redraw redraw) -> std::expected<void, f
         {
             if (event.type == fungl::EventWindow::Type::RedrawRequested)
             {
-                return redraw();
+                if (!suspended_)
+                {
+                    return redraw();
+                }
+
+                return {};
             }
 
             drainPastes();
@@ -292,50 +384,62 @@ auto Input::focus(fungl::Window& window, const fungl::EventWindow& event) -> voi
 {
     using Type = fungl::EventWindow::Type;
 
-    if (event.type == Type::Closed)
+    if (event.type == Type::Resumed)
     {
-        window.close();
+        suspended_ = false;
+        actions_.emplace_back(fungl::EventWindow{.type = window.hasFocus() ? Type::Focused : Type::LostFocus});
+        return;
     }
-    else if (event.type == Type::LostFocus || event.type == Type::Focused || event.type == Type::ScaleChanged)
-    {
-        if (event.type == Type::LostFocus)
-        {
-            dragging_ = false;
-        }
 
-        actions_.emplace_back(event);
+    if (event.type == Type::Backgrounding || event.type == Type::Backgrounded)
+    {
+        // Gate redraws immediately, even within the same batch of events.
+        suspended_ = true;
     }
+
+    if (suspended_ && event.type == Type::Focused)
+    {
+        return;
+    }
+
+    if (event.type == Type::LostFocus || suspended_)
+    {
+        dragging_ = false;
+    }
+
+    // A close request must follow queued edits so the discard check sees them.
+    actions_.emplace_back(event);
 }
 
-auto Input::take([[maybe_unused]] const fungl::Window& window) -> std::vector<Action>
+auto Input::suspended() const -> bool
+{
+    return suspended_;
+}
+
+auto Input::take() -> std::vector<Action>
 {
     drainPastes();
-    auto actions = std::exchange(actions_, {});
-#ifndef __EMSCRIPTEN__
-    using enum fungl::EventKeyboard::Modifiers;
-
-    // Read the clipboard once per paste, outside event dispatch. AltGr can also set Ctrl.
-    for (auto& action : actions)
-    {
-        const auto* pressed = std::get_if<fungl::EventKeyboard>(&action);
-
-        if (pressed != nullptr && pressed->character == U'v' && pressed->modifiers.test({Control, Super}, fungl::FlagMatch::Any)
-            && !pressed->modifiers.test({Alt, AltGr}, fungl::FlagMatch::Any))
-        {
-            action = Paste{.text = window.getClipboardText().value_or("")};
-        }
-    }
-#endif
-    return actions;
+    return std::exchange(actions_, {});
 }
 
 // Report the last action that edited the document or moved the view.
-auto Input::apply(Document& document, View& view, std::span<const Input::Action> actions, std::string_view paste) -> std::string_view
+auto Input::apply(Document& document, View& view, std::span<const Input::Action> actions, std::string_view paste, const Handler& handler)
+    -> std::string_view
 {
     std::string_view operation;
 
     for (const auto& action : actions)
     {
+        if (const auto command = CommandFor(action); command && (!view.composing() || *command == Command::Close))
+        {
+            if (handler)
+            {
+                handler(*command);
+            }
+
+            continue;
+        }
+
         const auto name = Apply(document, view, action, paste);
 
         if (!std::empty(name))

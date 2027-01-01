@@ -11,6 +11,42 @@ auto Controls::setBindings(Bindings bindings) -> void
     device_.reset();
 }
 
+auto Controls::drop(const fungl::EventDrop& event) -> void
+{
+    using enum fungl::EventDrop::Type;
+
+    if (event.type == Began || event.type == Cancelled)
+    {
+        candidate_.reset();
+    }
+    else if (event.type == File && !candidate_)
+    {
+        auto extension = event.path.extension().u8string();
+
+        for (auto& letter : extension)
+        {
+            if (letter >= u8'A' && letter <= u8'Z')
+            {
+                letter = static_cast<char8_t>(letter - u8'A' + u8'a');
+            }
+        }
+
+        if (extension == u8".png")
+        {
+            candidate_ = event.path;
+        }
+    }
+    else if (event.type == Completed && candidate_)
+    {
+        ship_ = std::exchange(candidate_, std::nullopt);
+    }
+}
+
+auto Controls::takeShip() -> std::optional<std::filesystem::path>
+{
+    return std::exchange(ship_, std::nullopt);
+}
+
 auto Controls::loseFocus() -> void
 {
     focused_ = false;

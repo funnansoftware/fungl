@@ -6,6 +6,8 @@ target_sources(${PROJECT_NAME} PRIVATE
     main.cpp
     Benchmark.cpp
     Document.cpp
+    EditorFile.cpp
+    EditorSession.cpp
     Grapheme.cpp
     Input.cpp
     View.cpp
@@ -21,4 +23,8 @@ if(EMSCRIPTEN)
     set(editor_shell "${CMAKE_CURRENT_SOURCE_DIR}/shell.html")
     target_link_options(${PROJECT_NAME} PRIVATE --shell-file "${editor_shell}")
     set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY LINK_DEPENDS "${editor_shell}")
+else()
+    target_sources(${PROJECT_NAME} PRIVATE
+        ../common/FileDialog.cpp
+    )
 endif()

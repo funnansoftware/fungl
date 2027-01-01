@@ -96,6 +96,19 @@ else()
         target_link_libraries(fungl-tests PRIVATE fungl::scene fungl)
     endif()
     target_link_libraries(fungl-tests PRIVATE SDL3::SDL3)
+
+    if(NOT ANDROID)
+        target_sources(fungl-tests PRIVATE PackagedAssets.test.cpp)
+        set(packaged_assets "${test_font}" "${CMAKE_CURRENT_SOURCE_DIR}/assets/FourPixels.png")
+        set(asset_dir "$<TARGET_FILE_DIR:fungl-tests>/fungl-test-assets")
+        set_property(TARGET fungl-tests APPEND PROPERTY LINK_DEPENDS ${packaged_assets})
+        add_custom_command(TARGET fungl-tests POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${asset_dir}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${packaged_assets} "${asset_dir}"
+            VERBATIM
+        )
+    endif()
+
     set(discovery_target fungl-tests)
     set(discovery_timeout 30)
 
@@ -318,13 +331,23 @@ if(TARGET sceneeditor)
     )
 endif()
 
+if(TARGET pixelpainter OR TARGET texteditor)
+    target_link_libraries(${discovery_target} PRIVATE SDL3::SDL3)
+    target_sources(${discovery_target} PRIVATE
+        FileDialog.test.cpp
+        ../example/common/FileDialog.cpp
+    )
+endif()
+
 if(TARGET pixelpainter)
     target_sources(${discovery_target} PRIVATE
         Layout.test.cpp
         Painter.test.cpp
+        PngDialog.test.cpp
         ../example/pixelpainter/Artwork.cpp
         ../example/pixelpainter/Layout.cpp
         ../example/pixelpainter/Painter.cpp
+        ../example/pixelpainter/PngDialog.cpp
         ../example/pixelpainter/Toolbar.cpp
         ../example/pixelpainter/ToolbarInput.cpp
         ../example/pixelpainter/exportPng.cpp
@@ -350,6 +373,9 @@ if(TARGET texteditor)
 
     if(NOT EMSCRIPTEN)
         target_sources(fungl-tests PRIVATE
+            EditorFile.test.cpp
+            ../example/texteditor/EditorFile.cpp
+            ../example/texteditor/EditorSession.cpp
             Input.test.cpp
             ../example/texteditor/Input.cpp
         )

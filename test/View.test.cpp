@@ -229,3 +229,22 @@ UNIT_TEST(View, UnfocusedEditorIgnoresLateCompositionAndOffscreenCancellationKee
     EXPECT_FALSE(view.composing());
     EXPECT_FALSE(view.caretArea(document));
 }
+
+UNIT_TEST(View, DragSelectsWholeGraphemesAndReleasingStopsSelection)
+{
+    Document document{std::format("{}\nlast", SampleLine)};
+    View view{"sample"};
+    view.resize(WindowSize, document);
+    view.press(document, {.x = FirstCell.x + Cell, .y = FirstCell.y});
+    ASSERT_TRUE(view.select(document, {.x = FirstCell.x + (2 * Cell), .y = FirstCell.y}));
+    EXPECT_EQ(document.selectedText(), document.line({.column = 1}, 1));
+    constexpr float pitch = 22;
+    ASSERT_TRUE(view.select(document, {.x = FirstCell.x + Cell, .y = FirstCell.y + pitch}));
+    EXPECT_EQ(document.selectedText(), std::format("{}\nl", document.line({.column = 1}, std::string_view::npos)));
+    view.release();
+    EXPECT_FALSE(view.select(document, FirstCell));
+    document.insert("!");
+    EXPECT_EQ(document.text(), "e\xCC\x81!ast");
+    document.undo();
+    EXPECT_TRUE(document.selected());
+}

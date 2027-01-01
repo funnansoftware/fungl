@@ -132,6 +132,8 @@ UNIT_TEST(Layout, NestedToolbarKeepsArtworkAndHitBoxesAlignedWhileResizing)
         EXPECT_EQ(layout.unit, unit);
         EXPECT_EQ(layout.canvas.bounds(), box(0, 10, 64, 64));
         EXPECT_EQ(layout.preview.bounds(), box(68, 14, 41, 24));
+        EXPECT_EQ(controls.bounds(toolbar->open), box(36, 0, 11, 6));
+        EXPECT_EQ(controls.bounds(toolbar->saveAs), box(49, 0, 11, 6));
         EXPECT_EQ(controls.bounds(toolbar->undo), box(62, 0, 11, 6));
         EXPECT_EQ(controls.bounds(toolbar->clear), box(75, 0, 11, 6));
         EXPECT_EQ(controls.bounds(toolbar->save), box(88, 0, 21, 6));

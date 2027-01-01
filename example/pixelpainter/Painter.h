@@ -3,6 +3,7 @@
 import std;
 import fungl;
 
+#include "../common/FileDialog.h"
 #include "exportPng.h"
 
 struct Layout;
@@ -23,11 +24,13 @@ struct Painter
     std::size_t selected{RedSwatch};
     bool erasing{};
     bool tiledPreview{};
+    bool suspended{};
     std::optional<int> hover;
     std::optional<int> previous;
     fungl::Pixel ink{};
     bool strokeChanged{};
     std::function<std::expected<void, fungl::Error>(const fungl::Image&, Png)> exportPng{ExportPng};
+    std::optional<FileDialog::Mode> dialog;
     Announce announce;
     std::string_view status;
     std::chrono::steady_clock::time_point statusUntil;
@@ -39,6 +42,8 @@ struct Painter
     auto clear() -> void;
     auto undo() -> void;
     auto save() -> void;
+    auto opened(std::expected<fungl::Image, fungl::Error> loaded) -> void;
+    auto finishDialog(std::expected<bool, fungl::Error> result) -> void;
     auto savePreview() -> void;
     auto saveScreenshot(const fungl::Window& window) -> void;
     auto endStroke() -> void;

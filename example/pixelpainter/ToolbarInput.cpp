@@ -17,9 +17,23 @@ namespace
         return (pointer != nullptr && pointer->synthetic) || (finger != nullptr && finger->synthetic);
     }
 
-    auto Shortcut(Painter& painter, Keyboard::Key key) -> void
+    auto UpdateSuspension(Painter& painter, WindowEvent change) -> void
     {
-        switch (key)
+        if (change == WindowEvent::Backgrounding || change == WindowEvent::Backgrounded)
+        {
+            painter.suspended = true;
+        }
+        else if (change == WindowEvent::Resumed)
+        {
+            painter.suspended = false;
+        }
+    }
+
+    auto Shortcut(Painter& painter, const Keyboard& event) -> void
+    {
+        using enum Keyboard::Modifiers;
+
+        switch (event.key)
         {
             case Keyboard::Key::P:
                 painter.erasing = false;
@@ -33,8 +47,19 @@ namespace
             case Keyboard::Key::Z:
                 painter.undo();
                 break;
+            case Keyboard::Key::O:
+                painter.dialog = FileDialog::Mode::Open;
+                break;
             case Keyboard::Key::S:
-                painter.save();
+                if (event.modifiers.test({Control, Super, Shift}, fungl::FlagMatch::Any))
+                {
+                    painter.dialog = FileDialog::Mode::Save;
+                }
+                else
+                {
+                    painter.save();
+                }
+
                 break;
             case Keyboard::Key::V:
                 painter.savePreview();
@@ -129,9 +154,9 @@ auto Toolbar::route(ui::Controls& controls, Painter& painter, const fungl::Event
     -> std::expected<ui::Reply, fungl::Error>
 {
     // Window events still cancel presses and restore focus without an area.
-    if (!hasArea(view) && !std::holds_alternative<fungl::EventWindow>(event))
+    if ((painter.suspended || painter.dialog || !hasArea(view)) && !std::holds_alternative<fungl::EventWindow>(event))
     {
-        return ui::Reply{};
+        return ui::Reply{.handled = painter.suspended};
     }
 
     auto reply = controls.route(event, view);
@@ -145,9 +170,10 @@ auto Toolbar::route(ui::Controls& controls, Painter& painter, const fungl::Event
     if (const auto* window = std::get_if<fungl::EventWindow>(&event))
     {
         const auto change = window->type;
+        UpdateSuspension(painter, change);
 
         if (change == WindowEvent::Resized || change == WindowEvent::LostFocus || change == WindowEvent::Hidden || change == WindowEvent::Minimized
-            || change == WindowEvent::Closed)
+            || change == WindowEvent::Closed || change == WindowEvent::Backgrounding || change == WindowEvent::Backgrounded)
         {
             endStroke(painter);
         }
@@ -192,7 +218,7 @@ auto Toolbar::route(ui::Controls& controls, Painter& painter, const fungl::Event
     {
         if (!stroke)
         {
-            Shortcut(painter, key->key);
+            Shortcut(painter, *key);
         }
         else if (key->key == Keyboard::Key::Escape)
         {
