@@ -234,11 +234,16 @@ auto window = fungl::RenderWindow::create({
 
 - `title` is UTF-8 and defaults to `"fungl"`.
 - `size` is the initial size in window units and defaults to 1280 × 720.
+- `position` sets the initial desktop coordinates. Omit it for system placement.
+- `minimumSize` and `maximumSize` constrain resizing. Zero removes a limit
+  on that axis. Negative or contradictory limits fail window creation.
+- `icon` supplies an optional [image](src/Image.ixx) on supported platforms.
 - `logicalSize` fits a [fixed layout](#moving-the-view).
 - `enableScreenshots` keeps the last presented frame for [window screenshots](#window-screenshots).
 - `flags` defaults to `WindowFlags::Resizable`.
   `WindowFlags::None` gives a fixed-size window and `WindowFlags::Fullscreen`
-  opens a borderless desktop fullscreen window. Setting `flags` replaces the
+  opens a borderless desktop fullscreen window. Use `WindowFlags::Hidden`
+  to keep the window hidden until `show()`. Setting `flags` replaces the
   default. To keep both flags, use
   `.flags = {WindowFlags::Resizable, WindowFlags::Fullscreen}` or call
   `options.flags.set(WindowFlags::Fullscreen)` on the default options.
@@ -255,7 +260,8 @@ A nonpositive `size` or `logicalSize`, or a title containing a null byte,
 fails with `WindowCreationFailed`.
 
 Change an open window with `setTitle()`, `setFullscreen()`,
-`setCursorVisible()`, `setRelativeMouse()`, `setTextInput()`, `setTextInputArea()` and
+`setCursor()`, `setCursorVisible()`, `setMouseCaptured()`,
+`setRelativeMouse()`, `setTextInput()`, `setTextInputArea()` and
 `setClipboardText()`. Each returns `std::expected<void, fungl::Error>`.
 
 ```cpp
@@ -265,9 +271,38 @@ if (auto changed = window->setFullscreen(true); !changed)
 }
 ```
 
-The window system applies a fullscreen request asynchronously and can deny it.
-Cursor visibility is shared across all of the application's windows. Relative mouse
-mode hides the cursor and reports unbounded motion through `EventMouse::delta`.
+Use `setPosition()`, `setSize()`, `setMinimumSize()`, `setMaximumSize()` and
+`setIcon()` to change the corresponding options. Use `show()`, `hide()`,
+`raise()`, `minimize()`, `maximize()` and `restore()` to request state changes.
+These return the same result type. The window system can delay or deny
+requests, including fullscreen. Check [window events](#window-events) and
+query `position()`, `size()`, `minimumSize()`, `maximumSize()`, `hasFocus()`,
+`isVisible()`, `isMinimized()`, `isMaximized()` or `isFullscreen()` for the
+actual state. Hidden and minimized windows both report invisible.
+
+`Window::displays()` returns a snapshot in
+`std::expected<std::vector<fungl::Display>, fungl::Error>`, primary first.
+Each [display](src/Display.ixx) includes its name, desktop bounds, usable
+work area, content scale, desktop mode, current mode and available modes.
+Check the result of `window->displayId()` before matching its value
+against the current IDs. IDs can change across
+sessions. To recover from a disconnected screen, pass a saved client
+rectangle to the primary display's `fit()` and use the resulting position
+and size when reopening the window.
+
+Cursor shape and visibility are shared across windows. Pass a
+[shape](src/CursorShape.ixx) such as `fungl::CursorShape::Text` or
+`fungl::CursorShape::Default` to `setCursor()`, or pass an image and a
+hotspot in whole pixels inside that image. During a drag, a window with
+both mouse and keyboard focus can request mouse events beyond its edges
+with `setMouseCaptured(true)` in absolute mode.
+`isMouseCaptured()` tracks explicit capture. The platform can also capture
+ordinary drags automatically. Release with `setMouseCaptured(false)`.
+Releasing the last button, losing focus, hiding, minimizing, going into
+the background, enabling relative mode or closing also ends capture.
+Relative mode hides the cursor and reports unbounded motion through
+`EventMouse::delta`.
+
 `setTextInput(true)` starts delivering [text events](#input-events) and shows
 the on-screen keyboard on touch devices. `setTextInput(false)` stops both
 and clears the text input area.
@@ -381,6 +416,16 @@ particular window. Events queued by a typed handler wait until the next
   or zero if it produces none. Use it for shortcuts and key labels.
   Non-Latin layouts report Latin letters, a French number row reports
   digits, and browsers report the modified character.
+  `key.shortcutLabel()` formats a UTF-8 label using that character or the
+  physical key name when unavailable. It includes modifiers such as Ctrl,
+  Shift and Cmd (Super outside Apple platforms) and omits locks. Use
+  `EventText` for insertion.
+- [EventDrop](src/EventDrop.ixx) reports a drag to its target window.
+  Between `Began` and `Completed`, handle `Moved`, `File` and `Text` in
+  delivery order. `position` uses window units. Files carry an owned
+  filesystem `path` and text carries an owned UTF-8 `text`. A drag that
+  ends without either payload reports `Cancelled`. Browser files may
+  arrive asynchronously. Include `EventDrop` in exhaustive event visitors.
 - [EventText](src/EventText.ixx) carries committed UTF-8 `text` with the
   keyboard layout and any input method applied. It is off by default. Call
   `setTextInput(true)` to receive it, which shows the on-screen keyboard on
@@ -818,6 +863,9 @@ arrival order with input.
 
 - `Closed` is a close request.
 - `Resized` means `size()` changed.
+- `Moved` reports a position change. `DisplayChanged` identifies a move to
+  another display. On `DisplaysChanged`, refresh the list and work areas
+  for all windows.
 - `Focused` and `LostFocus` report keyboard focus. See [held controls after focus changes](#held-controls-after-focus-changes).
 - `RedrawRequested` asks for a frame during a [live resize](#rendering).
 - `Minimized` and `Maximized` follow the window's state. `Restored` brings it back from either.
@@ -825,6 +873,12 @@ arrival order with input.
 - `EnteredFullscreen` and `LeftFullscreen` report fullscreen changes.
 - `ScaleChanged` means `displayScale()` changed. `pixelDensity()` may have changed with it.
 - `SafeAreaChanged` means `safeArea()` changed.
+- `Backgrounding`, `Backgrounded`, `Resuming` and `Resumed` report
+  application transitions to every window on platforms that send them.
+  Held input is cleared. Pause audio and simulation, skip drawing in the
+  background and reset elapsed time on resume. See [Meteor Courier](example/meteorcourier/main.cpp).
+  Events run when the application pumps the queue. A device can suspend
+  the process before then, so save important changes as you go.
 
 The events carry no payload, so ask the window for its new state. A handler that
 accepts `EventWindow` must still call `close()` on `Closed`.
@@ -1628,6 +1682,9 @@ Create, update and release textures on the main thread, including the last
 sprite or draw list that holds a copy.
 
 ### Background asset loading
+
+For paths that work from any launch directory, see
+[packaged assets and per-user settings](docs/asset-locations.md).
 
 Use [`fungl::AssetLoader`](src/AssetLoader.ixx) to read a regular file while the
 game keeps drawing. Each native loader owns one worker. It opens the file,

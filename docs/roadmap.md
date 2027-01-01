@@ -21,6 +21,11 @@ and [IME candidate placement](#text-composition-and-caret-placement) across disp
 | [4. Application readiness](#4-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [5. Ecosystem and release](#5-ecosystem-and-release) | Integration, packaging, API docs and platform validation | Standalone consumers |
 
+**Application readiness** — The [remaining checks](#4-application-readiness)
+are IME placement during macOS zoom, mixed-density displays and device
+suspension. The [game readiness PR](https://github.com/funnansoftware/fungl/pull/82)
+tracks the desktop and browser accessibility checks separately.
+
 These are proposed milestones. They can proceed independently. As work
 lands, check off the item, link the merged PR and update the starting point.
 The public modules are `fungl`, `fungl.assets`, `fungl.audio`, `fungl.scene`, `fungl.ui`
@@ -67,10 +72,10 @@ the pinned `emsdk` submodule.
 
 | Area | Current behavior and starting files |
 | --- | --- |
-| Windows | [`RenderWindow`](../src/RenderWindow.ixx), also called `Window`, supports multiple windows, logical sizing, resizable and fullscreen flags, title changes, presentation modes, scale and safe-area queries, state notifications and live redraws. |
+| Windows | [`RenderWindow`](../src/RenderWindow.ixx), also called `Window`, supports multiple windows, [placement and size limits](../README.md#window-options), icons, visibility, fullscreen, display snapshots, logical sizing, presentation modes, scale and safe-area queries, state notifications and live redraws. |
 | Events | [Polling, timed or indefinite waits and thread-safe wakeups](../README.md#waiting-for-events) share one pump. [`NativeEvent`](../src/NativeEvent.ixx) lets a library inspect otherwise unrecognized events inside a fallback callback. |
 | Assets | [`AssetLoader`](../README.md#background-asset-loading) reads one file at a time. The optional [asset cache](../README.md#asset-caching-and-reload) shares images, textures and fonts and supports explicit reload. |
-| Input | [`InputState`](../src/InputState.ixx) provides single-control and list queries for held, pressed and released keys and buttons, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. |
+| Input | [`InputState`](../src/InputState.ixx) reports held, pressed and released controls, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. Applications can choose cursors, capture drags, label shortcuts and handle [file and text drops](../src/EventDrop.ixx). |
 | Gamepads | Device IDs, [names and capabilities](../src/GamepadInfo.ixx), [timed rumble](../README.md#gamepad-rumble), connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
 | Audio | Optional [sound effects](../README.md#sound-effects), [WAV streaming](../README.md#streaming-music), independent playback controls, offline stereo mixing and concurrent [microphone capture](../README.md#microphone-capture). |
 | Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), [IME composition](../src/EventTextEditing.ixx), caret placement, text input toggling, clipboard text, built-in bitmap text, loadable fonts, editable multiline [labels](../src/Text.ixx) and [layout queries](../README.md#text-layout-and-hit-testing). |
@@ -252,8 +257,8 @@ features needed for [UI and layout](#2-ui-and-layout).
    [Layout tests](../test/InstrumentPanel.test.cpp) cover focus, overlapping
    frames and changes in orientation. [Metal and WebGPU tests](../test/InstrumentPanelRendering.test.cpp)
    compare the pixels restored when a covered portal returns to the front.
-   [Capture beyond the window](#desktop-windows-and-application-input) remains
-   a separate windowing task.
+   Applications can now request [capture beyond the window](#desktop-windows-and-application-input)
+   for a drag.
 8. [x] **[Save portal layouts](https://github.com/funnansoftware/fungl/pull/75).**
    Restore dock assignments, relative positions, sizes and stacking order
    from [per-user storage](#files-and-storage). [Layout tests](../test/InstrumentPanel.test.cpp)
@@ -453,9 +458,10 @@ features needed for [UI and layout](#2-ui-and-layout).
 
 ## 4. Application readiness
 
-Start with [Text Editor](../example/README.md#text-editor). Next, use a
+[Text Editor](../example/README.md#text-editor) now uses a
 [single proportional layout](text-layout-plan.md#1-give-proportional-text-one-layout)
-for drawing, clicks, selection and the caret.
+with a loaded font. The remaining checks cover an open macOS candidate
+list during zoom, mixed-density displays and suspension on a device.
 
 ### Text composition and caret placement
 
@@ -490,7 +496,9 @@ text exactly once. Canceling leaves the document unchanged.
 - [ ] Keep an open candidate list near the caret when zooming the macOS
   window. With Japanese conversion active, Cocoa reported the new caret
   position but the list stayed at its original screen position, even
-  after cycling candidates. Preserve the uncommitted preview while fixing it.
+  after cycling candidates. With Hiragino Sans at 2×, the reported caret
+  moved from (664, 204) to (569, 177) in screen points. The list stayed
+  at (666, 211). Preserve the uncommitted preview while fixing it.
 - [ ] Repeat the live candidate check after moving between displays with
   different densities. The automated placement checks cover scale
   notifications without a physical display change.
@@ -510,12 +518,18 @@ text exactly once. Canceling leaves the document unchanged.
   with sample fonts and checks for Latin, Japanese, Devanagari, Arabic
   and Hebrew. Implementation remains future work. See the
   [current text limitations](../README.md#measurement-and-errors).
-- [ ] Use a proportional font and exercise selection, undo, redo, open, save
-  and unsaved changes in the example. Keep document history and editing
-  commands in the application.
-  Rerun the [large-document benchmark](../example/README.md#repeatable-benchmark)
-  after these changes and compare it with the
-  [100,000-line baseline](../example/README.md#large-document-baseline).
+- [x] Use a proportional font for [selection and composition](../test/Input.test.cpp).
+  With Helvetica on macOS, the widths of W and i were 16 and 3 pixels.
+  Clicking and dragging respected those advances and whole graphemes.
+  [Document](../test/Document.test.cpp) owns history and the saved revision.
+  [File tests](../test/EditorFile.test.cpp) cover save failures, lines wider
+  than the GPU texture limit, control bytes, queued edits and close
+  confirmation. In Chrome, open, select, paste, undo, redo and
+  both discard choices worked. The downloaded bytes preserved the UTF-8
+  byte order mark and mixed line endings.
+- [x] Rerun the [100,000-line benchmark](../example/README.md#large-document-baseline)
+  on Metal with the bitmap font and Arial. See the
+  [comparison](../example/README.md#macos-editing-costs).
 - [x] Let [Text Editor](../example/texteditor/main.cpp) sleep between
   [caret blinks](../test/View.test.cpp). [Input tests](../test/Input.test.cpp)
   cover queued edits, redraw and close. On Chrome with WebGPU, the editor
@@ -531,44 +545,58 @@ text exactly once. Canceling leaves the document unchanged.
   writes. [Format tests](../test/LayoutSettings.test.cpp) reject invalid
   placements and unknown versions. Verified restart from a different working
   directory on macOS and page reloads in landscape and portrait on WebGPU.
-- [ ] **Asset and save locations.** Provide a recipe for finding packaged
-  assets and writable per-user settings outside the working directory.
-  Reuse byte-based [image](../src/Image.ixx) and [font](../src/Font.ixx) loading.
-  Check packaged asset loading when launched from a different directory.
-- [ ] **Open, save and paste.** Decide where native file dialogs and browser
-  adapters belong. Add open and save dialogs to Pixel Painter. Reuse
-  [PNG export](../example/pixelpainter/exportPng.cpp),
-  [file selection](../example/meteorcourier/main.cpp) and the
-  [editor paste queue](../example/texteditor/Input.cpp). Distinguish user
-  cancellation from failure. Test late results after the owner closes.
+- [x] **Asset and save locations.** Follow the [packaging recipe](asset-locations.md).
+  The [desktop test](../test/PackagedAssets.test.cpp) loaded a staged PNG
+  and font by bytes from an unrelated working directory and checked a
+  missing asset.
+- [x] **Open, save and paste.** Keep [desktop dialogs](../example/common/FileDialog.cpp)
+  and browser adapters in the examples. [Tests](../test/FileDialog.test.cpp)
+  cover cancellation, failure, retry and late callbacks after close.
+  [Pixel Painter](../test/PngDialog.test.cpp) saved and reopened a 16×16 PNG
+  using the macOS pickers. Canceling returned to the canvas. In Chrome,
+  simulated picker results exercised the WebGPU app, including cancellation,
+  retry and all 256 pixels. Text Editor queues browser paste with edits.
+  When integrating [PR #82](https://github.com/funnansoftware/fungl/pull/82),
+  update its browser test to tab through **Open PNG** and **Save PNG as**
+  before **Clear**. The 260 × 180 view now has 26 enabled buttons.
 
 ### Desktop windows and application input
 
-- [ ] **Window management.** Extend [window options](../src/WindowOptions.ixx)
-  and [window operations](../src/RenderWindow.cpp) with window icons,
-  runtime size and position, minimum and maximum size, show, hide, raise,
-  minimize, maximize and restore. Add queries for current focus, visibility
-  and fullscreen state. Test
-  closed windows and requests the window manager delays or rejects.
-- [ ] **Displays.** Enumerate displays, work areas, scales and modes. Report
-  moves and display changes through [window events](../src/EventWindow.ixx).
-  Move a window between mixed-density screens and unplug one. Verify that
-  saved placement can be restored inside a usable work area.
-- [ ] **Pointer control.** Add standard cursor shapes, custom images with
-  hotspots, and drag capture beyond the window edge. Test release outside,
-  focus loss, relative mode and closing the capturing window. Keep cursor
-  visibility and capture semantics clear across windows.
-- [ ] **File and text drops.** Deliver ordered, owned payloads to the target
-  window. Test multiple files, non-ASCII paths, cancellation and a target
-  closed before dispatch. Demonstrate dropping a PNG onto
-  [Meteor Courier](../example/meteorcourier/main.cpp).
-- [ ] **Keyboard shortcuts.** Build layout-aware shortcut labels on top of
-  existing physical keys, characters and modifiers. Keep text entry separate.
-  Test non-US layouts, modifier changes, repeats and composition using
-  [keyboard events](../src/EventKeyboard.ixx).
-- [ ] **Application lifecycle.** Add background, suspend and resume handling
-  where supported. Check held input, simulation time, audio, pending saves
-  and rendering after a long suspension. Verify these on an actual device.
+- [x] **Window management.** [Window options](../src/WindowOptions.ixx) and
+  [runtime controls](../src/WindowManagement.cpp) cover icons, placement,
+  size limits, visibility, focus, fullscreen and window state changes.
+  [Tests](../test/WindowManagement.test.cpp) query the observed state after
+  requests and include invalid requests and closed windows.
+- [x] **Display enumeration and placement.** [Snapshot](../src/Display.ixx)
+  display bounds, work areas, scales and modes. Receive move and display
+  [notifications](../test/EventWindow.test.cpp). [Placement tests](../test/Display.test.cpp)
+  fit an oversized saved rectangle even with a negative desktop origin.
+- [ ] Move between physical displays with different densities. Unplug one
+  and reopen a window on the remaining display. Check the client area fits
+  and both the scale and the display list update.
+- [x] **Pointer control.** [Cursor tests](../test/Cursor.test.cpp) cover
+  standard and custom cursors, hotspots, focus requirements and shared
+  state. [Capture tests](../test/CursorCapture.test.cpp) inject outside
+  releases, delayed focus loss, relative mode and close across windows.
+- [x] **File and text drops.** [Drop tests](../test/EventDrop.test.cpp) cover
+  payload ownership, multiple files, UTF-8 paths, cancellation and close.
+  Dropping `船.PnG` on [Meteor Courier](../example/meteorcourier/main.cpp)
+  in Chrome changed the rendered ship to the supplied color.
+- [x] **Keyboard shortcuts.** [Label tests](../test/ShortcutLabel.test.cpp)
+  use the character and modifiers captured at the time of the event,
+  including layout changes and repeats. [Composition](../test/Input.test.cpp)
+  keeps IME navigation separate from editor commands.
+- [x] **Application lifecycle.** [Window tests](../test/EventWindow.test.cpp)
+  inject ordered transitions across two windows and check held input and
+  rendering after resume. [Meteor Courier](../test/Simulation.test.cpp)
+  skips an hour of simulated suspension and [stops effects](../test/Effects.test.cpp)
+  using dummy audio. [Text Editor](../test/EditorFile.test.cpp) finishes a
+  pending save while drawing is paused. [Pixel Painter](../test/Painter.test.cpp)
+  keeps its dialog pending until the foreground returns.
+- [ ] Repeat the lifecycle checks on a device that suspends the process.
+  Start a save, hold input and background the app during playback. After
+  a long pause check the saved bytes, input, audio, first frame and clock.
+  A queued lifecycle callback may run only after the process wakes.
 
 ## 5. Ecosystem and release
 

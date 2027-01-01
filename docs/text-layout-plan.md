@@ -7,17 +7,19 @@ labels. Keep document edits, history and keyboard commands in the example.
 
 ## 1. Give proportional text one layout
 
-Today [View](../example/texteditor/View.cpp) draws non-ASCII clusters over a
-fixed grid. Start by laying out a complete visible document line with one
-proportional font. Clip and scroll the result in window units. Measuring
-only the visible substring loses context for kerning and joining.
+With `--font`, [View](../example/texteditor/View.cpp) now measures each
+visible line in full before scrolling and clipping it in window units.
+It rasterizes the visible graphemes and their immediate neighbors so a
+long line can exceed the GPU texture width. The default bitmap view
+retains its fixed grid.
 
-Keep [Document](../example/texteditor/Document.h) positions in extended
-grapheme clusters. Build a table of UTF-8 byte offsets and Unicode code-point
-offsets at each [grapheme boundary](../example/texteditor/Grapheme.cpp).
-Use it to translate between document columns and [TextLayout](../src/TextLayout.ixx)
-queries. Preserve the original bytes when saving. Drawing, clicks, selection
-and caret placement must all use the same layout snapshot.
+[Document](../example/texteditor/Document.h) keeps positions in extended
+grapheme clusters. The view translates [grapheme boundaries](../example/texteditor/Grapheme.cpp)
+to code-point offsets for [TextLayout](../src/TextLayout.ixx) queries.
+Drawing, clicks, selection, the caret and IME previews use the same advances.
+[Tests](../test/Input.test.cpp) cover proportional hit testing and composition.
+Preserve this mapping and [byte-preserving saves](../test/EditorFile.test.cpp)
+as the layout gains support for multiple fonts and scripts.
 
 ## 2. Resolve fonts and shape runs
 
