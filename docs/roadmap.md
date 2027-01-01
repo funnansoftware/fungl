@@ -21,8 +21,9 @@ and [IME candidate placement](#text-composition-and-caret-placement) across disp
 | [4. Application readiness](#4-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [5. Ecosystem and release](#5-ecosystem-and-release) | Integration, packaging, API docs and platform validation | Standalone consumers |
 
-**Application readiness** — The [remaining checks](#4-application-readiness)
-are IME placement during macOS zoom, mixed-density displays and device
+**Application readiness** — The [Windows checks](#windows-application-checks)
+covered the editors, file pickers and display scaling. The [remaining checks](#4-application-readiness)
+include IME placement during macOS zoom, display changes and device
 suspension. The [game readiness PR](https://github.com/funnansoftware/fungl/pull/82)
 tracks the desktop and browser accessibility checks separately.
 
@@ -460,8 +461,53 @@ features needed for [UI and layout](#2-ui-and-layout).
 
 [Text Editor](../example/README.md#text-editor) now uses a
 [single proportional layout](text-layout-plan.md#1-give-proportional-text-one-layout)
-with a loaded font. The remaining checks cover an open macOS candidate
-list during zoom, mixed-density displays and suspension on a device.
+with a loaded font. The [Windows checks](#windows-application-checks)
+covered native pickers and moves across four displays.
+
+### Windows application checks
+
+The January 1, 2027 run used `56ad18c` (`4b14171` plus the
+[MSVC test fix](../test/Update.test.cpp)), Windows 11 Pro 26H2
+(build 26300.10251), MSVC 19.51.36257 and SDL 3.5.3. Both static and shared
+Release builds passed the [packaged asset check](asset-locations.md#verify-from-another-directory)
+from empty working directories.
+
+| CTest suite | Passed | Skipped | Failed |
+| --- | ---: | ---: | ---: |
+| `windows-release-unit` | 551 | 0 | 0 |
+| `windows-shared-release-unit` | 513 | 0 | 0 |
+| `windows-debug-unit` | 546 | 5 | 0 |
+| `windows-release-gpu` on Direct3D 12, first run | 345 | 0 | 1 |
+| `windows-release-gpu` on Vulkan, first run | 345 | 0 | 1 |
+| Desktop tests on Direct3D 12 after unlock | 42 | 0 | 0 |
+| Desktop tests on Vulkan after unlock | 42 | 0 | 0 |
+
+Five allocation tests skipped in Debug because the standard library
+allocated memory in `noexcept` container constructors. All five passed
+in the static Release build.
+
+With `SDL_GPU_DRIVER` set to `direct3d12` and then `vulkan`, SDL reported
+the Radeon RX 9070 XT with drivers 32.0.32031.5009 and AMD 26.12.1 (LLPC)
+respectively. Both runs passed the editor, window management, display,
+cursor capture, drop and lifecycle tests. The only failure on each
+backend was [`GPU_Window.RoundTripsClipboardText`](../test/Window.test.cpp).
+SDL could not open the clipboard for the first write, including in
+isolation. After unlocking the desktop, the test passed three times
+in a row on each driver. It also passed in the 42-test reruns alongside
+the editor, window, cursor, display, text event and drop tests.
+
+In [Text Editor](../example/README.md#text-editor) on Direct3D 12, the
+Windows picker reopened `東京 sample.txt` after an edit, undo, redo and
+save. All 49 bytes matched, including the UTF-8 byte order mark and
+mixed CRLF and LF endings. MS Gothic displayed Japanese text in the
+document, but the bitmap header showed `??` for `東京`. The desktop had
+only US English input, so live Japanese candidate placement remains
+unverified on Windows.
+
+In [Pixel Painter](../example/README.md#pixel-painter) on Vulkan, saving
+`船.png` and reopening it through the Windows pickers restored all 256
+pixels, including transparency. Canceling Open kept a one-pixel edit.
+Undo after opening the original restored that same edit.
 
 ### Text composition and caret placement
 
@@ -528,8 +574,8 @@ text exactly once. Canceling leaves the document unchanged.
   both discard choices worked. The downloaded bytes preserved the UTF-8
   byte order mark and mixed line endings.
 - [x] Rerun the [100,000-line benchmark](../example/README.md#large-document-baseline)
-  on Metal with the bitmap font and Arial. See the
-  [comparison](../example/README.md#macos-editing-costs).
+  with the bitmap font and Arial on [Metal](../example/README.md#macos-editing-costs)
+  and [Direct3D 12 and Vulkan](../example/README.md#windows-editing-costs).
 - [x] Let [Text Editor](../example/texteditor/main.cpp) sleep between
   [caret blinks](../test/View.test.cpp). [Input tests](../test/Input.test.cpp)
   cover queued edits, redraw and close. On Chrome with WebGPU, the editor
@@ -571,9 +617,19 @@ text exactly once. Canceling leaves the document unchanged.
   display bounds, work areas, scales and modes. Receive move and display
   [notifications](../test/EventWindow.test.cpp). [Placement tests](../test/Display.test.cpp)
   fit an oversized saved rectangle even with a negative desktop origin.
-- [ ] Move between physical displays with different densities. Unplug one
-  and reopen a window on the remaining display. Check the client area fits
-  and both the scale and the display list update.
+- [x] Move between displays with different Windows scaling. On Direct3D 12
+  and Vulkan, a temporary test moved a 640 × 360 window across four
+  displays and back to the primary, first hidden and then visible.
+  The client area stayed inside each work area. `DisplayChanged` followed
+  each crossing. `ScaleChanged` tracked 1× → 1.5× → 1× while pixel density
+  stayed at 1. The display IDs changed between the initial query and
+  window creation. A fresh snapshot matched the window's display IDs.
+  On the first move to 1.5×, the client origin landed 3 units right and
+  14 down from the request. The move back to 1× had the opposite offset.
+  Repeating `setPosition()` on the destination display matched the request.
+- [ ] Repeat with a change in pixel density. Unplug a display and reopen
+  a window on a remaining display. Check the client area fits and both
+  the scale and the display list update.
 - [x] **Pointer control.** [Cursor tests](../test/Cursor.test.cpp) cover
   standard and custom cursors, hotspots, focus requirements and shared
   state. [Capture tests](../test/CursorCapture.test.cpp) inject outside

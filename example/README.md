@@ -496,6 +496,37 @@ taking the median of each reported statistic across the three runs.
 | Paste 1,000 lines | 0.340 / 0.569 | 4.160 / 4.320 | 0.470 / 0.579 | 4.146 / 4.330 |
 | Scroll up three lines | 0.083 / 0.112 | 4.153 / 4.317 | 0.106 / 0.112 | 4.155 / 4.305 |
 
+#### Windows editing costs
+
+The [Windows baseline](#large-document-baseline) was repeated at `56ad18c`
+with the built-in bitmap font and Arial on a Ryzen 9 9950X3D and
+Radeon RX 9070 XT. The static Release build used MSVC 19.51.36257.
+These measurements come from the unlocked desktop at 1280 × 720.
+Each round ran the bitmap font on Direct3D 12 and Vulkan, then Arial on
+the same two drivers. To select Arial, add `--font "$env:WINDIR\Fonts\arial.ttf"`
+after `--benchmark`.
+
+Each cell shows **median / p95 in milliseconds per frame** for 40 samples
+per operation, taking the median of each statistic across three runs.
+
+| Driver | Operation | Bitmap CPU | Bitmap incl. display | Arial CPU | Arial incl. display |
+| --- | --- | ---: | ---: | ---: | ---: |
+| D3D12 | Type | 0.057 / 0.107 | 4.154 / 4.332 | 0.067 / 0.120 | 4.141 / 4.906 |
+| D3D12 | Backspace | 0.053 / 0.105 | 4.157 / 4.295 | 0.061 / 0.093 | 4.154 / 4.343 |
+| D3D12 | Delete | 0.032 / 0.062 | 4.157 / 4.497 | 0.036 / 0.062 | 4.153 / 4.490 |
+| D3D12 | Paste 1,000 lines | 0.258 / 0.417 | 4.164 / 4.308 | 0.507 / 0.721 | 4.154 / 4.341 |
+| D3D12 | Scroll up three lines | 0.067 / 0.129 | 4.165 / 4.321 | 0.332 / 0.501 | 4.151 / 4.515 |
+| Vulkan | Type | 0.055 / 0.105 | 4.145 / 4.413 | 0.072 / 0.129 | 4.156 / 4.557 |
+| Vulkan | Backspace | 0.064 / 0.117 | 4.144 / 4.470 | 0.065 / 0.125 | 4.151 / 4.400 |
+| Vulkan | Delete | 0.039 / 0.067 | 4.149 / 4.442 | 0.039 / 0.073 | 4.135 / 4.481 |
+| Vulkan | Paste 1,000 lines | 0.316 / 0.493 | 4.177 / 4.395 | 0.573 / 0.895 | 4.164 / 4.504 |
+| Vulkan | Scroll up three lines | 0.079 / 0.134 | 4.160 / 4.405 | 0.365 / 0.652 | 4.160 / 4.464 |
+
+Pasting 1,000 lines still took the most CPU time on both drivers. With
+Arial, scrolling took about five times as much median CPU time as with
+the bitmap font. Median frame times including display stayed between
+4.135 and 4.177 ms across all operations.
+
 #### macOS editing costs
 
 On an Apple M4 with Metal, alternate the following commands three times
