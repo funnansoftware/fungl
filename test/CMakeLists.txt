@@ -66,7 +66,10 @@ else()
     # The native event tests create multiple windows and inject SDL events.
     target_sources(fungl-tests PRIVATE
         AudioDevice.test.cpp
+        Cursor.test.cpp
         CurveRendering.test.cpp
+        Display.test.cpp
+        EventDrop.test.cpp
         EventGamepad.test.cpp
         EventKeyboard.test.cpp
         EventMouse.test.cpp
@@ -81,6 +84,7 @@ else()
         Sprite.test.cpp
         StrokeRendering.test.cpp
         Window.test.cpp
+        WindowManagement.test.cpp
         support/CopyOnlyHandler.cpp
         support/InputWindow.cpp
         support/RecordCount.cpp
@@ -105,7 +109,7 @@ else()
         target_sources(fungl PRIVATE support/WindowTestAccess.cpp)
         target_sources(fungl-tests PRIVATE BlendModeRendering.test.cpp RenderTextureRendering.test.cpp SceneRendering.test.cpp
             ui/ControlsRendering.test.cpp
-            ShaderRendering.test.cpp TextRendering.test.cpp TextureRendering.test.cpp ViewMapping.test.cpp WindowPresentation.test.cpp)
+            ShaderRendering.test.cpp TextRendering.test.cpp TextureRendering.test.cpp ViewMapping.test.cpp CursorCapture.test.cpp WindowPresentation.test.cpp)
 
         # Collect timings on demand, outside the pass/fail test suite.
         if(NOT CMAKE_CROSSCOMPILING)
@@ -224,6 +228,7 @@ target_sources(${discovery_target} PRIVATE
     RenderList.test.cpp
     RenderTexture.test.cpp
     Scene.test.cpp
+    ShortcutLabel.test.cpp
     Sound.test.cpp
     SpriteAnimation.test.cpp
     Stroke.test.cpp

@@ -187,6 +187,22 @@ namespace fungl::detail
         }
     }
 
+    [[nodiscard]] extern auto PhysicalKeyName(EventKeyboard::Key key) -> std::string_view
+    {
+        if (key != EventKeyboard::Key::Unknown)
+        {
+            for (const auto [code, mapped] : std::views::zip(std::views::iota(0), KeyboardKeys))
+            {
+                if (key == mapped)
+                {
+                    return SDL_GetScancodeName(static_cast<SDL_Scancode>(code));
+                }
+            }
+        }
+
+        return "Unknown";
+    }
+
     extern auto ReadKeys(InputState& input, std::span<const bool> keys) -> void
     {
         for (const auto [down, key] : std::views::zip(keys, KeyboardKeys))

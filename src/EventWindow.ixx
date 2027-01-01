@@ -25,7 +25,16 @@ export namespace fungl
             // displayScale() changed. pixelDensity() may have changed with it.
             ScaleChanged,
             // safeArea() changed.
-            SafeAreaChanged
+            SafeAreaChanged,
+            Moved,
+            DisplayChanged,
+            // Refresh the list of displays, their modes and usable bounds.
+            DisplaysChanged,
+            // Application lifecycle transitions apply to every open window.
+            Backgrounding,
+            Backgrounded,
+            Resuming,
+            Resumed
         };
 
         Type type{Type::Unknown};

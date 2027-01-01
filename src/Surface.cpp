@@ -17,6 +17,7 @@ import :resolved_state;
 import :sdl_error;
 import :shader_program;
 import :render_window;
+import :video;
 import :window_frames;
 
 namespace fungl::detail
@@ -45,6 +46,7 @@ namespace fungl::detail
     {
         Event event;
         std::shared_ptr<const InputState> held;
+        bool releasedCapture{};
     };
 
     // NOLINTNEXTLINE(misc-use-internal-linkage)
@@ -75,6 +77,9 @@ namespace fungl
         // When display() last finished.
         std::chrono::steady_clock::time_point displayed;
         SDL_GPUPresentMode presentMode{SDL_GPU_PRESENTMODE_VSYNC};
+        bool dropHasPayload{};
+        std::atomic<bool> suspended{false};
+        std::atomic<bool> missedLifecycle{false};
         bool watching{};
         bool redrawing{};
 
@@ -89,6 +94,7 @@ namespace fungl
             if (watching)
             {
                 SDL_RemoveEventWatch(watch, this);
+                std::ignore = releaseCapture();
                 context->windows.erase(id);
 
                 if (context->focused == id)
@@ -110,6 +116,43 @@ namespace fungl
         auto operator=(Surface&&) -> Surface& = delete;
 
         [[nodiscard]] auto dispatchEvent(const Event& event) -> std::expected<void, Error>;
+
+        [[nodiscard]] auto releaseCapture() const noexcept -> bool
+        {
+            if (context->captureOwner != id)
+            {
+                return true;
+            }
+
+            context->captureOwner = 0;
+            return SDL_CaptureMouse(false);
+        }
+
+        [[nodiscard]] auto endsCapture(const Event& event) const noexcept -> bool
+        {
+            if (const auto* state = std::get_if<EventWindow>(&event))
+            {
+                using enum EventWindow::Type;
+                return state->type == LostFocus || state->type == Backgrounding || state->type == Backgrounded || state->type == Hidden
+                       || state->type == Minimized;
+            }
+
+            const auto* mouse = std::get_if<EventMouse>(&event);
+            return mouse != nullptr && mouse->type == EventMouse::Type::ButtonReleased && std::empty(input.mouseButtonsHeld());
+        }
+
+        auto enqueue(const Event& event) -> void
+        {
+            // A different window may pump a focus loss long before this window dispatches it.
+            // Release now, once. Mouse releases need the button state at dispatch instead.
+            auto& queued = events.emplace_back(event);
+
+            if (context->captureOwner == id && std::holds_alternative<EventWindow>(event) && endsCapture(event))
+            {
+                queued.releasedCapture = true;
+                std::ignore = releaseCapture();
+            }
+        }
 
         [[nodiscard]] auto size() -> std::expected<Size, Error>
         {
@@ -215,6 +258,19 @@ namespace fungl
 
         static auto SDLCALL watch(void* userdata, SDL_Event* event) noexcept -> bool
         {
+            if (event->type >= SDL_EVENT_WILL_ENTER_BACKGROUND && event->type <= SDL_EVENT_DID_ENTER_FOREGROUND)
+            {
+                auto& owner = *static_cast<Surface*>(userdata);
+                owner.suspended = event->type != SDL_EVENT_DID_ENTER_FOREGROUND;
+
+                if (!detail::Video::postLifecycle(owner.id, *event))
+                {
+                    owner.missedLifecycle = true;
+                }
+
+                return true;
+            }
+
             if (event->type == SDL_EVENT_WINDOW_FOCUS_GAINED && SDL_IsMainThread())
             {
                 static_cast<Surface*>(userdata)->captureFocus(event->window);
@@ -229,7 +285,7 @@ namespace fungl
 
             auto* const target = static_cast<Surface*>(userdata);
 
-            if (event->window.windowID != target->id || target->redrawing || target->closeRequested || !target->redrawResult)
+            if (event->window.windowID != target->id || target->suspended || target->redrawing || target->closeRequested || !target->redrawResult)
             {
                 return true;
             }

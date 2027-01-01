@@ -3,6 +3,8 @@ export module fungl:window_options;
 import std;
 export import :enum_flags;
 import :gamepad_dead_zones;
+import :image;
+import :point;
 import :size;
 export import :window_flags;
 
@@ -27,5 +29,11 @@ export namespace fungl
         bool restoreHeldInput{};
         // Keep the last presented frame on the GPU for RenderWindow::capture().
         bool enableScreenshots{};
+        // Desktop coordinates. Leave unset for the platform's default placement.
+        std::optional<Point> position = std::nullopt;
+        // Zero removes a limit on that axis.
+        Size minimumSize{};
+        Size maximumSize{};
+        std::optional<Image> icon = std::nullopt;
     };
 }

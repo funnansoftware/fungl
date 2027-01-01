@@ -179,5 +179,8 @@ export namespace fungl
         Key key{Key::Unknown};
         EnumFlags<Modifiers> modifiers{Modifiers::None};
         bool repeat{};
+
+        // Format this event's layout and modifier snapshot, independent of text entry.
+        [[nodiscard]] auto shortcutLabel() const -> std::string;
     };
 }

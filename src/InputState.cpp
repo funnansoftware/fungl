@@ -200,7 +200,10 @@ namespace fungl
         {
             handleGamepad(*gamepadEvent);
         }
-        else if (const auto* window = std::get_if<EventWindow>(&event); window != nullptr && window->type == EventWindow::Type::LostFocus)
+        else if (const auto* window = std::get_if<EventWindow>(&event);
+                 window != nullptr
+                 && (window->type == EventWindow::Type::LostFocus || window->type == EventWindow::Type::Backgrounding
+                     || window->type == EventWindow::Type::Backgrounded || window->type == EventWindow::Type::Resumed))
         {
             keyboard_ = {};
             mouse_ = {};
