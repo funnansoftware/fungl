@@ -20,7 +20,7 @@ namespace fungl
         detail::File stream;
         using Handle = std::unique_ptr<TTF_Font, detail::SDLDeleter<TTF_CloseFont>>;
         Handle handle;
-        Handle scaled;
+        std::array<Handle, 2> scaled;
         bool initialized{};
 
         Face() = default;
@@ -35,7 +35,7 @@ namespace fungl
         {
             if (initialized)
             {
-                scaled.reset();
+                scaled = {};
                 handle.reset();
                 TTF_Quit();
             }

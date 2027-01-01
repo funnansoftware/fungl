@@ -74,6 +74,52 @@ UNIT_TEST_F(DrawList, IgnoresRectanglesWithNonPositiveDimensions)
     EXPECT_TRUE(std::empty(list_.triangles()));
 }
 
+UNIT_TEST_F(DrawList, ComposesLocalTransformsAndRestoresTheOuterDrawing)
+{
+    struct Nested
+    {
+        fungl::Rectangle box;
+
+        auto draw(fungl::DrawList& list) const -> void
+        {
+            constexpr fungl::Transform2D inner{.tx = 5, .ty = 6};
+            list.draw(box, inner);
+            list.draw(box);
+        }
+    };
+
+    constexpr fungl::Rectangle box{.size = {.width = 2, .height = 1}};
+    constexpr fungl::Transform2D outer{.xx = 2, .yy = 3, .tx = 8, .ty = 4};
+    list_.draw(Nested{box}, outer);
+    list_.draw(box);
+    ASSERT_TRUE(list_.status());
+    const auto triangles = list_.triangles();
+    ASSERT_EQ(std::size(triangles), 6U);
+    constexpr fungl::Vertex topLeft{.x = 18, .y = 22};
+    constexpr fungl::Vertex bottomRight{.x = 22, .y = 25};
+    ExpectVertex(triangles[0].front(), topLeft);
+    ExpectVertex(triangles[0].back(), bottomRight);
+    ExpectVertex(triangles[2].front(), {.x = outer.tx, .y = outer.ty});
+    ExpectVertex(triangles[4].front(), {});
+}
+
+UNIT_TEST_F(DrawList, RejectsANonfiniteComposedTransformBeforeCapture)
+{
+    struct Overflow
+    {
+        static auto draw(fungl::DrawList& list) -> void
+        {
+            list.draw(fungl::Rectangle{.size = {.width = 1, .height = 1}}, {.xx = std::numeric_limits<float>::max()});
+        }
+    };
+
+    list_.draw(Overflow{}, {.xx = 2});
+    const auto rejected = list_.status();
+    ASSERT_FALSE(rejected);
+    EXPECT_EQ(rejected.error().code, fungl::ErrorCode::InvalidTransform);
+    EXPECT_TRUE(std::empty(list_.triangles()));
+}
+
 UNIT_TEST_F(DrawList, PreservesTheFirstTextErrorUntilCleared)
 {
     fungl::Text label;

@@ -68,6 +68,7 @@ export import :texture_wrap;
 export import :touch_state;
 export import :transform_2d;
 export import :triangle;
+export import :update_scope;
 export import :view_mapping;
 export import :viewport;
 export import :window;

@@ -81,11 +81,13 @@ namespace fungl::scene
         {
             std::uint64_t generation{};
             std::size_t parent{End};
+            std::size_t viewParent{End};
             std::size_t first{End};
             std::size_t last{End};
             std::size_t previous{End};
             std::size_t next{End}; // Next free slot while vacant.
             std::optional<RenderId> entry;
+            mutable std::optional<Bounds> cachedBounds;
             Transform2D local;
             Transform2D world;
             bool visible{true};
@@ -116,6 +118,8 @@ namespace fungl::scene
         std::size_t count{};
         std::size_t viewCount{};
         std::size_t optimizedCount{};
+        std::uint64_t membershipRevision{};
+        std::uint64_t pickRevision{};
 
         State() : nodes(1)
         {
@@ -132,15 +136,59 @@ namespace fungl::scene
             attach(list, state->needsDescription() ? state : nullptr);
         }
 
+        [[nodiscard]] auto childView(std::size_t parent) const noexcept -> std::size_t
+        {
+            const auto& node = nodes[parent];
+            return node.viewport || node.camera ? parent : node.viewParent;
+        }
+
+        // Only a reparent or the creation/removal of a view boundary changes
+        // these links. Nested boundaries still own their entire subtrees.
+        auto refreshViews(std::size_t root) noexcept -> void
+        {
+            auto current = nodes[root].first;
+
+            while (current != End)
+            {
+                auto& node = nodes[current];
+                node.viewParent = childView(node.parent);
+
+                if (!node.viewport && !node.camera && node.first != End)
+                {
+                    current = node.first;
+                    continue;
+                }
+
+                while (current != root && nodes[current].next == End)
+                {
+                    current = nodes[current].parent;
+                }
+
+                current = current == root ? End : nodes[current].next;
+            }
+        }
+
         static auto setView(RenderList& list, const std::shared_ptr<State>& state, std::size_t slot, std::optional<Viewport> viewport,
                             std::optional<Camera> camera, std::optional<ShaderBinding> shader, std::optional<BlendMode> blend) noexcept -> void
         {
             auto& node = state->nodes[slot];
             const bool hadView = node.hasView();
+            const bool boundary = node.viewport || node.camera;
+
+            if (node.viewport != viewport || node.camera != camera)
+            {
+                ++state->pickRevision;
+            }
+
             node.viewport = viewport;
             node.camera = camera;
             node.shader = std::move(shader);
             node.blend = blend;
+
+            if (boundary != (node.viewport || node.camera))
+            {
+                state->refreshViews(slot);
+            }
 
             // Replacing an existing override leaves all range boundaries intact.
             if (hadView && node.hasView())
@@ -263,20 +311,36 @@ namespace fungl::scene
             return id(index);
         }
 
-        using SceneViews::localBounds;
+        // Only leaves have geometry. A successful capture replacement clears
+        // the box, and removing a leaf resets its entire slot before reuse.
+        [[nodiscard]] auto leafBounds(const RenderList& list, std::size_t index, RenderId entry) const noexcept -> Bounds
+        {
+            const auto& node = nodes[index];
+
+            if (!node.cachedBounds)
+            {
+                node.cachedBounds = localBounds(list, entry);
+            }
+
+            return *node.cachedBounds;
+        }
 
         // Node::world already includes every model transform up to the nearest viewport.
         // Only camera and viewport overrides need to be replayed for a query.
         [[nodiscard]] auto parentView(std::size_t index, ViewMapping view) const -> ViewMapping
         {
+            const auto nearest = nodes[index].viewParent;
+
+            if (nearest == End)
+            {
+                return view;
+            }
+
             std::vector<std::size_t> ancestors;
 
-            for (auto parent = nodes[index].parent; parent != End; parent = nodes[parent].parent)
+            for (auto parent = nodes[nearest].viewParent; parent != End; parent = nodes[parent].viewParent)
             {
-                if (nodes[parent].viewport || nodes[parent].camera)
-                {
-                    ancestors.push_back(parent);
-                }
+                ancestors.push_back(parent);
             }
 
             for (const auto parent : ancestors | std::views::reverse)
@@ -284,7 +348,7 @@ namespace fungl::scene
                 view = view.nested({.viewport = nodes[parent].viewport, .camera = nodes[parent].camera});
             }
 
-            return view;
+            return view.nested({.viewport = nodes[nearest].viewport, .camera = nodes[nearest].camera});
         }
 
         // Walk backwards in painter order without recursion, saving a view only at a boundary.
@@ -339,6 +403,7 @@ namespace fungl::scene
             auto& node = nodes[index];
             auto& previous = before == End ? nodes[parent].last : nodes[before].previous;
             node.parent = parent;
+            node.viewParent = childView(parent);
             node.previous = previous;
             node.next = before;
             (previous == End ? nodes[parent].first : nodes[previous].next) = index;
@@ -375,6 +440,8 @@ namespace fungl::scene
             node.effective = nodes[parent].effective;
             link(index, parent, End);
             ++count;
+            ++membershipRevision;
+            ++pickRevision;
             return id(index);
         }
 
@@ -543,6 +610,8 @@ namespace fungl::scene
             {
                 unlink(index);
                 link(index, parent, End);
+                refreshViews(index);
+                ++membershipRevision;
                 orderSubtree(list, index);
             }
 
@@ -555,6 +624,11 @@ namespace fungl::scene
 
         auto commit(RenderList& list) noexcept -> void
         {
+            if (!std::empty(changes))
+            {
+                ++pickRevision;
+            }
+
             for (const auto& change : changes)
             {
                 auto& target = nodes[change.index];
@@ -578,6 +652,8 @@ namespace fungl::scene
         // detached node's missing parent marks the end of this traversal.
         auto remove(RenderList& list, std::size_t index) -> void
         {
+            ++membershipRevision;
+            ++pickRevision;
             unlink(index);
 
             while (index != End)
@@ -743,6 +819,12 @@ namespace fungl::scene
         if (!contains(id))
         {
             return InvalidNode("update");
+        }
+
+        if (result)
+        {
+            state_->nodes[id.slot_].cachedBounds.reset();
+            ++state_->pickRevision;
         }
 
         return result;
@@ -987,6 +1069,7 @@ namespace fungl::scene
         {
             state_->unlink(id.slot_);
             state_->link(id.slot_, parent, target);
+            ++state_->pickRevision;
             state_->orderSubtree(items_, id.slot_);
 
             if (state_->needsDescription())
@@ -1078,6 +1161,8 @@ namespace fungl::scene
             state_->count = 0;
             state_->viewCount = 0;
             state_->optimizedCount = 0;
+            ++state_->membershipRevision;
+            ++state_->pickRevision;
         }
     }
 
@@ -1121,6 +1206,17 @@ namespace fungl::scene
         return children;
     }
 
+    auto Scene::viewMapping(NodeId id, const ViewMapping& view) const -> std::expected<ViewMapping, Error>
+    {
+        if (!contains(id))
+        {
+            return InvalidNode("viewMapping");
+        }
+
+        const auto& node = state_->nodes[id.slot_];
+        return state_->parentView(id.slot_, view).nested({.transform = node.world, .viewport = node.viewport, .camera = node.camera});
+    }
+
     auto Scene::localBounds(NodeId leaf) const -> std::expected<Bounds, Error>
     {
         if (!contains(leaf))
@@ -1135,7 +1231,7 @@ namespace fungl::scene
             return InvalidOperation("localBounds", "requires a leaf");
         }
 
-        return State::localBounds(items_, *node.entry);
+        return state_->leafBounds(items_, leaf.slot_, *node.entry);
     }
 
     auto Scene::bounds(NodeId id, Size windowSize, const ViewMapping& view) const -> std::expected<Bounds, Error>
@@ -1148,7 +1244,7 @@ namespace fungl::scene
         Bounds result;
         const auto includeLeaf = [&](std::size_t index, RenderId entry, const ViewMapping& mapping)
         {
-            const auto box = State::localBounds(items_, entry);
+            const auto box = state_->leafBounds(items_, index, entry);
             Include(result, mapping.toWindow(box, windowSize, state_->nodes[index].world));
             return false;
         };
@@ -1166,10 +1262,20 @@ namespace fungl::scene
 
         std::optional<Pick> result;
         std::vector<Pick> candidates;
+        std::optional<std::size_t> boundary;
+        std::optional<Point> point;
         const auto testLeaf = [&](std::size_t index, RenderId entry, const ViewMapping& mapping)
         {
-            const auto point = mapping.toLocal(position, windowSize);
-            const auto inverse = state_->nodes[index].world.inverse();
+            // All leaves sharing a view boundary use the same clip and camera.
+            const auto& node = state_->nodes[index];
+
+            if (boundary != node.viewParent)
+            {
+                boundary = node.viewParent;
+                point = mapping.toLocal(position, windowSize);
+            }
+
+            const auto inverse = node.world.inverse();
 
             if (!point || !inverse)
             {
@@ -1178,7 +1284,7 @@ namespace fungl::scene
 
             const auto local = inverse->apply(*point);
 
-            if (!State::localBounds(items_, entry).contains(local))
+            if (!state_->leafBounds(items_, index, entry).contains(local))
             {
                 return false;
             }
@@ -1226,5 +1332,205 @@ namespace fungl::scene
     auto Scene::renderList() const noexcept -> const RenderList&
     {
         return items_;
+    }
+}
+
+namespace fungl::detail
+{
+    namespace
+    {
+        struct QueryPoint
+        {
+            Point position;
+            std::size_t index;
+        };
+
+        // Bounds of query points are inclusive and may have zero width or height.
+        struct PointSet
+        {
+            Point low;
+            Point high;
+            std::span<QueryPoint> points;
+            std::size_t left{};
+            std::size_t next{}; // First node after this entire subtree.
+
+            [[nodiscard]] auto outside(const Transform2D& inverse, Bounds box) const -> bool
+            {
+                // Use the same inverse as the exact test. Projecting a leaf's box forward can
+                // miss an edge after rounding or cancellation. Each coordinate of the inverse
+                // is monotone in each input, so its two extrema lie at these corners.
+                const Point xMin{.x = inverse.xx < 0 ? high.x : low.x, .y = inverse.xy < 0 ? high.y : low.y};
+                const Point xMax{.x = inverse.xx < 0 ? low.x : high.x, .y = inverse.xy < 0 ? low.y : high.y};
+                const Point yMin{.x = inverse.yx < 0 ? high.x : low.x, .y = inverse.yy < 0 ? high.y : low.y};
+                const Point yMax{.x = inverse.yx < 0 ? low.x : high.x, .y = inverse.yy < 0 ? low.y : high.y};
+                return inverse.apply(xMin).x >= box.right || inverse.apply(xMax).x < box.left || inverse.apply(yMin).y >= box.bottom
+                       || inverse.apply(yMax).y < box.top;
+            }
+        };
+
+        auto Enclose(std::span<QueryPoint> points, std::size_t next) -> PointSet
+        {
+            PointSet node{.low = points.front().position, .high = points.front().position, .points = points, .next = next};
+
+            for (const auto& point : points)
+            {
+                node.low.x = std::min(node.low.x, point.position.x);
+                node.low.y = std::min(node.low.y, point.position.y);
+                node.high.x = std::max(node.high.x, point.position.x);
+                node.high.y = std::max(node.high.y, point.position.y);
+            }
+
+            return node;
+        }
+
+        // Build breadth first. Each left child continues at its sibling, each
+        // right child at its parent's successor. Queries need no traversal stack.
+        auto Partition(std::vector<PointSet>& tree, std::span<QueryPoint> points) -> void
+        {
+            constexpr auto leafSize = 8UZ;
+            tree.push_back(Enclose(points, std::dynamic_extent));
+
+            for (std::size_t i = 0; i < std::size(tree); ++i)
+            {
+                auto& node = tree[i];
+                auto range = node.points;
+
+                if (std::size(range) <= leafSize)
+                {
+                    continue;
+                }
+
+                const bool horizontal = node.high.x - node.low.x > node.high.y - node.low.y;
+                const auto coordinate = [horizontal](const QueryPoint& point) { return horizontal ? point.position.x : point.position.y; };
+                const auto middle = std::size(range) / 2;
+                std::ranges::nth_element(range, std::begin(range) + std::ssize(range) / 2, {}, coordinate);
+                const auto next = node.next;
+                node.left = std::size(tree);
+                tree.push_back(Enclose(range.first(middle), node.left + 1));
+                tree.push_back(Enclose(range.subspan(middle), next));
+            }
+        }
+
+        auto Collect(std::span<const PointSet> tree, const Transform2D& inverse, Bounds box, const auto& append) -> bool
+        {
+            const auto test = [&](const QueryPoint& point)
+            {
+                const auto local = inverse.apply(point.position);
+                return box.contains(local) && append(point.index, local);
+            };
+            std::size_t current{};
+
+            while (current != std::dynamic_extent)
+            {
+                const auto& node = tree[current];
+                current = node.next;
+
+                if (node.outside(inverse, box))
+                {
+                    continue;
+                }
+
+                if (node.left != 0)
+                {
+                    current = node.left;
+                }
+                else if (std::ranges::any_of(node.points, test))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    auto SceneQueries::candidates(const scene::Scene& scene, std::span<const Point> points, Size windowSize, const ViewMapping& view)
+        -> std::optional<std::vector<std::vector<scene::Pick>>>
+    {
+        // Bound temporary storage even when every target is under every leaf. Nothing has
+        // called the application's predicate yet, so a caller can safely retry point by point.
+        constexpr auto budget = 65'536UZ;
+
+        if (std::size(points) > budget)
+        {
+            return std::nullopt;
+        }
+
+        std::vector<std::vector<scene::Pick>> result(std::size(points));
+
+        if (scene.empty() || std::empty(points))
+        {
+            return result;
+        }
+
+        std::optional<std::size_t> boundary;
+        std::vector<QueryPoint> projected;
+        std::vector<PointSet> tree;
+        std::size_t total{};
+        const auto visit = [&](std::size_t index, RenderId entry, const ViewMapping& mapping)
+        {
+            const auto& node = scene.state_->nodes[index];
+
+            if (boundary != node.viewParent)
+            {
+                boundary = node.viewParent;
+                tree.clear();
+                projected.clear();
+
+                for (auto&& [i, position] : std::views::zip(std::views::iota(0UZ), points))
+                {
+                    if (const auto local = mapping.toLocal(position, windowSize))
+                    {
+                        projected.push_back({.position = *local, .index = i});
+                    }
+                }
+
+                if (!std::empty(projected))
+                {
+                    Partition(tree, projected);
+                }
+            }
+
+            const auto inverse = node.world.inverse();
+
+            if (std::empty(tree) || !inverse)
+            {
+                return false;
+            }
+
+            const auto box = scene.state_->leafBounds(scene.items_, index, entry);
+            const auto append = [&](std::size_t i, Point local)
+            {
+                if (++total > budget)
+                {
+                    return true;
+                }
+
+                result[i].push_back({.id = scene.state_->id(index), .local = local});
+                return false;
+            };
+
+            return !box.empty() && Collect(tree, *inverse, box, append);
+        };
+        scene.state_->visitLeaves(scene::Scene::State::Root, view, visit);
+
+        if (total > budget)
+        {
+            return std::nullopt;
+        }
+
+        return result;
+    }
+
+    auto SceneQueries::membership(const scene::Scene& scene) noexcept -> SceneVersion
+    {
+        const auto& state = scene.state_;
+        return state ? SceneVersion{.root = state->id(scene::Scene::State::Root), .revision = state->membershipRevision} : SceneVersion{};
+    }
+
+    auto SceneQueries::picking(const scene::Scene& scene) noexcept -> SceneVersion
+    {
+        const auto& state = scene.state_;
+        return state ? SceneVersion{.root = state->id(scene::Scene::State::Root), .revision = state->pickRevision} : SceneVersion{};
     }
 }

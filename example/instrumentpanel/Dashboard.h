@@ -3,10 +3,10 @@
 import std;
 import fungl;
 import fungl.scene;
+import fungl.ui;
 
 #include "FlightDisplay.h"
-#include "PanelButton.h"
-#include "PanelHit.h"
+#include "PanelControl.h"
 #include "PanelLayout.h"
 #include "Radar.h"
 
@@ -17,11 +17,27 @@ namespace panel
     class Dashboard
     {
     public:
+        struct Buttons
+        {
+            fungl::ui::ControlId tile;
+            fungl::ui::ControlId pause;
+            fungl::ui::ControlId reset;
+            fungl::ui::ControlId ranges;
+            fungl::ui::ControlId automatic;
+        };
+
         explicit Dashboard(const fungl::Font* font = nullptr);
 
-        [[nodiscard]] auto pick(fungl::Point point, fungl::Size size, const InstrumentPanel& instruments) -> std::expected<PanelHit, fungl::Error>;
-        [[nodiscard]] auto focusTarget(fungl::Size size, const InstrumentPanel& instruments, FocusMove move)
-            -> std::expected<PanelControl, fungl::Error>;
+        [[nodiscard]] auto buttons() const -> const Buttons&;
+        [[nodiscard]] auto portal(fungl::scene::NodeId frame) const -> Portal;
+        [[nodiscard]] auto control(const std::optional<fungl::ui::Target>& target) const -> PanelControl;
+        [[nodiscard]] auto interaction() const -> fungl::ui::Interaction;
+        [[nodiscard]] auto suspend() -> fungl::ui::InputSuspension;
+        auto cancel() -> void;
+
+        [[nodiscard]] auto route(const fungl::Event& event, fungl::Size size, const InstrumentPanel& instruments)
+            -> std::expected<fungl::ui::Reply, fungl::Error>;
+        [[nodiscard]] auto refresh(fungl::Size size, const InstrumentPanel& instruments) -> std::expected<void, fungl::Error>;
         [[nodiscard]] auto draw(fungl::RenderTarget& target, fungl::Size size, float density, const InstrumentPanel& instruments)
             -> std::expected<void, fungl::Error>;
 
@@ -37,22 +53,18 @@ namespace panel
         };
 
         [[nodiscard]] auto attach() -> std::expected<void, fungl::Error>;
-        [[nodiscard]] auto attachPane(Pane& pane, Portal portal) -> std::expected<void, fungl::Error>;
+        auto attachPane(fungl::scene::Update& nodes, Pane& pane, Portal portal) -> void;
         [[nodiscard]] auto arrange(const PanelLayout& layout, const InstrumentPanel& instruments) -> std::expected<void, fungl::Error>;
-        [[nodiscard]] auto arrangePane(Portal portal, const PanelLayout& layout, const InstrumentPanel& instruments)
-            -> std::expected<void, fungl::Error>;
-        [[nodiscard]] auto updateHeader(const PanelLayout& layout, const InstrumentPanel& instruments) -> std::expected<void, fungl::Error>;
-        [[nodiscard]] auto updateControls(const InstrumentPanel& instruments) -> std::expected<void, fungl::Error>;
-        [[nodiscard]] auto hit(Node id, fungl::Point local) const -> PanelHit;
-        [[nodiscard]] auto pickArranged(fungl::Point point, fungl::Size size) const -> PanelHit;
-        [[nodiscard]] auto arrangeButton(const InstrumentPanel& instruments, PanelControl control, Node parent, fungl::Bounds bounds,
-                                         std::string_view text, fungl::Color color, bool active = false) -> std::expected<void, fungl::Error>;
+        auto arrangePane(fungl::scene::Update& nodes, Portal portal, const PanelLayout& layout, const InstrumentPanel& instruments) -> void;
+        auto updateHeader(fungl::scene::Update& nodes, const PanelLayout& layout, const InstrumentPanel& instruments) -> void;
+        auto updateControls(fungl::ui::Update& widgets, const PanelLayout& layout, const InstrumentPanel& instruments) const -> void;
 
         fungl::scene::Scene scene_;
+        fungl::ui::Controls controls_{scene_};
         Node header_;
         Node banner_;
         Node caption_;
-        std::array<PanelButton, ControlCount> buttons_;
+        Buttons buttons_;
         std::array<Pane, 2> panes_;
         Radar radar_;
         FlightDisplay flight_;

@@ -31,6 +31,16 @@ namespace fungl
         return result;
     }
 
+    auto Text::measure(std::string_view utf8) const -> std::expected<Size, Error>
+    {
+        if (face_)
+        {
+            return Font{*face_}.measure(utf8, layoutOptions);
+        }
+
+        return detail::LayoutLines(utf8, nullptr, layoutOptions, [](std::string_view line, int) { return detail::MeasureBitmap(line); });
+    }
+
     auto Text::prepare() const -> std::expected<void, Error>
     {
         if (scale <= 0)

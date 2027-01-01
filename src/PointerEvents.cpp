@@ -109,7 +109,8 @@ namespace fungl::detail
                 std::unreachable();
         }
 
-        result.synthetic = result.device == SDL_TOUCH_MOUSEID || result.device == SDL_PEN_MOUSEID;
+        // Keep the pen's mouse stream usable. The corresponding pen touch is a duplicate.
+        result.synthetic = result.device == SDL_TOUCH_MOUSEID;
         return result;
     }
 

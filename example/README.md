@@ -38,6 +38,15 @@ the image repeats. Painting along an edge updates all nine tiles.
 | Export preview | Choose **PNG [V]** above the preview or press **V** for a 192×192 image of the single tile or the 3 × 3 pattern. |
 | Take a screenshot | Press **W** to save the last displayed frame at the window's pixel resolution, including the grid and controls. |
 
+Press **Tab** or **Shift+Tab** to move between commands, the palette and
+the tools. Use the arrow keys to select a color or switch tools. Press
+**Enter** or **Space** to activate the focused control. Selecting the current
+color again also returns to Pencil.
+
+Buttons activate on release. Move off a button before releasing to cancel.
+Painting starts on press and keeps the same mouse button or finger until
+release. Crossing the toolbar during a stroke leaves its settings alone.
+
 Artwork and preview PNGs keep transparency and omit the grid and controls.
 On desktop, exports go to the working directory as `pixel-painter.png`,
 `pixel-painter-preview.png` or `pixel-painter-window.png`. Subsequent exports
@@ -87,8 +96,12 @@ the pointer over a different button highlights it without moving the outline.
 The order is **Tile**, **Pause** or **Resume**, **Reset**, the four radar
 ranges from **10** to **80**, then **Auto** or **Manual**. Tabbing leaves
 both portals in place and skips a button if another portal covers its center.
-Press **P** to uncover it. The panel clears focus if the other portal covers
-the focused button, the window loses focus or the window is resized.
+Press **P** to uncover it. After clicking a button, **Tab** continues from
+that button. If a portal covers the focused button, its outline disappears
+and traversal continues from its place in the order. For example, if all
+four ranges are covered while **80** has focus, **Shift+Tab** moves to
+**Reset**. A resize keeps focus on an eligible button. Switching away
+from the window cancels any press and returning restores eligible focus.
 
 ### Row and column layout
 
@@ -526,11 +539,15 @@ Press Ctrl+C in the terminal to stop the server.
   frames over real time and uses the built-in font. Assigning the new reading to
   `labels.counter.text` updates its measured width and the next draw.
 - **Pixel Painter** [edits the pixels](pixelpainter/Painter.cpp) of a `fungl::Image`.
-  The [layout](pixelpainter/Layout.cpp) uses the same rectangles for drawing
-  and [hit tests](../README.md#bounds-and-hit-tests). A click on a grid line
+  The [toolbar](pixelpainter/Toolbar.cpp) fits a single board to the window.
+  Nested rows, columns and a six-column ink grid in `fungl.ui` place the
+  controls. The [artwork layout](pixelpainter/Layout.cpp) uses the resolved
+  canvas and preview slots for drawing and [hit tests](../README.md#bounds-and-hit-tests).
+  A click on a grid line
   selects the tile to its right or below. The right and bottom edges of the
   canvas fall outside the grid. Swatches and tools use their full rectangular
-  bounds, including rounded corners.
+  bounds, including rounded corners. The [input handler](pixelpainter/ToolbarInput.cpp)
+  applies actions immediately and suspends control routing during a stroke.
   The painter tracks the smallest rectangle covering the cells changed by
   pencil, eraser, clear and undo. Before drawing or exporting a preview, it
   [uploads that region](../README.md#updating-a-texture) once, even when a
@@ -550,16 +567,18 @@ Press Ctrl+C in the terminal to stop the server.
   [dashboard](instrumentpanel/Dashboard.cpp) groups each portal's frame,
   controls and clipped instrument. Raising a group changes both the draw
   order and which control receives a click, even before the next frame.
-  The header, range selector and flight mode share a [button](instrumentpanel/PanelButton.cpp)
-  that keeps its scene node when moved or relabeled. The [control IDs](instrumentpanel/PanelControl.h)
-  give the buttons a stable tab order. The dashboard checks each candidate's
-  center with the same scene pick it uses for the pointer. Each instrument uses the
+  The header buttons, range selector and flight mode use
+  [`fungl.ui`](../docs/ui-controls.md) with a [custom painter](instrumentpanel/PanelButton.cpp)
+  that keeps the focus ring inside each button. The control tree sets the Tab
+  order. A single hit test lets the solid portal frames block covered buttons
+  while their shadows let input through. Each instrument uses the
   same [viewport and camera](instrumentpanel/PanelLayout.cpp) for drawing and
   [pointer input](instrumentpanel/InstrumentPanel.cpp).
   [Dragging](instrumentpanel/PortalDrag.cpp) previews both placements until
   release. Only the [committed layout](instrumentpanel/LayoutSettings.cpp)
-  is saved. The [input handler](instrumentpanel/PanelInput.cpp) tracks the
-  initiating mouse or touch contact. The dashboard draws temporary docking
+  is saved. The [input handler](instrumentpanel/PanelInput.cpp) suspends
+  control input while the initiating mouse or touch contact drags or steers.
+  The dashboard draws temporary docking
   guides over the scene during a move.
   The [radar](instrumentpanel/Radar.cpp) positions tracks in nautical miles
   and cancels the range zoom when drawing markers and labels. Its

@@ -1,13 +1,10 @@
 # fungl development roadmap
 
-**Current priority** — Build [UI and layout](#2-ui-and-layout) on
-[`fungl.scene`](scene-graph.md#the-optional-scene-module). The
-[Instrument Panel](../example/README.md#instrument-panel) now arranges its
-controls and portals in [rows and columns](../example/README.md#row-and-column-layout).
-[Keyboard focus](../example/README.md#keyboard-focus-and-buttons) moves
-independently of portal stacking. Next, review the
-[reusable controls proposal](ui-controls.md) and try the controls in
-[Pixel Painter](../example/README.md#pixel-painter).
+**Current priority** — Verify [UI and layout](#2-ui-and-layout) on desktop
+and in the browser. [Instrument Panel](../example/README.md#instrument-panel)
+and [Pixel Painter](../example/README.md#pixel-painter) now use
+[`fungl.ui`](ui-controls.md). Native and browser accessibility bridges
+and screen reader walkthroughs are still pending.
 
 **Hardware checks** — Move the paused panel between displays with different
 pixel densities. Check the [restored layout](../example/README.md#reopen-a-saved-layout)
@@ -19,14 +16,14 @@ and [candidate placement](#text-composition-and-caret-placement) with a real IME
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. UI and layout](#2-ui-and-layout) | Reusable controls and accessibility | Instrument Panel and Pixel Painter |
+| [2. UI and layout](#2-ui-and-layout) | Platform accessibility and input verification | Instrument Panel and Pixel Painter |
 | [3. Game readiness](#3-game-readiness) | Rendering, hardware and browser checks | Instrument Panel, Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
 | [4. Application readiness](#4-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [5. Ecosystem and release](#5-ecosystem-and-release) | Integration, packaging, API docs and platform validation | Standalone consumers |
 
 These are proposed milestones. They can proceed independently. As work
 lands, check off the item, link the merged PR and update the starting point.
-The public modules are `fungl`, `fungl.assets`, `fungl.audio`, `fungl.scene`
+The public modules are `fungl`, `fungl.assets`, `fungl.audio`, `fungl.scene`, `fungl.ui`
 and `fungl.vector`. Other module names below are suggestions.
 
 ## Resume on another machine
@@ -129,8 +126,7 @@ the pinned `emsdk` submodule.
 
 ## 2. UI and layout
 
-Prototype layout and interaction in the [Instrument Panel](../example/README.md#arrange-the-portals)
-before extracting reusable behavior into an optional `fungl.ui` module.
+Share layout and interaction between examples through the optional `fungl.ui` module.
 Use `fungl.scene` for retained drawing, transforms, clipping and
 [picking](scene-graph.md#picking-and-bounds). Keep the flight simulation,
 radar data and saved layout format in the example.
@@ -160,14 +156,16 @@ radar data and saved layout format in the example.
    Tests cover [overlap and focus loss](../test/PanelInput.test.cpp),
    [clipped scene picks](../test/Scene.test.cpp) and
    [focus and press feedback](../test/InstrumentPanelRendering.test.cpp).
-4. [ ] **Reuse controls.** Review the proposed [control catalog](ui-controls.md#control-catalog),
-   [public API](ui-controls.md#public-api) and [usage examples](ui-controls.md#usage-examples).
-   Prototype the controls in the panel and [Pixel Painter](../example/README.md#pixel-painter).
-   Run the [prototype checks](ui-controls.md#prototype-checks), including
-   accessible names, roles, keyboard activation and a screen reader walkthrough.
+4. [ ] **Verify shared controls.** The [public API](ui-controls.md#public-api)
+   supports [scoped scene and UI updates](scene-graph.md#scoped-updates),
+   layout, styling, input routing and accessibility snapshots.
+   [Instrument Panel](../example/instrumentpanel/Dashboard.cpp) and
+   [Pixel Painter](../example/pixelpainter/Toolbar.cpp) use these controls.
+   Finish the [prototype checks](ui-controls.md#prototype-checks), including
+   API review, native and browser focus transfer, accessibility adapters
+   and a screen reader walkthrough.
 
-Compare the prototype with an existing toolkit before committing to a public
-API. Add scrolling, text fields, menus, dialogs and styling as examples need them.
+Add scrolling, text fields, menus and dialogs as examples need them.
 Use the [existing rendering and input checks](#instrument-rendering-and-layout)
 to catch changes in the panel's appearance or behavior.
 

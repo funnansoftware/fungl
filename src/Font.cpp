@@ -103,24 +103,37 @@ namespace fungl
             return detail::TextTooLarge();
         }
 
-        // Keep the original face and its glyph cache at the layout size. Labels
-        // at the same density can share the second cache across edits.
-        if (!scaled)
-        {
-            scaled.reset(TTF_CopyFont(handle.get()));
+        // Changing size flushes the face's glyph cache. Keep the two most recent
+        // raster sizes separate from each other and from the layout face.
+        auto& [recent, previous] = scaled;
 
-            if (!scaled)
+        if (recent && TTF_GetFontSize(recent.get()) == size)
+        {
+            return recent.get();
+        }
+
+        if (!previous)
+        {
+            previous.reset(TTF_CopyFont(handle.get()));
+
+            if (!previous)
             {
                 return detail::SDLError(ErrorCode::TextRenderingFailed, "TTF_CopyFont");
             }
         }
 
-        if (!TTF_SetFontSize(scaled.get(), size))
+        if (TTF_GetFontSize(previous.get()) != size && !TTF_SetFontSize(previous.get(), size))
         {
             return detail::SDLError(ErrorCode::TextRenderingFailed, "TTF_SetFontSize");
         }
 
-        return scaled.get();
+        std::swap(recent, previous);
+        return recent.get();
+    }
+
+    auto Font::size() const noexcept -> float
+    {
+        return face_ ? TTF_GetFontSize(face_->handle.get()) : 0;
     }
 
     auto Font::measure(std::string_view utf8, TextLayoutOptions options) const -> std::expected<Size, Error>

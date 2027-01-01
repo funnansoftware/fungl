@@ -7,10 +7,13 @@ target_sources(${PROJECT_NAME} PRIVATE
     Artwork.cpp
     Layout.cpp
     Painter.cpp
+    Toolbar.cpp
+    ToolbarInput.cpp
     View.cpp
     exportPng.cpp
 )
 
 target_link_libraries(${PROJECT_NAME} PRIVATE
-    fungl
+    fungl::scene
+    fungl::ui
 )

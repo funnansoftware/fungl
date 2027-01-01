@@ -39,7 +39,14 @@ namespace panel
 
     auto InstrumentPanel::draw(fungl::RenderTarget& target, fungl::Size size, float density) -> std::expected<void, fungl::Error>
     {
-        return dashboard_.draw(target, size, density, *this);
+        auto result = dashboard_.draw(target, size, density, *this);
+
+        if (!result)
+        {
+            cancel();
+        }
+
+        return result;
     }
 
     auto InstrumentPanel::advance(float seconds) -> void
@@ -82,24 +89,17 @@ namespace panel
                 cancel();
                 return;
             case Key::Home:
-                cancel();
+                gesture_.reset();
                 settings_.placements = Tiled;
                 return;
             case Key::P:
-                hovered_ = PanelControl::None;
                 settings_.front = Other(settings_.front);
                 return;
             case Key::Space:
-                // A pointer already holding a button owns its activation.
-                // Space can still pause during a portal drag.
-                if (pressed_ == PanelControl::None)
-                {
-                    paused_ = !paused_;
-                }
-
+                paused_ = !paused_;
                 return;
             case Key::R:
-                cancel();
+                gesture_.reset();
                 settings_ = {};
                 time_ = 0;
                 paused_ = false;
@@ -119,7 +119,7 @@ namespace panel
                 return;
             case Key::A:
                 settings_.front = Portal::Flight;
-                steering_ = false;
+                gesture_.reset();
                 attitude_ = attitude_ ? std::nullopt : std::optional{manual};
                 return;
             case Key::Left:
@@ -144,7 +144,7 @@ namespace panel
 
     auto InstrumentPanel::layout(fungl::Size size) const -> PanelLayout
     {
-        return PanelLayout{size, drag_ && drag_->preview ? *drag_->preview : settings_.placements};
+        return PanelLayout{size, gesture_ && gesture_->drag && gesture_->drag->preview ? *gesture_->drag->preview : settings_.placements};
     }
 
     auto InstrumentPanel::settings() const -> const LayoutSettings&
@@ -154,151 +154,42 @@ namespace panel
 
     auto InstrumentPanel::front() const -> Portal
     {
-        return drag_ ? drag_->portal : settings_.front;
+        return gesture_ && gesture_->drag ? gesture_->drag->portal : settings_.front;
     }
 
     auto InstrumentPanel::focused() const -> PanelControl
     {
-        return focused_;
+        return dashboard_.control(dashboard_.interaction().focused);
     }
 
-    auto InstrumentPanel::state(PanelControl control) const -> PanelButton::State
+    auto InstrumentPanel::state(PanelControl control) const -> State
     {
         if (control == PanelControl::None)
         {
             return {};
         }
 
-        return {.hovered = hovered_ == control, .pressed = pressed_ == control && inside_, .focused = focused_ == control};
-    }
-
-    auto InstrumentPanel::focus(FocusMove move, fungl::Size size) -> std::expected<void, fungl::Error>
-    {
-        if (move == FocusMove::Validate && focused_ == PanelControl::None)
-        {
-            return {};
-        }
-
-        auto target = dashboard_.focusTarget(size, *this, move);
-
-        if (!target)
-        {
-            return std::unexpected{std::move(target.error())};
-        }
-
-        focused_ = *target;
-        return {};
-    }
-
-    auto InstrumentPanel::pressFocused() -> void
-    {
-        pressed_ = focused_;
-        inside_ = true;
+        const auto state = dashboard_.interaction();
+        return {.hovered = dashboard_.control(state.hovered) == control,
+                .pressed = state.armed && dashboard_.control(state.pressed) == control,
+                .focused = dashboard_.control(state.focused) == control};
     }
 
     auto InstrumentPanel::dropTarget() const -> std::optional<Dock>
     {
-        if (drag_ && drag_->kind == PortalDrag::Kind::Move && drag_->preview)
+        if (gesture_ && gesture_->drag && gesture_->drag->kind == PortalDrag::Kind::Move && gesture_->drag->preview)
         {
-            return (*drag_->preview)[std::to_underlying(drag_->portal)].dock;
+            const auto& drag = *gesture_->drag;
+            return (*drag.preview)[std::to_underlying(drag.portal)].dock;
         }
 
         return std::nullopt;
     }
 
-    auto InstrumentPanel::press(fungl::Point point, fungl::Size size) -> std::expected<void, fungl::Error>
+    auto InstrumentPanel::pressPortal(PanelInput::Pointer source, const fungl::scene::Pick& hit, fungl::Size size, fungl::Point point) -> void
     {
-        cancel();
-        auto hit = dashboard_.pick(point, size, *this);
-
-        if (!hit)
-        {
-            return std::unexpected{std::move(hit.error())};
-        }
-
-        if (hit->frame)
-        {
-            pressPortal(*hit->frame, hit->local, size, point);
-        }
-        else
-        {
-            pressed_ = hit->control;
-            inside_ = pressed_ != PanelControl::None;
-        }
-
-        return {};
-    }
-
-    auto InstrumentPanel::move(fungl::Point point, fungl::Size size, bool mouse) -> std::expected<void, fungl::Error>
-    {
-        if (drag_ || steering_)
-        {
-            drag(point, size);
-            return {};
-        }
-
-        auto hit = dashboard_.pick(point, size, *this);
-
-        if (!hit)
-        {
-            return std::unexpected{std::move(hit.error())};
-        }
-
-        hovered_ = mouse ? hit->control : PanelControl::None;
-
-        // Mouse motion can change hover during a keyboard press. Only
-        // pointer presses depend on staying over the original button.
-        if (focused_ == PanelControl::None)
-        {
-            inside_ = pressed_ != PanelControl::None && pressed_ == hit->control;
-        }
-
-        return {};
-    }
-
-    auto InstrumentPanel::leave() -> void
-    {
-        hovered_ = PanelControl::None;
-
-        if (focused_ == PanelControl::None)
-        {
-            inside_ = false;
-        }
-    }
-
-    auto InstrumentPanel::activate(PanelControl control) -> void
-    {
-        switch (control)
-        {
-            case PanelControl::Tile:
-                key(Key::Home);
-                return;
-            case PanelControl::Pause:
-                key(Key::Space);
-                return;
-            case PanelControl::Reset:
-                key(Key::R);
-                return;
-            case PanelControl::Automatic:
-                key(Key::A);
-                return;
-            default:
-                break;
-        }
-
-        for (const auto& [index, range] : std::views::zip(std::views::iota(0UZ), RangeControls))
-        {
-            if (control == range)
-            {
-                settings_.front = Portal::Radar;
-                rangeIndex_ = index;
-                return;
-            }
-        }
-    }
-
-    auto InstrumentPanel::pressPortal(Portal portal, fungl::Point local, fungl::Size size, fungl::Point point) -> void
-    {
+        const auto portal = dashboard_.portal(hit.id);
+        const auto local = hit.local;
         const fungl::ViewMapping root{size};
         const auto view = layout(size);
         constexpr auto grip = PanelLayout::FrameSize - fungl::Point{.x = PanelLayout::Grip, .y = PanelLayout::Grip + PanelLayout::Bar};
@@ -308,8 +199,9 @@ namespace panel
         {
             if (const auto start = root.nested(view.dashboard).toLocal(point, size))
             {
-                drag_ = PortalDrag{
+                const PortalDrag drag{
                     .kind = resize ? PortalDrag::Kind::Resize : PortalDrag::Kind::Move, .portal = portal, .start = *start, .preview = std::nullopt};
+                gesture_.emplace(PanelInput{.owner = source, .suspension = dashboard_.suspend(), .drag = drag});
             }
 
             return;
@@ -326,81 +218,55 @@ namespace panel
         }
         else if (root.nested(view.flight()).toLocal(point, size))
         {
-            steering_ = true;
-            drag(point, size);
+            auto& gesture = gesture_.emplace(PanelInput{.owner = source, .suspension = dashboard_.suspend(), .drag = std::nullopt});
+            drag(gesture, point, size);
         }
     }
 
-    auto InstrumentPanel::drag(fungl::Point point, fungl::Size size) -> void
+    auto InstrumentPanel::drag(PanelInput& gesture, fungl::Point point, fungl::Size size) -> void
     {
-        if (drag_)
+        if (gesture.drag)
         {
             // Captured motion can extend past the frame or window.
             const PanelLayout initial{size, settings_.placements};
 
             if (const auto inverse = initial.dashboard.transform.inverse())
             {
-                drag_->update(initial, inverse->apply(point));
+                gesture.drag->update(initial, inverse->apply(point));
             }
         }
-        else if (steering_)
+        else if (const auto local = fungl::ViewMapping{size}.nested(layout(size).flight()).toLocal(point, size))
         {
-            if (const auto local = fungl::ViewMapping{size}.nested(layout(size).flight()).toLocal(point, size))
-            {
-                const auto offset = *local - PanelLayout::Center;
-                attitude_ = fungl::Point{.x = BankLimit * offset.x / PanelLayout::Center.x, .y = -PitchLimit * offset.y / PanelLayout::Center.y};
-            }
+            const auto offset = *local - PanelLayout::Center;
+            attitude_ = fungl::Point{.x = BankLimit * offset.x / PanelLayout::Center.x, .y = -PitchLimit * offset.y / PanelLayout::Center.y};
         }
     }
 
     auto InstrumentPanel::release() -> void
     {
-        if (drag_)
+        if (gesture_ && gesture_->drag)
         {
-            settings_.front = drag_->portal;
+            const auto& drag = *gesture_->drag;
+            settings_.front = drag.portal;
 
-            if (drag_->preview)
+            if (drag.preview)
             {
-                settings_.placements = *drag_->preview;
+                settings_.placements = *drag.preview;
             }
         }
 
-        drag_.reset();
-        steering_ = false;
-        const auto control = std::exchange(pressed_, PanelControl::None);
-
-        if (std::exchange(inside_, false))
-        {
-            activate(control);
-        }
+        gesture_.reset();
     }
 
     auto InstrumentPanel::cancel() -> void
     {
-        drag_.reset();
-        steering_ = false;
-        focused_ = PanelControl::None;
-        pressed_ = PanelControl::None;
-        leave();
+        gesture_.reset();
+        dashboard_.cancel();
     }
 
-    auto InstrumentPanel::wheel(fungl::Point point, fungl::Size size, float delta) -> std::expected<void, fungl::Error>
+    auto InstrumentPanel::rangeIndex() const -> std::size_t
     {
-        auto hit = dashboard_.pick(point, size, *this);
-
-        if (!hit)
-        {
-            return std::unexpected{std::move(hit.error())};
-        }
-
-        if (delta != 0 && hit->frame == Portal::Radar
-            && fungl::ViewMapping{size}.nested(layout(size).radar(static_cast<float>(range()))).toLocal(point, size))
-        {
-            key(delta > 0 ? Key::Equals : Key::Minus);
-            return focus(FocusMove::Validate, size);
-        }
-
-        return {};
+        return rangeIndex_;
     }
 
     auto InstrumentPanel::range() const -> int

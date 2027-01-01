@@ -42,6 +42,8 @@ export namespace fungl
             return fromBytes(font, std::as_bytes(std::span{utf8}));
         }
 
+        // Measure at the original font size without preparing a mask or replacing the cached drawing.
+        [[nodiscard]] auto measure(std::string_view utf8) const -> std::expected<Size, Error>;
         [[nodiscard]] auto prepare() const -> std::expected<void, Error>;
         [[nodiscard]] auto size() const -> std::expected<Size, Error>;
         [[nodiscard]] auto layout() const -> std::expected<TextLayout, Error>;

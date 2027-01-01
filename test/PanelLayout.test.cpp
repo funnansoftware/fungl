@@ -12,9 +12,13 @@ namespace
 
     auto Click(InstrumentPanel& instruments, Size size, Point point) -> void
     {
-        const auto result = instruments.press(point, size);
-        ASSERT_TRUE(result) << result.error().message;
-        instruments.release();
+        using Mouse = fungl::EventMouse;
+
+        for (const auto type : {Mouse::Type::ButtonPressed, Mouse::Type::ButtonReleased})
+        {
+            const auto result = instruments.input(Mouse{.type = type, .position = point, .button = Mouse::Button::Left}, size);
+            ASSERT_TRUE(result) << result.error().message;
+        }
     }
 
     auto ExpectFrame(fungl::Bounds slot) -> void

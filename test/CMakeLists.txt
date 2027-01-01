@@ -21,7 +21,7 @@ add_executable(fungl-tests
     support/TriangleWithBase.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp"
 )
-target_link_libraries(fungl-tests PRIVATE fungl::scene GTest::gtest_main fungl-test-effect)
+target_link_libraries(fungl-tests PRIVATE fungl::ui GTest::gtest_main fungl-test-effect)
 target_include_directories(fungl-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 fungl_stage_runtime(fungl-tests)
 
@@ -56,7 +56,7 @@ if(EMSCRIPTEN)
     target_link_libraries(fungl-tests PRIVATE fungl::vector)
     add_subdirectory(vscode)
     add_executable(fungl-unit-tests "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp")
-    target_link_libraries(fungl-unit-tests PRIVATE fungl::assets fungl::scene fungl::audio GTest::gtest_main)
+    target_link_libraries(fungl-unit-tests PRIVATE fungl::assets fungl::ui fungl::audio fungl::vector GTest::gtest_main)
     target_include_directories(fungl-unit-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_options(fungl-unit-tests PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1)
     set(discovery_target fungl-unit-tests)
@@ -85,11 +85,11 @@ else()
         support/InputWindow.cpp
         support/RecordCount.cpp
     )
-    target_link_libraries(fungl-tests PRIVATE fungl::assets fungl::audio)
+    target_link_libraries(fungl-tests PRIVATE fungl::assets fungl::audio fungl::vector)
     if(APPLE AND BUILD_SHARED_LIBS)
         # Resolve SDL calls in the core dylib before searching the static SDL
         # archive. A second copy would isolate driver hints from both devices.
-        target_link_libraries(fungl-tests PRIVATE fungl)
+        target_link_libraries(fungl-tests PRIVATE fungl::scene fungl)
     endif()
     target_link_libraries(fungl-tests PRIVATE SDL3::SDL3)
     set(discovery_target fungl-tests)
@@ -104,6 +104,7 @@ else()
         # Frame readback uses a private test bridge, never exported from the DLL.
         target_sources(fungl PRIVATE support/WindowTestAccess.cpp)
         target_sources(fungl-tests PRIVATE BlendModeRendering.test.cpp RenderTextureRendering.test.cpp SceneRendering.test.cpp
+            ui/ControlsRendering.test.cpp
             ShaderRendering.test.cpp TextRendering.test.cpp TextureRendering.test.cpp ViewMapping.test.cpp WindowPresentation.test.cpp)
 
         # Collect timings on demand, outside the pass/fail test suite.
@@ -122,8 +123,9 @@ else()
             ShaderAllocation.test.cpp
             StrokeAllocation.test.cpp
             WindowAllocation.test.cpp
+            ui/ControlsAllocation.test.cpp
         )
-        target_link_libraries(fungl-allocation-tests PRIVATE fungl::scene fungl::vector fungl-test-effect)
+        target_link_libraries(fungl-allocation-tests PRIVATE fungl::ui fungl::vector fungl-test-effect)
         set(allocation_targets fungl-allocation-tests)
 
         if(APPLE)
@@ -197,7 +199,6 @@ endif()
 
 # Leave the final window frame available for the WebGPU runner's canvas checks.
 target_sources(fungl-tests PRIVATE Triangle.test.cpp)
-target_link_libraries(${discovery_target} PRIVATE fungl::vector)
 target_sources(${discovery_target} PRIVATE
     Arc.test.cpp
     AssetLoader.test.cpp
@@ -230,6 +231,12 @@ target_sources(${discovery_target} PRIVATE
     TextLayout.test.cpp
     Texture.test.cpp
     Transform2D.test.cpp
+    Update.test.cpp
+    ui/Accessibility.test.cpp
+    ui/ControlLayout.test.cpp
+    ui/Controls.test.cpp
+    ui/ControlsInput.test.cpp
+    ui/PaintContext.test.cpp
     WindowFlags.test.cpp
     support/ExpectVertex.cpp
     support/House.cpp
@@ -252,6 +259,7 @@ if(TARGET instrumentpanel)
         ../example/instrumentpanel/LayoutSettings.cpp
         ../example/instrumentpanel/LinearLayout.cpp
         ../example/instrumentpanel/PanelButton.cpp
+        ../example/instrumentpanel/PanelInput.cpp
         ../example/instrumentpanel/PanelLayout.cpp
         ../example/instrumentpanel/PortalDrag.cpp
         ../example/instrumentpanel/Radar.cpp
@@ -264,7 +272,6 @@ if(TARGET instrumentpanel)
         PanelButton.test.cpp
         PanelInput.test.cpp
         PanelLayout.test.cpp
-        ../example/instrumentpanel/PanelInput.cpp
         ${panel_model}
     )
     if(EMSCRIPTEN)
@@ -313,6 +320,8 @@ if(TARGET pixelpainter)
         ../example/pixelpainter/Artwork.cpp
         ../example/pixelpainter/Layout.cpp
         ../example/pixelpainter/Painter.cpp
+        ../example/pixelpainter/Toolbar.cpp
+        ../example/pixelpainter/ToolbarInput.cpp
         ../example/pixelpainter/exportPng.cpp
     )
 endif()

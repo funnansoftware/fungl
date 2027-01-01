@@ -91,6 +91,20 @@ export namespace fungl
             object.draw(*this);
         }
 
+        // Compose a local drawing with the active placement without changing its clip or material state.
+        auto draw(const Drawable auto& object, Transform2D local) -> void
+        {
+            const auto composed = active_ ? *active_ * local : local;
+
+            if (!detail::IsFinite(composed))
+            {
+                recordError({.code = ErrorCode::InvalidTransform, .message = "DrawList::draw requires a finite transform"});
+                return;
+            }
+
+            submit(object, &composed, activeRun_, edges_);
+        }
+
         constexpr auto clear() noexcept -> void
         {
             triangles_.clear();

@@ -6,14 +6,14 @@ namespace panel
 {
     namespace
     {
-        [[nodiscard]] auto Fill(fungl::Color accent, bool active, PanelButton::State state) -> fungl::Color
+        [[nodiscard]] auto Fill(fungl::Color accent, bool active, fungl::EnumFlags<fungl::ui::ControlState> state) -> fungl::Color
         {
-            if (state.pressed)
+            if (state.test(fungl::ui::ControlState::Pressed))
             {
                 return Muted;
             }
 
-            if (state.hovered)
+            if (state.test(fungl::ui::ControlState::Hovered))
             {
                 return active ? White : Rule;
             }
@@ -43,66 +43,14 @@ namespace panel
         }
     }
 
-    auto PanelButton::arrange(fungl::scene::Scene& scene, fungl::scene::NodeId parent, fungl::Bounds bounds, std::string_view text,
-                              fungl::Color color, bool active) -> std::expected<void, fungl::Error>
+    auto PanelButton::operator()(fungl::DrawList& list, const fungl::ui::PaintContext& context) const -> void
     {
-        return arrange(scene, parent, bounds, text, color, active, {});
-    }
-
-    auto PanelButton::arrange(fungl::scene::Scene& scene, fungl::scene::NodeId parent, fungl::Bounds bounds, std::string_view text,
-                              fungl::Color color, bool active, State state) -> std::expected<void, fungl::Error>
-    {
-        const fungl::Point position{.x = bounds.left, .y = bounds.top};
-        const fungl::Point extent{.x = bounds.right - bounds.left, .y = bounds.bottom - bounds.top};
-        const fungl::Size size{.width = static_cast<int>(extent.x), .height = static_cast<int>(extent.y)};
-        const bool attached = scene.contains(node_);
-
-        if (!attached || size_ != size || text_ != text || color_ != color || active_ != active || state_ != state)
-        {
-            const auto button = Artwork{[&](fungl::DrawList& list)
-                                        {
-                                            Face(list, size, Fill(color, active, state), state.focused);
-                                            Label(list, extent / 2, text, active || state.pressed ? Night : color);
-                                        }};
-
-            if (!attached)
-            {
-                auto leaf = scene.add(parent, button);
-
-                if (!leaf)
-                {
-                    return std::unexpected{std::move(leaf.error())};
-                }
-
-                node_ = *leaf;
-            }
-            else if (auto result = scene.update(node_, button); !result)
-            {
-                return result;
-            }
-
-            size_ = size;
-            text_ = text;
-            color_ = color;
-            active_ = active;
-            state_ = state;
-        }
-
-        if (!attached || position_ != position)
-        {
-            if (auto result = scene.setTransform(node_, fungl::Transform2D::translation(position)); !result)
-            {
-                return result;
-            }
-
-            position_ = position;
-        }
-
-        return {};
-    }
-
-    auto PanelButton::node() const -> fungl::scene::NodeId
-    {
-        return node_;
+        using State = fungl::ui::ControlState;
+        const bool checked = context.state.test(State::Checked);
+        const bool active = alwaysHighlighted || checked;
+        const auto color = checked ? selected : normal;
+        const fungl::Point extent{.x = static_cast<float>(context.size.width), .y = static_cast<float>(context.size.height)};
+        Face(list, context.size, Fill(color, active, context.state), context.state.test(State::Focused));
+        Label(list, extent / 2, context.text, active || context.state.test(State::Pressed) ? Night : color);
     }
 }

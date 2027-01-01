@@ -1,4 +1,4 @@
-#include "PanelInput.h"
+#include "InstrumentPanel.h"
 
 namespace panel
 {
@@ -7,178 +7,191 @@ namespace panel
         using Mouse = fungl::EventMouse;
         using Touch = fungl::EventTouch;
         using Keyboard = fungl::EventKeyboard;
-    }
-
-    auto PanelInput::mouse(InstrumentPanel& instruments, const Mouse& event, fungl::Size size) -> std::expected<void, fungl::Error>
-    {
-        if (event.synthetic)
-        {
-            return {};
-        }
-
-        if (event.type == Mouse::Type::Left && (!owner_ || std::holds_alternative<std::uint32_t>(*owner_)))
-        {
-            instruments.leave();
-            return {};
-        }
-
-        if (event.type == Mouse::Type::Moved)
-        {
-            return route(instruments, event.device, Touch::Type::Moved, event.position, size);
-        }
-
-        if (activation_)
-        {
-            return {};
-        }
-
-        if (event.type == Mouse::Type::WheelScrolled && !owner_)
-        {
-            return instruments.wheel(event.position, size, event.delta.y);
-        }
-
-        if (event.button == Mouse::Button::Left && event.type == Mouse::Type::ButtonPressed)
-        {
-            return route(instruments, event.device, Touch::Type::Pressed, event.position, size);
-        }
-
-        if (event.button == Mouse::Button::Left && event.type == Mouse::Type::ButtonReleased)
-        {
-            return route(instruments, event.device, Touch::Type::Released, event.position, size);
-        }
-
-        return {};
-    }
-
-    auto PanelInput::touch(InstrumentPanel& instruments, const Touch& event, fungl::Size size) -> std::expected<void, fungl::Error>
-    {
-        if (event.synthetic || activation_)
-        {
-            return {};
-        }
-
-        return route(instruments, Finger{event.device, event.finger}, event.type, event.position, size);
-    }
-
-    auto PanelInput::route(InstrumentPanel& instruments, const Pointer& source, Touch::Type phase, fungl::Point point, fungl::Size size)
-        -> std::expected<void, fungl::Error>
-    {
-        using enum Touch::Type;
-        const bool mouse = std::holds_alternative<std::uint32_t>(source);
-
-        if (mouse && !owner_ && phase == Moved)
-        {
-            return instruments.move(point, size, true);
-        }
-
-        if (phase == Pressed && !owner_)
-        {
-            auto pressed = instruments.press(point, size);
-
-            if (pressed)
-            {
-                owner_ = source;
-            }
-
-            return pressed;
-        }
-
-        if (owner_ == source && phase == Canceled)
-        {
-            cancel(instruments);
-        }
-        else if (owner_ == source && (phase == Moved || phase == Released))
-        {
-            // A release can carry the last movement, including a drop into a dock.
-            if (auto moved = instruments.move(point, size, mouse); !moved)
-            {
-                cancel(instruments);
-                return moved;
-            }
-
-            if (phase == Released)
-            {
-                instruments.release();
-                owner_.reset();
-            }
-        }
-
-        return {};
-    }
-
-    auto PanelInput::cancel(InstrumentPanel& instruments) -> void
-    {
-        instruments.cancel();
-        owner_.reset();
-        activation_.reset();
-    }
-
-    auto PanelInput::keyboard(InstrumentPanel& instruments, const Keyboard& event, fungl::Size size) -> std::expected<void, fungl::Error>
-    {
         using Key = Keyboard::Key;
-        using Mod = Keyboard::Modifiers;
-        const KeyPress source{event.device, event.key};
 
-        if (event.type == Keyboard::Type::Released)
+        [[nodiscard]] auto Shortcut(const Keyboard& event) -> bool
         {
-            if (activation_ == source)
-            {
-                activation_.reset();
-                instruments.release();
-            }
-
-            return {};
+            using Mod = Keyboard::Modifiers;
+            const bool arrow = event.key == Key::Up || event.key == Key::Down || event.key == Key::Left || event.key == Key::Right;
+            return event.type == Keyboard::Type::Pressed && (arrow || !event.repeat)
+                   && !event.modifiers.test({Mod::Control, Mod::Alt, Mod::Super, Mod::AltGr}, fungl::FlagMatch::Any);
         }
-
-        const bool arrow = event.key == Key::Up || event.key == Key::Down || event.key == Key::Left || event.key == Key::Right;
-
-        if ((event.repeat && !arrow) || event.modifiers.test({Mod::Control, Mod::Alt, Mod::Super, Mod::AltGr}, fungl::FlagMatch::Any))
-        {
-            return {};
-        }
-
-        if (event.key == Key::Escape || event.key == Key::Home || event.key == Key::R)
-        {
-            cancel(instruments);
-        }
-
-        if (activation_ || (owner_ && event.key != Key::Space))
-        {
-            return {};
-        }
-
-        if (event.key == Key::Tab)
-        {
-            return instruments.focus(event.modifiers.test(Mod::Shift) ? FocusMove::Previous : FocusMove::Next, size);
-        }
-
-        const bool activate = event.key == Key::Enter || event.key == Key::NumpadEnter || event.key == Key::Space;
-
-        if (activate && instruments.focused() != PanelControl::None)
-        {
-            activation_ = source;
-            instruments.pressFocused();
-            return {};
-        }
-
-        const auto front = instruments.front();
-        instruments.key(event.key);
-
-        if (front != instruments.front())
-        {
-            return instruments.focus(FocusMove::Validate, size);
-        }
-
-        return {};
     }
 
-    auto PanelInput::window(InstrumentPanel& instruments, fungl::EventWindow::Type change) -> void
+    auto InstrumentPanel::apply(const fungl::ui::Reply& reply) -> void
     {
-        using enum fungl::EventWindow::Type;
+        const auto& buttons = dashboard_.buttons();
 
-        if (change == LostFocus || change == Hidden || change == Resized || change == Minimized || change == Closed)
+        if (reply.activated(buttons.tile))
         {
-            cancel(instruments);
+            key(Key::Home);
         }
+        else if (reply.activated(buttons.reset))
+        {
+            key(Key::R);
+        }
+        else if (const auto paused = reply.toggled(buttons.pause))
+        {
+            paused_ = *paused;
+        }
+        else if (const auto mode = reply.toggled(buttons.automatic); mode && *mode != automatic())
+        {
+            key(Key::A);
+        }
+        else if (const auto selected = reply.chosen(buttons.ranges))
+        {
+            settings_.front = Portal::Radar;
+            rangeIndex_ = *selected;
+        }
+    }
+
+    auto InstrumentPanel::handleGesture(PanelInput& gesture, const fungl::Event& event, fungl::Size size) -> void
+    {
+        if (const auto* keyEvent = std::get_if<Keyboard>(&event))
+        {
+            const auto code = keyEvent->key;
+
+            if (Shortcut(*keyEvent) && (code == Key::Space || code == Key::Escape || code == Key::Home || code == Key::R))
+            {
+                key(code);
+            }
+
+            return;
+        }
+
+        // The final movement may be delivered on release, including a drop into a dock.
+        if (const auto* mouse = std::get_if<Mouse>(&event);
+            mouse != nullptr && !mouse->synthetic && gesture.owner == PanelInput::Pointer{mouse->device})
+        {
+            if (mouse->type == Mouse::Type::Moved)
+            {
+                drag(gesture, mouse->position, size);
+            }
+            else if (mouse->type == Mouse::Type::ButtonReleased && mouse->button == Mouse::Button::Left)
+            {
+                drag(gesture, mouse->position, size);
+                release();
+            }
+
+            return;
+        }
+
+        if (const auto* touch = std::get_if<Touch>(&event);
+            touch != nullptr && !touch->synthetic && gesture.owner == PanelInput::Pointer{PanelInput::Finger{touch->device, touch->finger}})
+        {
+            if (touch->type == Touch::Type::Canceled)
+            {
+                gesture_.reset();
+            }
+            else if (touch->type == Touch::Type::Moved || touch->type == Touch::Type::Released)
+            {
+                drag(gesture, touch->position, size);
+
+                if (touch->type == Touch::Type::Released)
+                {
+                    release();
+                }
+            }
+        }
+    }
+
+    auto InstrumentPanel::handlePortal(const fungl::Event& event, const fungl::scene::Pick& hit, fungl::Size size) -> bool
+    {
+        if (const auto* mouse = std::get_if<Mouse>(&event))
+        {
+            if (mouse->type == Mouse::Type::ButtonPressed && mouse->button == Mouse::Button::Left)
+            {
+                pressPortal(mouse->device, hit, size, mouse->position);
+                return true;
+            }
+
+            if (mouse->type == Mouse::Type::WheelScrolled && mouse->delta.y != 0 && dashboard_.portal(hit.id) == Portal::Radar
+                && fungl::ViewMapping{size}.nested(layout(size).radar(static_cast<float>(range()))).toLocal(mouse->position, size))
+            {
+                key(mouse->delta.y > 0 ? Key::Equals : Key::Minus);
+                return true;
+            }
+        }
+
+        if (const auto* touch = std::get_if<Touch>(&event); touch != nullptr && touch->type == Touch::Type::Pressed)
+        {
+            pressPortal(PanelInput::Finger{touch->device, touch->finger}, hit, size, touch->position);
+            return true;
+        }
+
+        return false;
+    }
+
+    auto InstrumentPanel::input(const fungl::Event& event, fungl::Size size) -> std::expected<void, fungl::Error>
+    {
+        if (const auto* window = std::get_if<fungl::EventWindow>(&event))
+        {
+            using enum fungl::EventWindow::Type;
+            const auto change = window->type;
+
+            if (change == LostFocus || change == Hidden || change == Resized || change == Minimized || change == Closed)
+            {
+                gesture_.reset();
+            }
+
+            return dashboard_.route(event, size, *this).transform([](const auto&) {});
+        }
+
+        if (size.width <= 0 || size.height <= 0)
+        {
+            cancel();
+            return {};
+        }
+
+        if (gesture_)
+        {
+            handleGesture(*gesture_, event, size);
+            return {};
+        }
+
+        auto reply = dashboard_.route(event, size, *this);
+
+        if (!reply)
+        {
+            return std::unexpected{std::move(reply.error())};
+        }
+
+        if (reply->handled && !reply->action)
+        {
+            return {};
+        }
+
+        if (reply->action)
+        {
+            apply(*reply);
+        }
+        else if (const auto* keyboard = std::get_if<Keyboard>(&event); keyboard != nullptr && Shortcut(*keyboard))
+        {
+            if (keyboard->key == Key::Home || keyboard->key == Key::R)
+            {
+                cancel();
+            }
+
+            if (dashboard_.interaction().pressed)
+            {
+                return {};
+            }
+
+            key(keyboard->key);
+        }
+        else if (!reply->hit || !handlePortal(event, *reply->hit, size))
+        {
+            return {};
+        }
+
+        // Reflect shortcuts and portal raises before another event or focus query.
+        auto refreshed = dashboard_.refresh(size, *this);
+
+        if (!refreshed)
+        {
+            cancel();
+        }
+
+        return refreshed;
     }
 }

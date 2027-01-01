@@ -49,12 +49,22 @@ export namespace fungl
     public:
         // A root view for queries that do not need an open render target.
         explicit ViewMapping(Size windowSize, std::optional<Size> logicalSize = std::nullopt) noexcept;
+        [[nodiscard]] auto operator==(const ViewMapping&) const noexcept -> bool = default;
 
         // The original logical extent, even if a parent clips part of this viewport.
         [[nodiscard]] auto size() const noexcept -> Size
         {
             return extent_;
         }
+
+        // The root's fixed extent, independent of this viewport and the current window size.
+        [[nodiscard]] auto logicalSize() const noexcept -> std::optional<Size>
+        {
+            return logicalSize_;
+        }
+
+        // Unclipped placement, including the current root fit, for drawing scale and captured input.
+        [[nodiscard]] auto windowTransform(Size currentWindowSize) const noexcept -> Transform2D;
 
         // Map a pointer in window units through the recorded placement and camera.
         [[nodiscard]] auto toLocal(Point point, Size currentWindowSize) const noexcept -> std::optional<Point>;

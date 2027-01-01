@@ -15,6 +15,23 @@ namespace
     {
     protected:
         static constexpr float PointSize = 32;
+
+        static auto expectMask(const fungl::Text& label, fungl::Size layout, float pointSize) -> void
+        {
+            const auto reference = fungl::Font::create(test::FontData(), pointSize);
+            ASSERT_TRUE(reference);
+            const auto pixels = reference->measure(label.text);
+            ASSERT_TRUE(pixels);
+            fungl::DrawList list;
+            list.draw(label);
+            ASSERT_TRUE(list.status());
+            ASSERT_EQ(std::size(list.triangles()), 2U);
+            const auto& corner = list.triangles().front().back();
+            const auto extent = [](fungl::Size size)
+            { return fungl::Point{.x = static_cast<float>(size.width), .y = static_cast<float>(size.height)}; };
+            EXPECT_EQ(corner.texCoord, extent(*pixels));
+            EXPECT_EQ((fungl::Point{.x = corner.x, .y = corner.y}), extent(layout));
+        }
     };
 }
 
@@ -40,6 +57,8 @@ UNIT_TEST_F(Font, OwnsTheFontBytesAcrossMoves)
     auto created = fungl::Font::create(bytes, PointSize);
     ASSERT_TRUE(created) << created.error().message;
     auto font = std::move(*created);
+    EXPECT_EQ(font.size(), PointSize);
+    EXPECT_EQ(created->size(), 0);
     std::ranges::fill(bytes, std::byte{});
 
     const auto label = fungl::Text::create(font, "fungl");
@@ -65,6 +84,7 @@ UNIT_TEST_F(Font, KeepsTheActiveFaceUsableAcrossFailureAndMoveAssignment)
     auto replacement = fungl::Font::create(test::FontData(), PointSize * 2);
     ASSERT_TRUE(replacement) << replacement.error().message;
     *font = std::move(*replacement);
+    EXPECT_EQ(font->size(), PointSize * 2);
     const auto after = font->measure("A");
     ASSERT_TRUE(after) << after.error().message;
     EXPECT_GT(after->width, before->width);
@@ -85,6 +105,27 @@ UNIT_TEST_F(Font, MeasuresUtf8UsingTheWidestLine)
     EXPECT_GT(single->height, 0);
     EXPECT_EQ(multiple->width, 2 * single->width);
     EXPECT_EQ(multiple->height, 2 * single->height);
+}
+
+UNIT_TEST_F(Font, PreservesLayoutAndExactMaskSizesAcrossScaledFaceEvictions)
+{
+    const auto font = fungl::Font::create(test::FontData(), PointSize);
+    ASSERT_TRUE(font) << font.error().message;
+    fungl::Text label{*font};
+    label.text = "AB";
+    const auto layout = font->measure(label.text);
+    ASSERT_TRUE(layout);
+
+    // Revisit both scaled faces, request a third size and return to the layout face.
+    constexpr std::array sizes{18.0F, 24.0F, 18.0F, 36.5F, 24.0F, 18.0F, PointSize, 24.0F};
+
+    for (const auto size : sizes)
+    {
+        label.rasterScale = size / PointSize;
+        expectMask(label, *layout, size);
+    }
+
+    EXPECT_EQ(font->size(), PointSize);
 }
 
 #ifndef __EMSCRIPTEN__

@@ -1,6 +1,5 @@
 #include "InstrumentPanel.h"
 #include "LayoutStorage.h"
-#include "PanelInput.h"
 
 namespace
 {
@@ -34,12 +33,15 @@ namespace
         return window.display();
     }
 
-    auto RegisterHandlers(fungl::RenderWindow& window, InstrumentPanel& instruments, PanelInput& input) -> void
+    auto RegisterHandlers(fungl::RenderWindow& window, InstrumentPanel& instruments) -> void
     {
         window.handleEvent(
             [&](const WindowEvent& event) -> std::expected<void, fungl::Error>
             {
-                input.window(instruments, event.type);
+                if (auto routed = instruments.input(event, {}); !routed)
+                {
+                    return routed;
+                }
 
                 if (event.type == WindowEvent::Type::Closed)
                 {
@@ -52,9 +54,9 @@ namespace
 
                 return {};
             },
-            [&](const Keyboard& event) { return window.size().and_then([&](fungl::Size size) { return input.keyboard(instruments, event, size); }); },
-            [&](const Mouse& event) { return window.size().and_then([&](fungl::Size size) { return input.mouse(instruments, event, size); }); },
-            [&](const Touch& event) { return window.size().and_then([&](fungl::Size size) { return input.touch(instruments, event, size); }); });
+            [&](const Keyboard& event) { return window.size().and_then([&](fungl::Size size) { return instruments.input(event, size); }); },
+            [&](const Mouse& event) { return window.size().and_then([&](fungl::Size size) { return instruments.input(event, size); }); },
+            [&](const Touch& event) { return window.size().and_then([&](fungl::Size size) { return instruments.input(event, size); }); });
     }
 
     // Both polling and waiting dispatch input. Save committed changes before
@@ -85,8 +87,7 @@ namespace
         }
 
         InstrumentPanel instruments{loaded.value_or(LayoutSettings{}), font};
-        PanelInput input;
-        RegisterHandlers(window, instruments, input);
+        RegisterHandlers(window, instruments);
         using Clock = std::chrono::steady_clock;
         auto previous = Clock::now();
 

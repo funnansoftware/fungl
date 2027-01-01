@@ -24,6 +24,25 @@
 
 namespace test
 {
+    namespace
+    {
+        [[nodiscard]] auto MaskCode() -> fungl::ShaderCode
+        {
+            fungl::ShaderCode code{};
+#ifdef __EMSCRIPTEN__
+            code.wgsl = effectWgsl;
+#elifdef __APPLE__
+            code.msl = maskEffectMsl;
+#else
+            code.spirv = maskEffectSpirv;
+#ifdef FUNGL_HAS_DXIL
+            code.dxil = maskEffectDxil;
+#endif
+#endif
+            return code;
+        }
+    }
+
     auto CreateEffect(const fungl::RenderTarget& target, bool fillOnly, std::size_t parameterSize, bool reorderable)
         -> std::expected<fungl::Shader, fungl::Error>
     {
@@ -31,22 +50,19 @@ namespace test
 #ifdef __EMSCRIPTEN__
         effect.fill.wgsl = effectWgsl;
         effect.sprite.wgsl = effectWgsl;
-        effect.text.wgsl = effectWgsl;
 #elifdef __APPLE__
         effect.fill.msl = fragmentEffectMsl;
         effect.sprite.msl = texturedEffectMsl;
-        effect.text.msl = maskEffectMsl;
 #else
         effect.fill.spirv = fragmentEffectSpirv;
         effect.sprite.spirv = texturedEffectSpirv;
-        effect.text.spirv = maskEffectSpirv;
 #ifdef FUNGL_HAS_DXIL
         effect.fill.dxil = fragmentEffectDxil;
         effect.sprite.dxil = texturedEffectDxil;
-        effect.text.dxil = maskEffectDxil;
 #endif
 #endif
         effect.fill.entryPoint = "fragmentMain";
+        effect.text = MaskCode();
         effect.parameterSize = parameterSize;
         effect.reorderable = reorderable;
 
@@ -57,6 +73,11 @@ namespace test
         }
 
         return fungl::Shader::create(target, effect);
+    }
+
+    auto CreateTextEffect(const fungl::RenderTarget& target) -> std::expected<fungl::Shader, fungl::Error>
+    {
+        return fungl::Shader::create(target, {.text = MaskCode(), .parameterSize = sizeof(std::array<float, 4>)});
     }
 
     auto CreateMirror(const fungl::RenderTarget& target) -> std::expected<fungl::Shader, fungl::Error>

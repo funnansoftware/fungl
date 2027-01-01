@@ -19,8 +19,19 @@ export extern "C++" namespace fungl::scene
 
     private:
         friend class fungl::scene::Scene;
+        friend struct std::hash<NodeId>;
 
         std::size_t slot_{};
         std::uint64_t generation_{};
     };
 }
+
+export template <>
+struct std::hash<fungl::scene::NodeId>
+{
+    [[nodiscard]] auto operator()(fungl::scene::NodeId id) const noexcept -> std::size_t
+    {
+        // Generations are unique across all scenes, including after slot reuse.
+        return std::hash<std::uint64_t>{}(id.generation_);
+    }
+};

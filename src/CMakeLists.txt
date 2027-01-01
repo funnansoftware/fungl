@@ -173,6 +173,7 @@ target_sources(${PROJECT_NAME} PUBLIC
         TouchState.ixx
         Transform2D.ixx
         Triangle.ixx
+        UpdateScope.ixx
         Vertex.ixx
         ViewMapping.ixx
         Viewport.ixx

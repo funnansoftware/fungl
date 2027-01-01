@@ -200,18 +200,13 @@ namespace panel
         return {.viewport = viewport(Portal::Flight), .camera = fungl::Camera{.position = Center, .zoom = scale}, .edges = fungl::EdgeMode::Smooth};
     }
 
-    auto PanelLayout::rangeButtons() -> const std::array<Bounds, std::size(Ranges)>&
+    auto PanelLayout::rangeSelector() -> Bounds
     {
-        constexpr LinearLayout row{.padding = {.right = 49}, .spacing = 5, .main = Align::End};
-        constexpr auto sizes = []
-        {
-            constexpr auto button = Button(44);
-            std::array<LayoutSize, std::size(Ranges)> items;
-            items.fill(button);
-            return items;
-        }();
-        static const auto buttons = row.arrange(TitleBar, sizes);
-        return buttons;
+        constexpr LinearLayout row{.padding = {.right = 49}, .main = Align::End};
+        constexpr float width = 44;
+        constexpr float total = ((width + RangeSpacing) * static_cast<float>(std::size(Ranges))) - RangeSpacing;
+        static const auto selector = row.arrange(TitleBar, std::array{Button(total)});
+        return selector.front();
     }
 
     auto PanelLayout::autoButton() -> Bounds
