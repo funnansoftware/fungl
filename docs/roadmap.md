@@ -1,8 +1,10 @@
 # fungl development roadmap
 
-**Current priority** — Finish [game readiness](#3-game-readiness) on the
-remaining devices and graphics backends. The [macOS and Chrome checks](#repeat-the-game-checks)
+**Current priority** — Finish [game readiness](#3-game-readiness) on
+physical devices. The [macOS and Chrome checks](#repeat-the-game-checks)
 cover the game loop, audio, keyboard focus, simulated controllers and touch.
+The [Windows checks](#windows-results) cover text scaling and Instrument
+Panel rendering on Direct3D 12 and Vulkan.
 
 **Hardware checks** — Move the paused panel between displays with different
 pixel densities. Check the [restored layout](../example/README.md#reopen-a-saved-layout)
@@ -15,7 +17,7 @@ and [candidate placement](#text-composition-and-caret-placement) with a real IME
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
 | [2. UI and layout](#2-ui-and-layout) | Complete on macOS and Chrome | Instrument Panel and Pixel Painter |
-| [3. Game readiness](#3-game-readiness) | Mixed-density displays, Direct3D 12 and Vulkan text, physical controls and audio devices | Instrument Panel, Push to Talk, Meteor Courier and Scene Editor |
+| [3. Game readiness](#3-game-readiness) | Mixed-density displays, physical controls and audio devices | Instrument Panel, Push to Talk, Meteor Courier and Scene Editor |
 | [4. Application readiness](#4-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [5. Ecosystem and release](#5-ecosystem-and-release) | Integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -224,19 +226,23 @@ cmake --build --preset windows-release
 ctest --preset windows-release-unit --output-on-failure --no-tests=error
 ```
 
-After a successful build, run the GPU suite once per driver with separate logs.
+Run the GPU suite once per driver. Enable SDL's GPU log to record the
+adapter and driver used for rendering.
 
 ```powershell
 $previousDriver = $env:SDL_GPU_DRIVER
+$previousLogging = $env:SDL_LOGGING
 try {
+    $env:SDL_LOGGING = 'gpu=info'
     foreach ($driver in 'direct3d12', 'vulkan') {
         $env:SDL_GPU_DRIVER = $driver
         $log = Join-Path $PWD "build/windows-release/$driver.log"
-        ctest --preset windows-release-gpu --output-on-failure --no-tests=error -O $log
+        ctest --preset windows-release-gpu --output-on-failure --no-tests=error -V -O $log
         Write-Output "$driver CTest exit code $LASTEXITCODE"
     }
 } finally {
     $env:SDL_GPU_DRIVER = $previousDriver
+    $env:SDL_LOGGING = $previousLogging
 }
 ```
 
@@ -246,6 +252,29 @@ every resize and density change. Record the commit, Windows version, GPU,
 driver version, passes, skips and failures per backend. If the remote
 session cannot access a backend, leave its check open. The automated
 scale changes do not exercise a move between physical displays.
+
+#### Windows results
+
+On January 1, 2027, the static Release build of `d381682` passed all
+527 unit tests with no skips. This revision adds the [MSVC test fix](../test/Update.test.cpp)
+to `04a5e44`. Both GPU runs used an AMD Radeon RX 9070 XT on Windows 11 Pro
+26H2 (build 26300.10251) with MSVC 19.51.36257 and SDL 3.5.3.
+
+| GPU suite | Driver reported by SDL | Passed | Skipped | Failed |
+| --- | --- | ---: | ---: | ---: |
+| Direct3D 12 | 32.0.32031.5009 | 325 | 0 | 1 |
+| Vulkan | AMD 26.12.1 (LLPC) | 325 | 0 | 1 |
+
+Both backends passed all three [text scale tests](../test/TextScaleRendering.test.cpp)
+and all seven [Instrument Panel rendering tests](../test/InstrumentPanelRendering.test.cpp).
+At 1×, 1.25×, 1.5×, 2× and back at 1×, every pixel of the retained
+flight number, bearing and degree mark matched a fresh render on the
+same backend. The readout stayed at 120 × 16 logical units.
+
+The only failure in each suite was [`GPU_Window.RoundTripsClipboardText`](../test/Window.test.cpp).
+It failed again in isolation on both backends. SDL could not open the
+clipboard for the first write. A separate `OpenClipboard` check in the
+same session returned Windows error 5 (access denied).
 
 ### Instrument rendering and layout
 
@@ -308,8 +337,8 @@ features needed for [UI and layout](#2-ui-and-layout).
      at 1×, 1.25×, 1.5×, 2× and back at 1× on Metal and WebGPU. The
      flight number, changing bearings and degree mark matched a fresh font
      at each physical size. The logical extent stayed at 120 × 16.
-   - [ ] Run the [Windows comparison](#verify-game-readiness-on-windows) on Direct3D 12.
-   - [ ] Run the [Windows comparison](#verify-game-readiness-on-windows) on Vulkan.
+   - [x] Run the [Windows comparison](#windows-results) on Direct3D 12.
+   - [x] Run the [Windows comparison](#windows-results) on Vulkan.
    - [ ] Move the paused panel between real displays of different densities
      and inspect the small labels during resize and after restoring a layout.
    - **Conditional** — The [radar](../example/instrumentpanel/Radar.cpp)
