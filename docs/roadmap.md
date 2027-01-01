@@ -22,9 +22,10 @@ and [IME candidate placement](#text-composition-and-caret-placement) across disp
 | [5. Ecosystem and release](#5-ecosystem-and-release) | Integration, packaging, API docs and platform validation | Standalone consumers |
 
 **Application readiness** — The [Windows checks](#windows-application-checks)
-covered the editors, file pickers and display scaling. The [remaining checks](#4-application-readiness)
-include Windows retests for filenames and window placement, display
-changes and device suspension. The [game readiness PR](https://github.com/funnansoftware/fungl/pull/82)
+covered the editors, file pickers, UTF-8 filenames and window placement
+at 100% and 150% scaling. The [remaining checks](#4-application-readiness)
+include IME candidate placement across pixel densities, display removal
+and device suspension. The [game readiness PR](https://github.com/funnansoftware/fungl/pull/82)
 tracks the desktop and browser accessibility checks separately.
 
 These are proposed milestones. They can proceed independently. As work
@@ -466,10 +467,9 @@ covered native pickers and moves across four displays.
 
 ### Windows application checks
 
-The January 1, 2027 run used `56ad18c` (`4b14171` plus the
-[MSVC test fix](../test/Update.test.cpp)), Windows 11 Pro 26H2
-(build 26300.10251), MSVC 19.51.36257 and SDL 3.5.3. Both static and shared
-Release builds passed the [packaged asset check](asset-locations.md#verify-from-another-directory)
+The January 1, 2027 retest at `f2e0f94` ran on an unlocked Windows 11
+Pro 26H2 desktop (build 26300.10251) with MSVC 19.51.36257 and SDL 3.5.3.
+Both Release builds passed the [packaged asset check](asset-locations.md#verify-from-another-directory)
 from empty working directories.
 
 | CTest suite | Passed | Skipped | Failed |
@@ -477,10 +477,8 @@ from empty working directories.
 | `windows-release-unit` | 551 | 0 | 0 |
 | `windows-shared-release-unit` | 513 | 0 | 0 |
 | `windows-debug-unit` | 546 | 5 | 0 |
-| `windows-release-gpu` on Direct3D 12, first run | 345 | 0 | 1 |
-| `windows-release-gpu` on Vulkan, first run | 345 | 0 | 1 |
-| Desktop tests on Direct3D 12 after unlock | 42 | 0 | 0 |
-| Desktop tests on Vulkan after unlock | 42 | 0 | 0 |
+| `windows-release-gpu` on Direct3D 12 | 348 | 0 | 0 |
+| `windows-release-gpu` on Vulkan | 348 | 0 | 0 |
 
 Five allocation tests skipped in Debug because the standard library
 allocated memory in `noexcept` container constructors. All five passed
@@ -488,33 +486,38 @@ in the static Release build.
 
 With `SDL_GPU_DRIVER` set to `direct3d12` and then `vulkan`, SDL reported
 the Radeon RX 9070 XT with drivers 32.0.32031.5009 and AMD 26.12.1 (LLPC)
-respectively. Both runs passed the editor, window management, display,
-cursor capture, drop and lifecycle tests. The only failure on each
-backend was [`GPU_Window.RoundTripsClipboardText`](../test/Window.test.cpp).
-SDL could not open the clipboard for the first write, including in
-isolation. After unlocking the desktop, the test passed three times
-in a row on each driver. It also passed in the 42-test reruns alongside
-the editor, window, cursor, display, text event and drop tests.
+respectively. Both full runs passed the
+[`GPU_Window.RoundTripsClipboardText` test](../test/Window.test.cpp).
+The new [filename](../test/Input.test.cpp) and [window placement](../test/WindowManagement.test.cpp)
+tests also passed on both drivers in shared Release and Debug.
 
-In [Text Editor](../example/README.md#text-editor) on Direct3D 12, the
-Windows picker reopened `東京 sample.txt` after an edit, undo, redo and
-save. All 49 bytes matched, including the UTF-8 byte order mark and
-mixed CRLF and LF endings. MS Gothic displayed Japanese text in the
+The earlier run at `56ad18c` (`4b14171` plus the [MSVC test fix](../test/Update.test.cpp))
+passed 345 of 346 GPU tests per driver with the desktop locked. SDL
+could not open the clipboard for the first write. After unlocking, the
+clipboard test passed three times in a row on each driver, and both
+drivers passed all 42 desktop tests.
+
+During that run, the Windows picker in [Text Editor](../example/README.md#text-editor)
+on Direct3D 12 reopened `東京 sample.txt` after an edit, undo, redo and
+save. All 49 bytes matched. MS Gothic displayed Japanese text in the
 document, but the bitmap header showed `??` for `東京`. The desktop had
 only US English input, so live Japanese candidate placement remains
 unverified on Windows.
 
-In [Pixel Painter](../example/README.md#pixel-painter) on Vulkan, saving
-`船.png` and reopening it through the Windows pickers restored all 256
-pixels, including transparency. Canceling Open kept a one-pixel edit.
-Undo after opening the original restored that same edit.
+[Pixel Painter](../example/README.md#pixel-painter) on Vulkan saved
+`船.png` and reopened it through the Windows pickers at `56ad18c`. All
+256 pixels matched, including transparency. Canceling Open kept a
+one-pixel edit. Undo after opening the original restored that same edit.
 
-- [ ] Reopen `東京 sample.txt` with [MS Gothic](../example/README.md#ime-composition)
-  on Windows. Verify that the header shows `東京` before and after an edit.
-  The [header](../example/texteditor/View.cpp) now uses the loaded font.
-  Hiragino Sans showed the filename correctly on macOS. The
-  [GPU_EditorHeader test](../test/Input.test.cpp) checks multibyte names,
-  clipping and the bitmap fallback.
+- [x] Reopen `東京 sample.txt` with [MS Gothic](../example/README.md#ime-composition)
+  on Windows. With `f2e0f94`, the [header](../example/texteditor/View.cpp)
+  showed `東京 sample.txt` on open, `* 東京 sample.txt` after typing and
+  `東京 sample.txt` again after saving on Direct3D 12 and Vulkan.
+  Both saved files matched all 49 expected bytes, including the UTF-8
+  byte order mark and mixed CRLF and LF endings.
+  The [GPU_EditorHeader test](../test/Input.test.cpp) passed
+  on both drivers for multibyte names, clipping and the bitmap fallback.
+  Hiragino Sans also showed the filename correctly on macOS.
 
 ### Text composition and caret placement
 
@@ -633,15 +636,18 @@ text exactly once. Canceling leaves the document unchanged.
   each crossing. `ScaleChanged` tracked 1× → 1.5× → 1× while pixel density
   stayed at 1. The display IDs changed between the initial query and
   window creation. A fresh snapshot matched the window's display IDs.
-  On the first move to 1.5×, the client origin landed 3 units right and
+  At `56ad18c`, the first move to 1.5× landed 3 units right and
   14 down from the request. The move back to 1× had the opposite offset.
   Repeating `setPosition()` on the destination display matched the request.
-- [ ] Verify the [first move across Windows display scales](../test/WindowManagement.test.cpp)
-  on Direct3D 12 and Vulkan. Run
+- [x] Verify the [first move across Windows display scales](../test/WindowManagement.test.cpp)
+  on Direct3D 12 and Vulkan. At `f2e0f94`,
   `GPU_WindowOptions.PlacesTheClientOriginOnTheFirstMoveAcrossWindowsDisplayScales`
-  with differently scaled displays attached. Check hidden and visible
-  windows in both directions. [Window positioning](../src/WindowManagement.cpp)
-  now retries once when the change in frame borders exactly explains the offset.
+  passed on both drivers with a resizable window. In the four-display
+  check with a fixed-size window, all 10 placement requests per driver
+  had zero offset after one `setPosition()` call. Hidden and visible
+  windows crossed between 1× and 1.5× in both directions. Pixel density
+  stayed at 1. [Window positioning](../src/WindowManagement.cpp) retries
+  internally once when the change in frame borders explains the entire offset.
 - [ ] Repeat with a change in pixel density. Unplug a display and reopen
   a window on a remaining display. Check the client area fits and both
   the scale and the display list update.

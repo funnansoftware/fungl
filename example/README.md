@@ -529,6 +529,12 @@ Arial, scrolling took about five times as much median CPU time as with
 the bitmap font. Median frame times including display stayed between
 4.135 and 4.177 ms across all operations.
 
+After the [filename header](texteditor/View.cpp) started using the loaded
+font at `f2e0f94`, the same three rounds gave median frame times including
+display of 4.141 to 4.174 ms. With Arial, median CPU time for typing was
+0.063 ms on Direct3D 12 and 0.084 ms on Vulkan. Pasting 1,000 lines
+remained the most expensive operation at 0.524 and 0.564 ms respectively.
+
 #### macOS editing costs
 
 On an Apple M4 with Metal, alternate the following commands three times
