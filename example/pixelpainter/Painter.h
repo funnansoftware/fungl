@@ -3,13 +3,17 @@
 import std;
 import fungl;
 
+#include "exportPng.h"
+
 struct Layout;
 
 struct Painter
 {
     static constexpr std::size_t RedSwatch = 7;
 
-    explicit Painter(fungl::Image initial);
+    using Announce = std::function<void(std::string)>;
+
+    explicit Painter(fungl::Image initial, Announce onSave = {});
 
     fungl::Image image;
     std::optional<fungl::Texture> texture;
@@ -23,6 +27,8 @@ struct Painter
     std::optional<int> previous;
     fungl::Pixel ink{};
     bool strokeChanged{};
+    std::function<std::expected<void, fungl::Error>(const fungl::Image&, Png)> exportPng{ExportPng};
+    Announce announce;
     std::string_view status;
     std::chrono::steady_clock::time_point statusUntil;
 
@@ -30,12 +36,13 @@ struct Painter
     [[nodiscard]] auto upload() -> std::expected<fungl::Texture, fungl::Error>;
     [[nodiscard]] auto capturePreview() -> std::expected<fungl::Image, fungl::Error>;
     auto togglePreview() -> void;
+    auto clear() -> void;
     auto undo() -> void;
     auto save() -> void;
     auto savePreview() -> void;
     auto saveScreenshot(const fungl::Window& window) -> void;
     auto endStroke() -> void;
-    auto move(const Layout& layout, fungl::Point point) -> void;
+    auto drag(const Layout& layout, fungl::Point point) -> void;
     auto press(const Layout& layout, fungl::Point point, bool rightClick = false) -> void;
 
 private:

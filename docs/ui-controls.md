@@ -1,13 +1,12 @@
 # Reusable UI controls
 
-**Data-oriented API proposal for review.** The optional C++23 module
-`fungl.ui` would keep control values in a registry. Applications build a
+The optional C++23 module `fungl.ui` keeps control values in a registry. Applications build a
 tree with IDs, set properties on those IDs and handle actions as each
 window event arrives. Any control can have children. Use
 [`fungl::update`](#scoped-updates) to check a series of changes once,
 including [scene nodes and controls together](#updating-a-scene-and-controls-together).
 
-| Task | Proposed call |
+| Task | Call |
 | --- | --- |
 | Create and style a subtree with one result | `fungl::update(controls, callback)` |
 | Update a scene and controls in one scope | `fungl::update(scene, controls, callback)` |
@@ -38,13 +37,15 @@ to an existing scene group. Both calls create just the requested control.
 `widgets.add` gives the callback an ID it can use immediately. Check
 the result of the whole scope before using IDs outside it.
 
-**Implementation status.** `fungl.ui` and the `fungl::update` overloads
-are proposals. [Instrument Panel](../example/instrumentpanel/Dashboard.cpp)
-manages its own controls. Pixel Painter [draws the toolbar](../example/pixelpainter/View.cpp)
-and [handles input](../example/pixelpainter/Painter.cpp) in the application.
-The [comparison table](#faces-and-control-options) maps names from the earlier draft.
+Link `fungl::ui` to use [`Controls`](../src/ui/Controls.ixx) and
+[scoped edits](../src/ui/Update.ixx). [Instrument Panel](../example/instrumentpanel/Dashboard.cpp)
+shares a scene with the instruments. [Pixel Painter](../example/pixelpainter/Toolbar.cpp)
+keeps a separate toolbar scene and [routes input](../example/pixelpainter/ToolbarInput.cpp)
+before passing events to the canvas. The registry exposes accessibility
+snapshots. Native and browser [platform adapters](#platform-integration)
+remain open work.
 
-**How the proposal works.** The control tree governs lifetime, inherited
+The control tree governs lifetime, inherited
 properties, Tab order and accessibility. Ordinary children follow their
 parent automatically. Use [`contentNode`](#content-nodes) for scene content
 inside a control and [`attach`](#attaching-to-a-scene) for exceptional
@@ -66,7 +67,7 @@ tradeoffs, including construction, traversal and failed drawings.
 
 ## A first look
 
-The examples assume the proposed `fungl::ui` target and these imports.
+The examples assume the `fungl::ui` target and these imports.
 
 ```cpp
 import std;
@@ -729,7 +730,7 @@ changing selection, identity or Tab order.
 
 Use the [Instrument Panel layout](../example/instrumentpanel/LinearLayout.cpp)
 and its [limited-space tests](../test/LinearLayout.test.cpp) as a starting
-point. The proposed layout adds weights, unbounded expansion and grids.
+point. The UI layout adds weights, unbounded expansion and grids.
 
 **Measure from leaves to root.** Keep fractional dimensions. Compute
 the preferred size and the minimum separately.
@@ -946,7 +947,7 @@ controls. The registry determines hover, capture and focus per target.
 ### Faces and control options
 
 The earlier draft used `Face` for custom drawing and `ControlOptions`
-for setup. The proposed API separates those responsibilities.
+for setup. The API separates those responsibilities.
 
 | Earlier draft | Proposed API |
 | --- | --- |
@@ -1237,7 +1238,7 @@ for a window without a fixed logical size.
   At density 1.5 and display scale 1.5 it spans 100 window units and
   the same 150 device pixels. Apply the scale once on the UI root.
 - With fixed logical sizing, default to 1 and let the mapping handle
-  the fit. The proposed `ViewMapping::logicalSize()` accessor returns the
+  the fit. The `ViewMapping::logicalSize()` accessor returns the
   stored `std::optional<Size>`. Comparing the two extents cannot detect
   a fixed size when they happen to match.
 - Scene attachments start in host coordinates. They inherit their host's
@@ -1397,6 +1398,18 @@ of 8 units and a default `fontSize` of 16. A loaded font uses its creation
 size as both base size and registry default. Keep the default separate
 from overrides so clearing the root style restores it.
 
+The loaded font keeps the layout face at its original size. It creates
+up to two additional faces on demand for the most recently used raster
+sizes. Alternating between two sizes reuses their glyphs. Each caption
+still uses its exact projected size.
+
+A loaded font also remembers up to 64 short, single-line captions at
+non-default raster scales. Repeated captions with the same text and
+exact scale can share a prepared layout across controls and colors.
+At a new scale, the font rasterizes the caption and reuses a previous
+mask only when its dimensions and every pixel match. This lets a
+renderer reuse the uploaded texture without rounding text sizes.
+
 Use `fontSize / baseSize` for caption layout and drawing. For example,
 12 units on the bitmap font means a scale of 1.5. Keep fractional sizes
 through measurement, centering and clipping. For a loaded font, multiply
@@ -1413,12 +1426,11 @@ insets, including at a fractional preferred width.
 Translate those metrics into the [paint canvas](#fractional-bounds-and-hit-testing)
 before applying its fit so rounding that canvas cannot truncate a caption.
 
-The current [`Text`](../src/Text.ixx) has integer scale. The proposal
-needs a font's creation size and a local drawing transform. Prototype
-`Font::size()` and `DrawList::draw(object, transform)`, checking that
-the transform composes with existing placement and preserves clip,
-shader and blend state. Compare measured and drawn extents and check
-small bitmap strokes before settling those signatures.
+[`Text::measure(text)`](../src/Text.ixx) measures an unscaled caption
+without rasterizing it. For a loaded font, [`Font::size()`](../src/Font.ixx)
+gives the base size. [`DrawList::draw(object, transform)`](../src/DrawList.ixx)
+applies a local transform while preserving the current clip, shader and
+blend state.
 
 ### Drawing a control
 
@@ -2055,10 +2067,12 @@ There is no need to rewrite each descendant's layout box.
   `surface` can repaint a panel while all of its buttons stay clean.
   A custom painter can inspect the entire resolved context. Treat any
   change to that context as a paint dependency.
-- Keep separate work lists for dirty layout roots and drawing targets.
-  Merge overlapping branches, discard stale IDs and process each pending
-  result only as needed. Repeated unchanged setters enqueue nothing.
-  Avoid traversing the whole registry just to discover pending work.
+- After a successful paint pass, `sync` can skip the entire paint loop
+  when the scene revision, view and interaction still match and no edit
+  requires work. This also covers repeated setters that leave values
+  unchanged. A changed input triggers per-target comparisons. Failed
+  draws remain eligible for retry. The registry still checks input
+  eligibility and reports unplaced controls on an idle frame.
 - Scene placement and picking have their own dependencies. Changes to
   transforms, visibility, stacking, a viewport, mapping or application
   hit predicate can change hover, focus, capture and accessible bounds
@@ -2066,6 +2080,14 @@ There is no need to rewrite each descendant's layout box.
   scene before using a hit. Track external changes or conservatively
   recheck when they cannot be observed. A clean layout alone never
   guarantees that all input or drawing work is free.
+
+The registry checks scene membership separately from picking. A node
+edit that changes geometry or placement can invalidate a stationary
+hover without invalidating control IDs. The registry reuses a hover
+result only for the same position, window size, mapping and scene
+revision. If it had to call the application's hit predicate, it calls
+it again on the next check. Installing a new predicate clears the
+remembered result.
 
 ### Fractional bounds and hit testing
 
@@ -2242,10 +2264,11 @@ activate anything.
 - Deliver one usable stream per physical press to both the UI and the
   host. Filter confirmed synthetic duplicates before dispatch. A known
   duplicate reaching `route` during normal routing returns handled with
-  no action, hit or change to ownership. The current
-  [event translation](../src/PointerEvents.cpp) can mark both pen
-  streams synthetic. Preserve one in the platform layer before
-  treating the flag as proof of duplication. Verify with pen hardware.
+  no action, hit or change to ownership. The
+  [event translation](../src/PointerEvents.cpp) keeps the pen mouse
+  stream and marks the paired touch stream synthetic. The
+  [event tests](../test/EventMouse.test.cpp) inject both streams.
+  Confirm the behavior with pen hardware as well.
 
 ### Application gestures
 
@@ -2374,6 +2397,13 @@ in depth-first UI order across scene groups, independent of any keyboard
 override. Match by `Target` and compare nodes with `operator==` to
 identify changes.
 
+The snapshot can gather candidates for multiple clipped centers in one
+scene traversal. It still calls the hit predicate in control order and
+tests candidates front to back at each center. If the predicate changes
+the scene, the current center keeps its original candidates and later
+centers use fresh picks. Dense overlaps can also fall back to individual
+picks to bound temporary candidate storage.
+
 - Omit empty, hidden, fully clipped and [covered](#nested-targets)
   targets. Keep exposed disabled controls with `AccessibleState::Disabled`.
   Link each entry to its nearest exposed logical parent, or leave
@@ -2421,7 +2451,7 @@ snapshot, redrawing or expiring the visible status must never repeat it.
 
 ### Platform integration
 
-The proposed snapshots need platform adapters.
+The snapshots need platform adapters.
 
 - **Native window.** Platform accessibility APIs attach to a window, and
   [`RenderWindow`](../src/RenderWindow.ixx) doesn't expose a native handle.
@@ -2453,7 +2483,7 @@ walkthrough passes.
 
 ### A complete counter
 
-This example uses the proposed API. Put the [imports](#a-first-look)
+Put the [imports](#a-first-look)
 at the top of the file. The counter creates two controls once.
 The button works with a click, a tap or
 **Tab** followed by **Enter**. Each activation updates the label.
@@ -2711,8 +2741,8 @@ Set `view.scale = 1` on each fresh view. The board supplies its own fit
 in window units. Keep the window's pixel density for text. The
 application supplies **one outer box**. Nested rows and columns
 place every control. The ink selector supplies its own six-column grid.
-[Pixel Painter's current layout](../example/pixelpainter/Layout.cpp)
-supplies individual rectangles for drawing and hit testing.
+[Pixel Painter's layout](../example/pixelpainter/Layout.cpp) uses the
+resulting canvas and preview boxes for drawing and hit testing.
 
 ```text
 controls.root()                     Manual placement in the UI scene
@@ -2744,12 +2774,11 @@ selector remains one stop.
 Read the snippets with the [imports](#a-first-look) and
 [`example/pixelpainter`](../example/pixelpainter/) as an include directory.
 The application owns `fungl::scene::Scene scene`, `ui::Controls controls{scene}`,
-its `Painter` and the returned `ToolbarIds`. These snippets replace the
-toolbar's dependency on the application's per-control `Layout` boxes.
-For this example, extract the Clear branch of
-[`Painter::press`](../example/pixelpainter/Painter.cpp) into a public
-`auto clear() -> void` in [`Painter.h`](../example/pixelpainter/Painter.h).
-The application owns the [export callback](#announce-a-save-result).
+its `Painter` and the returned `ToolbarIds`. The working example wraps
+these IDs and layout helpers in [`Toolbar`](../example/pixelpainter/Toolbar.h).
+The [event handler](../example/pixelpainter/ToolbarInput.cpp) calls
+[`Painter::clear()`](../example/pixelpainter/Painter.cpp) for the Clear
+command. The application owns the [export callback](#announce-a-save-result).
 
 [Theme](#reusable-colors-and-ink) · [Tree](#create-the-toolbar) ·
 [Layout](#arrange-on-startup-and-resize) · [Artwork](#drawing-and-picking-the-artwork) ·
@@ -3239,8 +3268,8 @@ auto DrawTitle(fungl::DrawList& list, const ui::PaintContext& context) -> void
 ```
 
 The walkthrough uses the default focus ring and swatch decoration.
-Compare them to the [current toolbar drawing](../example/pixelpainter/View.cpp)
-at small sizes before deciding which other painters to keep.
+See the [rendering tests](../test/ui/ControlsRendering.test.cpp) for
+their appearance and hit areas.
 
 ### Keep a gesture across events
 
@@ -3295,7 +3324,7 @@ Controls are values, IDs identify them, and applications can wrap
 those IDs in their own objects. These decisions affect what callers
 write and which behavior they can depend on.
 
-| Topic | Revised proposal | Reason |
+| Topic | API decision | Reason |
 | --- | --- | --- |
 | [Scoped updates](#scoped-updates) | Check the owner type before the callback. Return IDs, `void` or a checked result with `fungl::Error`. | Generic lambdas work across modules. One result covers calls made through both supplied objects, even with separate scenes. |
 | [Helpers](#ownership-and-errors) | Allow direct checked edits and independent nested updates. Keep input, snapshots and sync outside the outermost registry update. | Helpers and application wrappers remain usable. Passing the existing `Update&` shares the first error. |
@@ -3350,9 +3379,13 @@ the model and refresh the control without invoking the shortcut again.
 
 ## Prototype checks
 
-Start with the existing [Instrument Panel](../test/PanelInput.test.cpp)
-and [Pixel Painter](../test/Painter.test.cpp) tests. Add registry, allocation
-and rendering tests as the API takes shape. Leave
+See the [registry](../test/ui/Controls.test.cpp),
+[allocation recovery](../test/ui/ControlsAllocation.test.cpp),
+[layout](../test/ui/ControlLayout.test.cpp), [input](../test/ui/ControlsInput.test.cpp),
+[painting](../test/ui/ControlsRendering.test.cpp) and [scoped update](../test/Update.test.cpp)
+tests alongside the [Instrument Panel](../test/PanelInput.test.cpp) and
+[Pixel Painter](../test/Painter.test.cpp) tests. The checklist below
+includes further verification. Leave
 [roadmap step 4](roadmap.md#2-ui-and-layout) open through API review and
 the native and browser walkthroughs.
 
@@ -3445,14 +3478,15 @@ snapshots separately at 1,000 controls.
   and accepted hits. Count predicate calls as well as elapsed time.
 - Count allocations, text preparations, repaints and bytes uploaded.
   Alternate sizes 12 and 16 in a loaded font at density 1.5. Compare
-  the [current scaled face](../src/Font.cpp) with a small cache. During
+  one scaled face with the [two-face cache](../src/Font.cpp). Choose a
+  base size other than 18 or 24 so both sizes need a scaled face. During
   continuous resize, measure glyph reuse and sharpness with the exact
   canvas fit and with reusable raster sizes.
 - Change only a panel's `surface` with 200 ordinary buttons underneath.
   Measure inherited resolution separately from repainting and verify
   that only drawings that use the changed role are recaptured. Repeat
   with a custom painter that reads the full palette.
-- Compare a separate UI scene, as proposed for Pixel Painter,
+- Compare a separate UI scene, as in Pixel Painter,
   with a shared scene. Prefer a separate scene when all controls draw above the
   application. Keep one shared scene when controls must interleave
   with portals, as in Instrument Panel.
@@ -3461,12 +3495,11 @@ snapshots separately at 1,000 controls.
 
 | Exercise | Evidence to collect |
 | --- | --- |
-| Retain the Instrument Panel | Extend the [traversal and cancellation tests](../test/PanelInput.test.cpp) with the proposed focus rules below. Verify the tree alone yields Tile, Pause, Reset, range group and Auto. Check a portal raise before the next draw. Compare idle, focused and pressed frames with the [rendering tests](../test/InstrumentPanelRendering.test.cpp). |
-| Compare Pixel Painter geometry | Compare the [nested toolbar](#pixel-painter-toolbar) with [today's rectangles](../example/pixelpainter/Layout.cpp) at 960 × 640, 390 × 844, 260 × 180 and 45 × 22. Check every swatch, both tools, the preview controls and both artwork slots. Preserve the offscreen and shared-edge cases in the [layout tests](../test/Layout.test.cpp). |
+| Retain the Instrument Panel | Extend the [traversal and cancellation tests](../test/PanelInput.test.cpp) with the focus rules below. Verify the tree alone yields Tile, Pause, Reset, range group and Auto. Check a portal raise before the next draw. Compare idle, focused and pressed frames with the [rendering tests](../test/InstrumentPanelRendering.test.cpp). |
 | Try Pixel Painter | Verify compact captions, disabled Undo, tool selection, reselecting red from Eraser, shortcut synchronization, canceled clicks and strokes crossing the toolbar. Check that the highlighted cell clears over the toolbar. Extend [Painter tests](../test/Painter.test.cpp). |
 | Compare appearance | Match the panel's Auto and Pause colors, Pixel Painter's Eraser and its export error, including compact mode. At 390 × 844 the preview's Tile button is only 48 × 9 units. Check that its focus outline is visible and its caption is readable. Focus a swatch in the middle of the palette at small sizes, and a control beside a viewport edge. |
 | Exercise the contract without a window | Check failed additions, stale and foreign IDs, item bounds, setter silence, order after relabeling and removal during capture. Arrange the four ranges with one box. Reject a reversed box and verify the prior positions and four Tab stops survive. Test both modes with disabled, hidden and covered items. |
-| Compare Pixel Painter geometry | Compare the [nested toolbar](#pixel-painter-toolbar) with [today's rectangles](../example/pixelpainter/Layout.cpp) at 960 × 640, 390 × 844, 260 × 180 and 45 × 22. Allow the [compact row adjustment](#drawing-and-picking-the-artwork) at unit 2. Check every swatch, both tools, the preview controls and both drawing slots. Preserve offscreen and shared-edge cases in the [layout tests](../test/Layout.test.cpp). |
+| Compare Pixel Painter geometry | Compare the [nested toolbar](#pixel-painter-toolbar) with [expected positions](../test/Layout.test.cpp) at 960 × 640, 390 × 844, 260 × 180 and 45 × 22. Allow the [compact row adjustment](#drawing-and-picking-the-artwork) at unit 2. Check every swatch, both tools, the preview controls and both drawing slots. Preserve offscreen and shared-edge cases in the [layout tests](../test/Layout.test.cpp). |
 | Interrupt a gesture | During a portal drag and a canvas stroke, try a second finger, the wheel and Tab. Cancel each gesture and check that controls respond again. Move a guard and nest two guards. Only destruction of the last owner restores routing. |
 | Check rendering and picking | Compare fresh and updated scenes after resize and density changes. Check the panel's inner ring and the default outer ring separately. Captions and rings must leave hit areas unchanged. A covered control cannot activate through a frame. |
 | Check shared edges | Use separate buttons for unequal widths of 10.4 and 0.4 units. Repeat with equal fractional cells in a selector. Scale the parent fractionally and probe both sides of the shared edge. Only the right or lower neighbor owns the exact edge. |
@@ -3474,9 +3507,8 @@ snapshots separately at 1,000 controls.
 | Traverse a browser canvas | Test zero, one and several eligible stops. Check Tab and Shift+Tab exits, re-entry and capture. Keep standalone wrapping unchanged. |
 | Use a screen reader | Check role, name, value, focus and activation on a native platform and in the browser. Verify swatch names, Undo when labeled Z and covered controls. Trigger two identical export failures. Expect two announcements with no extra on redraw, no name change and no focus move. Record the platform, reader and remaining gaps. |
 
-**Instrument Panel.** The [current panel](../example/README.md#keyboard-focus-and-buttons)
-clears focus on a pointer press, resize, loss of window focus or coverage.
-Test these proposed changes when porting the panel.
+**Instrument Panel.** Check [keyboard focus and traversal](../example/README.md#keyboard-focus-and-buttons)
+after each of these changes.
 
 - After a click, **Tab** continues from the clicked button.
 - Resizing preserves focus on an eligible button.
@@ -3484,8 +3516,7 @@ Test these proposed changes when porting the panel.
 - If a raised portal covers the focused **80** button, **Shift+Tab** moves
   to **Reset**, the previous uncovered control.
 
-**Pixel Painter.** When porting the [window loop](../example/pixelpainter/main.cpp),
-draw the control scene over the canvas and preview. Keep the preview image
-as an application hit that toggles tiling on press. Extend the
-[Painter tests](../test/Painter.test.cpp) to cover **Clear** and **Tile**
-through the toolbar, canceled clicks and repeated export failure announcements.
+**Pixel Painter.** The [window loop](../example/pixelpainter/main.cpp)
+draws the control scene over the canvas and preview. Pressing the preview
+itself toggles tiling. The [Painter tests](../test/Painter.test.cpp) cover
+toolbar actions, canceled clicks and repeated export failure announcements.

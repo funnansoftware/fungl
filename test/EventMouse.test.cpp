@@ -55,6 +55,32 @@ namespace
             return SDL_PushEvent(&event);
         }
 
+        [[nodiscard]] auto pushPenContact() const -> bool
+        {
+            SDL_Event click{};
+            click.button.windowID = windowId();
+            click.button.which = SDL_PEN_MOUSEID;
+            click.button.button = SDL_BUTTON_LEFT;
+            SDL_Event contact{};
+            contact.tfinger.windowID = windowId();
+            contact.tfinger.touchID = SDL_PEN_TOUCHID;
+            contact.tfinger.fingerID = 1;
+
+            for (const bool down : {true, false})
+            {
+                click.button.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+                click.button.down = down;
+                contact.tfinger.type = down ? SDL_EVENT_FINGER_DOWN : SDL_EVENT_FINGER_UP;
+
+                if (!SDL_PushEvent(&click) || !SDL_PushEvent(&contact))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         [[nodiscard]] auto pushWheelAndWindowTransitions() const -> bool
         {
             SDL_Event event{};
@@ -148,4 +174,33 @@ GPU_TEST_F(EventMouse, PreservesMotionButtonsWheelAndWindowTransitionsInOrder)
     ASSERT_TRUE(result) << result.error().message;
 
     expectSequence(events);
+}
+
+GPU_TEST_F(EventMouse, PreservesThePenMouseSequenceAndMarksItsTouchDuplicate)
+{
+    using Mouse = fungl::EventMouse::Type;
+    using Touch = fungl::EventTouch::Type;
+    std::vector<std::pair<Mouse, bool>> mouse;
+    std::vector<std::pair<Touch, bool>> touch;
+    window().handleEvent(
+        [&mouse](const fungl::EventMouse& event)
+        {
+            if (event.device == SDL_PEN_MOUSEID)
+            {
+                mouse.emplace_back(event.type, event.synthetic);
+            }
+        },
+        [&touch](const fungl::EventTouch& event)
+        {
+            if (event.device == SDL_PEN_TOUCHID)
+            {
+                touch.emplace_back(event.type, event.synthetic);
+            }
+        });
+
+    ASSERT_TRUE(pushPenContact()) << SDL_GetError();
+    const auto result = window().processEvents();
+    ASSERT_TRUE(result) << result.error().message;
+    EXPECT_EQ(mouse, (std::vector{std::pair{Mouse::ButtonPressed, false}, std::pair{Mouse::ButtonReleased, false}}));
+    EXPECT_EQ(touch, (std::vector{std::pair{Touch::Pressed, true}, std::pair{Touch::Released, true}}));
 }

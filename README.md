@@ -15,8 +15,8 @@ text in one frame.
 
 See the [development roadmap](docs/roadmap.md) for the current feature set,
 suggested next work and instructions for resuming on another machine.
-The [reusable UI controls proposal](docs/ui-controls.md) is open for design
-review and includes a control catalog, proposed C++ API and usage examples.
+The optional [UI controls module](#ui-controls) adds buttons, toggles,
+selectors and automatic layout to a scene.
 
 Create and use windows on the main thread. `fungl::RenderWindow::create()`
 returns `std::expected<fungl::RenderWindow, fungl::Error>`. A successful result
@@ -404,8 +404,9 @@ particular window. Events queued by a typed handler wait until the next
   `pressure`, `position` and `delta`. Coordinates use window units and can
   extend outside the window.
 
-Mouse and touch events mark emulated input with `synthetic`. If you handle
-both, use this flag to avoid acting twice on a single gesture.
+When handling both mouse and touch, ignore events marked `synthetic` to
+avoid acting twice on one gesture. If a pen generates both streams, fungl
+keeps the mouse events and marks the touch events as duplicates.
 
 ### Gamepad information
 
@@ -2307,6 +2308,71 @@ local transforms together. If any edit fails, the entire scene stays unchanged.
 Use [group cameras and viewports](docs/scene-graph.md#inherited-cameras-and-viewports)
 to draw a scrolling world, a clipped minimap and a fixed HUD in one scene.
 
+### Scoped scene updates
+
+Use [`fungl::update`](docs/scene-graph.md#scoped-updates) to check a sequence
+of edits once. Each operation takes effect immediately. For example, create
+a marker and keep its group ID to move the circle and label together.
+
+```cpp
+fungl::scene::Scene scene;
+const auto marker = fungl::update(scene, [&](auto& nodes)
+{
+    const auto group = nodes.addGroup(scene.root());
+    std::ignore = nodes.add(group, fungl::Circle{.radius = 6});
+    fungl::Text label;
+    label.text = "Base";
+    label.position = {12, 0};
+    std::ignore = nodes.add(group, label);
+    nodes.setTransform(group, {.tx = 80, .ty = 40});
+    return group;
+});
+
+if (!marker)
+{
+    std::cerr << marker.error().message << '\n';
+    return 1;
+}
+```
+
+The first failed edit records its error and call site. The callback
+continues, but later operations through `nodes` skip their work. Earlier
+edits stand. Check `nodes.failed()` before doing expensive work. A direct
+call on `scene` or a nested update has its own result. Return a checked
+result from the callback to propagate it when all scoped edits succeed.
+
+### UI controls
+
+Link `fungl::ui` and add `import fungl.ui;` alongside `import fungl;`
+and `import fungl.scene;`. Keep the scene alive for the lifetime of the
+registry. This example lays out a button at the start of a toolbar.
+
+```cpp
+namespace ui = fungl::ui;
+fungl::scene::Scene scene;
+ui::Controls controls{scene};
+const auto save = fungl::update(controls, [&](auto& widgets)
+{
+    widgets.setLayout(controls.root(), ui::Row{.padding = 8, .spacing = 4, .cross = ui::Align::Start});
+    const auto toolbar = widgets.add(controls.root(), ui::Panel{.layout = ui::Row{.padding = 4}});
+    return widgets.add(toolbar, ui::Button{.text = "Save"});
+});
+
+if (!save)
+{
+    std::cerr << save.error().message << '\n';
+    return 1;
+}
+```
+
+Get the view with `ui::View::fromWindow(window)`. For each event, check
+`controls.route(event, view)` and handle `reply->activated(*save)`
+immediately. Before drawing the scene, check `controls.sync(view)` and
+inspect the report for unplaced controls and paint failures. See the
+[complete counter](docs/ui-controls.md#a-complete-counter), the
+[control catalog](docs/ui-controls.md#control-catalog) and
+[combined scene and UI updates](docs/ui-controls.md#updating-a-scene-and-controls-together).
+
 ### Circular viewport masks
 
 Set [`Viewport::mask`](src/Viewport.ixx) to clip an instrument to a circle.
@@ -2364,6 +2430,12 @@ For a fixed logical size or a stack of scopes, get the mapping from
 `window->viewMapping()` inside the active scope. For a draw with its own
 `RenderState`, apply that state with `mapping->nested(state)`.
 
+- `scene.viewMapping(id, view)` returns a checked mapping for the node's
+  local coordinates, including inherited cameras, viewports and placement.
+  Its `toLocal` respects clipping. Use `windowTransform(size)` for the
+  unclipped transform, for example to follow a captured drag outside the
+  viewport. `logicalSize()` reports the optional fixed root size even
+  when it matches the window size.
 - `scene.localBounds(leaf)` returns the captured geometry's box before
   node placement, even when the leaf is hidden.
 - `scene.bounds(id, size, view)` returns a clipped, axis-aligned box in
@@ -2504,8 +2576,8 @@ use `target_link_libraries(myapp PRIVATE fungl)` and `import fungl;`.
 Windows shared builds stage `fungl.dll` beside the examples and tests.
 Optional targets also need their own DLLs, including when linked through
 another target. The corresponding files for `fungl::assets`, `fungl::audio`,
-`fungl::scene` and `fungl::vector` are `fungl_assets.dll`, `fungl_audio.dll`,
-`fungl_scene.dll` and `fungl_vector.dll`.
+`fungl::scene`, `fungl::ui` and `fungl::vector` are `fungl_assets.dll`,
+`fungl_audio.dll`, `fungl_scene.dll`, `fungl_ui.dll` and `fungl_vector.dll`.
 Deploy the required DLLs beside your executable or
 make them available on the DLL search path.
 The vcpkg triplet controls linkage of third-party dependencies separately.

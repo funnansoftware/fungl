@@ -1,0 +1,66 @@
+add_library(fungl_ui)
+add_library(fungl::ui ALIAS fungl_ui)
+set_target_properties(fungl_ui PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
+target_sources(fungl_ui
+    PRIVATE
+        Controls.cpp
+        Layout.cpp
+        Painting.cpp
+        Printing.cpp
+        Properties.cpp
+        Picking.cpp
+        Routing.cpp
+        Update.cpp
+    PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES
+        Registry.cpp
+    PUBLIC FILE_SET cxx_modules TYPE CXX_MODULES FILES
+        AccessibleNode.ixx
+        AccessibleState.ixx
+        Action.ixx
+        Activated.ixx
+        Align.ixx
+        AxisPolicy.ixx
+        Button.ixx
+        ChoiceGroup.ixx
+        ChoiceItem.ixx
+        ChoiceMode.ixx
+        Chosen.ixx
+        Column.ixx
+        Control.ixx
+        ControlFlags.ixx
+        ControlHit.ixx
+        ControlId.ixx
+        ControlInfo.ixx
+        ControlState.ixx
+        Controls.ixx
+        Grid.ixx
+        Group.ixx
+        InputSuspension.ixx
+        Insets.ixx
+        Interaction.ixx
+        Label.ixx
+        Layout.ixx
+        Module.ixx
+        Padding.ixx
+        PaintContext.ixx
+        PaintFailure.ixx
+        PaintKind.ixx
+        Palette.ixx
+        Panel.ixx
+        Reply.ixx
+        ResolvedPalette.ixx
+        ResolvedStyle.ixx
+        Role.ixx
+        Row.ixx
+        SizePolicy.ixx
+        Style.ixx
+        SyncReport.ixx
+        TabExit.ixx
+        TabPolicy.ixx
+        Target.ixx
+        Toggle.ixx
+        Toggled.ixx
+        Update.ixx
+        View.ixx
+)
+target_link_libraries(fungl_ui PUBLIC fungl::scene)

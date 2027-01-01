@@ -7,6 +7,26 @@ import :node_info;
 import :pick;
 import :transform_edit;
 
+// Shared with the UI module. The root generation distinguishes replacement
+// scenes, including move assignment and reuse of a scene's address.
+export extern "C++" namespace fungl::detail
+{
+    struct SceneVersion
+    {
+        scene::NodeId root;
+        std::uint64_t revision{};
+        [[nodiscard]] auto operator==(const SceneVersion&) const noexcept -> bool = default;
+    };
+
+    struct SceneQueries
+    {
+        [[nodiscard]] static auto membership(const scene::Scene& scene) noexcept -> SceneVersion;
+        [[nodiscard]] static auto picking(const scene::Scene& scene) noexcept -> SceneVersion;
+        [[nodiscard]] static auto candidates(const scene::Scene& scene, std::span<const Point> points, Size windowSize, const ViewMapping& view)
+            -> std::optional<std::vector<std::vector<scene::Pick>>>;
+    };
+}
+
 export namespace fungl::scene
 {
     class Scene
@@ -65,6 +85,8 @@ export namespace fungl::scene
 
         [[nodiscard]] auto node(NodeId id) const -> std::expected<NodeInfo, Error>;
         [[nodiscard]] auto children(NodeId parent) const -> std::expected<std::vector<NodeId>, Error>;
+        // Map coordinates local to a node, including its own view and placement, independently of visibility.
+        [[nodiscard]] auto viewMapping(NodeId id, const ViewMapping& view) const -> std::expected<ViewMapping, Error>;
         // Local geometry is independent of visibility. Window bounds include the view, placement and clipping.
         [[nodiscard]] auto localBounds(NodeId leaf) const -> std::expected<Bounds, Error>;
         [[nodiscard]] auto bounds(NodeId id, Size windowSize, const ViewMapping& view) const -> std::expected<Bounds, Error>;
@@ -77,6 +99,7 @@ export namespace fungl::scene
         [[nodiscard]] auto renderList() const noexcept -> const RenderList&;
 
     private:
+        friend struct detail::SceneQueries;
         struct State;
 
         [[nodiscard]] auto checkGroup(NodeId group, std::string_view operation) const -> std::expected<void, Error>;

@@ -103,24 +103,90 @@ namespace fungl
             return detail::TextTooLarge();
         }
 
-        // Keep the original face and its glyph cache at the layout size. Labels
-        // at the same density can share the second cache across edits.
-        if (!scaled)
-        {
-            scaled.reset(TTF_CopyFont(handle.get()));
+        // Changing size flushes the face's glyph cache. Keep the two most recent
+        // raster sizes separate from each other and from the layout face.
+        auto& [recent, previous] = scaled;
 
-            if (!scaled)
+        if (recent && TTF_GetFontSize(recent.get()) == size)
+        {
+            return recent.get();
+        }
+
+        if (!previous)
+        {
+            previous.reset(TTF_CopyFont(handle.get()));
+
+            if (!previous)
             {
                 return detail::SDLError(ErrorCode::TextRenderingFailed, "TTF_CopyFont");
             }
         }
 
-        if (!TTF_SetFontSize(scaled.get(), size))
+        if (TTF_GetFontSize(previous.get()) != size && !TTF_SetFontSize(previous.get(), size))
         {
             return detail::SDLError(ErrorCode::TextRenderingFailed, "TTF_SetFontSize");
         }
 
-        return scaled.get();
+        std::swap(recent, previous);
+        return recent.get();
+    }
+
+    auto Font::Face::caption(std::string_view text, float density) const -> std::shared_ptr<const detail::PreparedText>
+    {
+        for (const auto& cached : captions)
+        {
+            if (!cached || (cached->rasterScale == density && cached->source == text))
+            {
+                return cached;
+            }
+        }
+
+        return {};
+    }
+
+    auto Font::Face::remember(const std::shared_ptr<detail::PreparedText>& prepared) -> void
+    {
+        if (std::size(prepared->lines) != 1)
+        {
+            return;
+        }
+
+        // Bound both mask storage and the extra row padding of GPU uploads.
+        constexpr auto maxPixels = 16UZ * 1024;
+        constexpr int maxHeight = 128;
+        auto& line = prepared->lines.front();
+        auto& mask = line.mask;
+
+        if (!mask || mask->size.height > maxHeight || std::size(mask->pixels) > maxPixels || line.rect.height != mask->size.height)
+        {
+            return;
+        }
+
+        // Nearby sizes can rasterize identically. Matching dimensions alone are
+        // insufficient: hinting can move strokes without changing the extent.
+        for (const auto& cached : captions)
+        {
+            if (!cached)
+            {
+                break;
+            }
+
+            const auto& prior = cached->lines.front().mask;
+
+            if (cached->source == prepared->source && prior->size == mask->size && prior->pixels == mask->pixels)
+            {
+                mask = prior;
+                break;
+            }
+        }
+
+        captions[nextCaption] = prepared;
+        nextCaption = (nextCaption + 1) % CaptionCount;
+    }
+
+    auto Font::size() const noexcept -> float
+    {
+        return face_ ? TTF_GetFontSize(face_->handle.get()) : 0;
     }
 
     auto Font::measure(std::string_view utf8, TextLayoutOptions options) const -> std::expected<Size, Error>

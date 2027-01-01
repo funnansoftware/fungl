@@ -208,6 +208,11 @@ namespace fungl
     {
     }
 
+    auto ViewMapping::windowTransform(Size currentWindowSize) const noexcept -> Transform2D
+    {
+        return detail::RootMapping{currentWindowSize, logicalSize_}.transform() * transform_;
+    }
+
     auto ViewMapping::nested(RenderState state) const -> ViewMapping
     {
         // Keep the factors separate so a replacement camera preserves the model.

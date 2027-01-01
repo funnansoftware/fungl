@@ -2,14 +2,13 @@
 
 #include "Artwork.h"
 #include "Layout.h"
-#include "exportPng.h"
 
 namespace
 {
     constexpr fungl::Pixel Transparent{.a = 0};
 }
 
-Painter::Painter(fungl::Image initial) : image{std::move(initial)}
+Painter::Painter(fungl::Image initial, Announce onSave) : image{std::move(initial)}, announce{std::move(onSave)}
 {
 }
 
@@ -135,18 +134,18 @@ auto Painter::undo() -> void
 
 auto Painter::save() -> void
 {
-    showSaveResult(ExportPng(image, Png::Artwork), "EXPORTED");
+    showSaveResult(exportPng(image, Png::Artwork), "EXPORTED");
 }
 
 auto Painter::savePreview() -> void
 {
-    const auto result = capturePreview().and_then([](const fungl::Image& preview) { return ExportPng(preview, Png::Preview); });
+    const auto result = capturePreview().and_then([this](const fungl::Image& preview) { return exportPng(preview, Png::Preview); });
     showSaveResult(result, "VIEW SAVED");
 }
 
 auto Painter::saveScreenshot(const fungl::Window& window) -> void
 {
-    const auto result = window.capture().and_then([](const fungl::Image& frame) { return ExportPng(frame, Png::Screenshot); });
+    const auto result = window.capture().and_then([this](const fungl::Image& frame) { return exportPng(frame, Png::Screenshot); });
     showSaveResult(result, "SHOT SAVED");
 }
 
@@ -160,6 +159,11 @@ auto Painter::showSaveResult(const std::expected<void, fungl::Error>& result, st
         status = "SAVE ERROR";
         std::cerr << result.error().message << '\n';
     }
+
+    if (announce)
+    {
+        announce(result ? "PNG exported" : "PNG export failed");
+    }
 }
 
 auto Painter::endStroke() -> void
@@ -168,24 +172,26 @@ auto Painter::endStroke() -> void
     hover.reset();
 }
 
-auto Painter::move(const Layout& layout, fungl::Point point) -> void
+auto Painter::drag(const Layout& layout, fungl::Point point) -> void
 {
     hover = layout.cell(point);
 
-    if (!hover || !previous)
+    if (!hover)
     {
         previous.reset();
         return;
     }
 
-    // Fill skipped cells when the pointer moves faster than the event rate.
+    // Re-entering the canvas starts a new segment in the same undo step.
+    const int origin = previous.value_or(*hover);
     constexpr int side = CanvasSide;
-    const int x = *previous % side;
-    const int y = *previous / side;
+    const int x = origin % side;
+    const int y = origin / side;
     const int dx = (*hover % side) - x;
     const int dy = (*hover / side) - y;
     const int steps = std::max({1, std::abs(dx), std::abs(dy)});
 
+    // Fill skipped cells when the pointer moves faster than the event rate.
     for (int i = 1; i <= steps; ++i)
     {
         const float t = static_cast<float>(i) / static_cast<float>(steps);
@@ -220,53 +226,22 @@ auto Painter::press(const Layout& layout, fungl::Point point, bool rightClick) -
     {
         ink = (erasing || rightClick) ? Transparent : Palette.at(selected);
         strokeChanged = false;
-        move(layout, point);
+        drag(layout, point);
         return;
     }
 
-    if (rightClick)
-    {
-        return;
-    }
-
-    for (std::size_t i = 0; i < std::size(Palette); ++i)
-    {
-        if (layout.swatch(i).bounds().contains(point))
-        {
-            selected = i;
-            erasing = false;
-            return;
-        }
-    }
-
-    if (layout.preview.bounds().contains(point) || layout.previewToggle.bounds().contains(point))
+    if (!rightClick && layout.preview.bounds().contains(point))
     {
         togglePreview();
     }
-    else if (layout.savePreview.bounds().contains(point))
-    {
-        savePreview();
-    }
-    else if (layout.pencil.bounds().contains(point))
-    {
-        erasing = false;
-    }
-    else if (layout.eraser.bounds().contains(point))
-    {
-        erasing = true;
-    }
-    else if (layout.undo.bounds().contains(point))
-    {
-        undo();
-    }
-    else if (layout.clear.bounds().contains(point) && std::ranges::any_of(image.pixels(), [](fungl::Pixel pixel) { return pixel != Transparent; }))
+}
+
+auto Painter::clear() -> void
+{
+    if (std::ranges::any_of(image.pixels(), [](fungl::Pixel pixel) { return pixel != Transparent; }))
     {
         remember();
         std::ranges::fill(image.pixels(), Transparent);
         markDifferences(history.back());
-    }
-    else if (layout.save.bounds().contains(point))
-    {
-        save();
     }
 }

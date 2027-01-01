@@ -9,7 +9,7 @@ if(NOT CLANG_TIDY_EXECUTABLE OR NOT RUN_CLANG_TIDY_EXECUTABLE)
 endif()
 
 # Build the module maps, imported modules and generated shader headers first.
-set(tidy_dependencies fungl fungl_assets fungl_audio fungl_scene fungl_vector)
+set(tidy_dependencies fungl fungl_assets fungl_audio fungl_scene fungl_ui fungl_vector)
 set(tidy_directories src)
 
 if(TARGET fungl-tests)

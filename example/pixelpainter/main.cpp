@@ -1,103 +1,109 @@
 import std;
 import fungl;
+import fungl.scene;
+import fungl.ui;
 
 #include "Artwork.h"
-#include "Layout.h"
 #include "Painter.h"
+#include "Toolbar.h"
 #include "View.h"
 
 namespace
 {
-    using Mouse = fungl::EventMouse;
-    using Touch = fungl::EventTouch;
-    using Keyboard = fungl::EventKeyboard;
+    namespace ui = fungl::ui;
 
-    auto HandleMouse(Painter& painter, const Layout& layout, const std::optional<Touch>& finger, const Mouse& event) -> void
+    [[nodiscard]] auto WindowView(const fungl::Window& window) -> std::expected<ui::View, fungl::Error>
     {
-        if (event.synthetic || finger)
+        auto view = ui::View::fromWindow(window);
+
+        if (view)
         {
-            return;
+            // The board fits the window in whole units. Keep its actual pixel density for text.
+            view->scale = 1;
         }
 
-        if (event.type == Mouse::Type::ButtonPressed && (event.button == Mouse::Button::Left || event.button == Mouse::Button::Right))
-        {
-            painter.press(layout, event.position, event.button == Mouse::Button::Right);
-        }
-        else if (event.type == Mouse::Type::Moved)
-        {
-            painter.move(layout, event.position);
-        }
-        else if (event.type == Mouse::Type::ButtonReleased)
-        {
-            painter.move(layout, event.position);
-            painter.endStroke();
-        }
-        else if (event.type == Mouse::Type::Left)
-        {
-            painter.endStroke();
-        }
+        return view;
     }
 
-    auto HandleTouch(Painter& painter, const Layout& layout, std::optional<Touch>& finger, const Touch& event) -> void
+    [[nodiscard]] auto HandleEvent(const fungl::Event& event, fungl::Window& window, Toolbar& toolbar, ui::Controls& controls, Painter& painter,
+                                   ui::View& view) -> std::expected<void, fungl::Error>
     {
-        if (event.synthetic)
+        const auto reply = toolbar.route(controls, painter, event, view);
+
+        if (!reply)
         {
-            return;
+            return std::unexpected{reply.error()};
         }
 
-        if (event.type == Touch::Type::Pressed && !finger)
+        if (reply->handled)
         {
-            finger = event;
-            painter.press(layout, event.position);
+            return {};
         }
-        else if (finger && event.device == finger->device && event.finger == finger->finger)
-        {
-            if (event.type != Touch::Type::Canceled)
-            {
-                painter.move(layout, event.position);
-            }
 
-            if (event.type == Touch::Type::Released || event.type == Touch::Type::Canceled)
+        using WindowEvent = fungl::EventWindow::Type;
+
+        if (const auto* change = std::get_if<fungl::EventWindow>(&event))
+        {
+            if (change->type == WindowEvent::Closed)
             {
-                finger.reset();
-                painter.endStroke();
+                window.close();
+            }
+            else if (change->type == WindowEvent::Resized || change->type == WindowEvent::ScaleChanged)
+            {
+                auto current = WindowView(window);
+
+                if (!current)
+                {
+                    return std::unexpected{std::move(current.error())};
+                }
+
+                if (auto placed = toolbar.arrange(controls, painter, *current); !placed)
+                {
+                    return placed;
+                }
+
+                view = std::move(*current);
             }
         }
+
+        using Keyboard = fungl::EventKeyboard;
+
+        if (const auto* key = std::get_if<Keyboard>(&event);
+            key != nullptr && key->type == Keyboard::Type::Pressed && key->key == Keyboard::Key::W && !key->repeat && !toolbar.stroke)
+        {
+            painter.saveScreenshot(window);
+            return toolbar.refresh(controls, painter);
+        }
+
+        return {};
     }
 
-    auto HandleKeyboard(Painter& painter, const fungl::Window& window, const Keyboard& event) -> void
+    [[nodiscard]] auto SyncToolbar(const Toolbar& toolbar, ui::Controls& controls, const Painter& painter, const ui::View& view)
+        -> std::expected<void, fungl::Error>
     {
-        if (event.type != Keyboard::Type::Pressed || event.repeat)
+        if (auto refreshed = toolbar.refresh(controls, painter); !refreshed)
         {
-            return;
+            return refreshed;
         }
 
-        switch (event.key)
+        const auto frame = controls.sync(view);
+
+        if (!frame)
         {
-            case Keyboard::Key::P:
-                painter.erasing = false;
-                break;
-            case Keyboard::Key::E:
-                painter.erasing = true;
-                break;
-            case Keyboard::Key::T:
-                painter.togglePreview();
-                break;
-            case Keyboard::Key::Z:
-                painter.undo();
-                break;
-            case Keyboard::Key::S:
-                painter.save();
-                break;
-            case Keyboard::Key::V:
-                painter.savePreview();
-                break;
-            case Keyboard::Key::W:
-                painter.saveScreenshot(window);
-                break;
-            default:
-                break;
+            return std::unexpected{frame.error()};
         }
+
+        if (!std::empty(frame->unplaced))
+        {
+            return std::unexpected{fungl::Error{.code = fungl::ErrorCode::InvalidOperation, .message = "A toolbar control needs a box."}};
+        }
+
+        for (const auto& failure : frame->failures)
+        {
+            std::cerr << failure.name << " failed to paint. " << failure.error.message << '\n';
+        }
+
+        return {};
     }
 }
 
@@ -113,6 +119,17 @@ try
     }
 
     Painter painter{std::move(*initial)};
+    View artwork;
+    fungl::scene::Scene scene;
+    ui::Controls controls{scene};
+    auto toolbar = Toolbar::create(controls, painter);
+
+    if (!toolbar)
+    {
+        std::cerr << toolbar.error().message << '\n';
+        return 1;
+    }
+
     auto window = fungl::Window::create({.enableScreenshots = true});
 
     if (!window)
@@ -121,44 +138,21 @@ try
         return 1;
     }
 
-    auto size = window->size();
+    auto view = WindowView(*window);
 
-    if (!size)
+    if (!view)
     {
-        std::cerr << size.error().message << '\n';
+        std::cerr << view.error().message << '\n';
         return 1;
     }
 
-    Layout layout{*size};
-    View view;
-    std::optional<fungl::EventTouch> finger;
-    using WindowEvent = fungl::EventWindow;
+    if (auto placed = toolbar->arrange(controls, painter, *view); !placed)
+    {
+        std::cerr << placed.error().message << '\n';
+        return 1;
+    }
 
-    window->handleEvent(
-        [&](const WindowEvent& event) -> std::expected<void, fungl::Error>
-        {
-            if (event.type == WindowEvent::Type::Closed)
-            {
-                window->close();
-            }
-            else if (event.type == WindowEvent::Type::LostFocus || event.type == WindowEvent::Type::Resized)
-            {
-                finger.reset();
-                painter.endStroke();
-                auto current = window->size();
-
-                if (!current)
-                {
-                    return std::unexpected{std::move(current.error())};
-                }
-
-                layout = Layout{*current};
-            }
-
-            return {};
-        },
-        [&](const Mouse& event) { HandleMouse(painter, layout, finger, event); }, [&](const Touch& event)
-        { HandleTouch(painter, layout, finger, event); }, [&](const Keyboard& event) { HandleKeyboard(painter, *window, event); });
+    window->handleEvent([&](const fungl::Event& event) { return HandleEvent(event, *window, *toolbar, controls, painter, *view); });
 
     while (window->isOpen())
     {
@@ -172,12 +166,24 @@ try
         }
 
         const bool showingStatus = std::chrono::steady_clock::now() < painter.statusUntil;
-        view.draw(*window, layout, painter, *uploaded);
 
-        if (auto presented = window->display(); !presented)
+        // A window without an area has no surface to present. Wait for the next resize.
+        if (Toolbar::hasArea(*view))
         {
-            std::cerr << presented.error().message << '\n';
-            return 1;
+            if (auto synced = SyncToolbar(*toolbar, controls, painter, *view); !synced)
+            {
+                std::cerr << synced.error().message << '\n';
+                return 1;
+            }
+
+            artwork.draw(*window, toolbar->layout, painter, *uploaded);
+            window->draw(scene);
+
+            if (auto presented = window->display(); !presented)
+            {
+                std::cerr << presented.error().message << '\n';
+                return 1;
+            }
         }
 
         // A message that expired during display() needs an immediate redraw.

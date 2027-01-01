@@ -8,6 +8,7 @@ namespace
     using fungl::Point;
     using fungl::Size;
     using Key = fungl::EventKeyboard::Key;
+    using Mouse = fungl::EventMouse;
 
     [[nodiscard]] auto Capture(fungl::RenderTexture& target, Size size, panel::InstrumentPanel& instruments) -> std::expected<Image, fungl::Error>
     {
@@ -42,6 +43,18 @@ namespace
         }
 
         EXPECT_GT(changed, minimumChanged);
+    }
+
+    auto ExpectFill(const Image& frame, int x, int y, fungl::Pixel expected) -> void
+    {
+        // A solid interior sample can round either way when converted to RGBA8.
+        constexpr int tolerance = 1;
+        const auto pixel = frame.getPixel(x, y);
+        ASSERT_TRUE(pixel) << pixel.error().message;
+        EXPECT_NEAR(pixel->r, expected.r, tolerance);
+        EXPECT_NEAR(pixel->g, expected.g, tolerance);
+        EXPECT_NEAR(pixel->b, expected.b, tolerance);
+        EXPECT_EQ(pixel->a, expected.a);
     }
 
     // Only the selected symbol and its call sign are amber inside the scope.
@@ -159,7 +172,7 @@ GPU_TEST(InstrumentPanelRendering, ManualAttitudeMovesTheHorizonIndependentlyOfR
     const auto before = Capture(*target, size, instruments);
     ASSERT_TRUE(before) << before.error().message;
     constexpr Point down{.x = 882, .y = 548};
-    ASSERT_TRUE(instruments.press(down, size));
+    ASSERT_TRUE(instruments.input(Mouse{.type = Mouse::Type::ButtonPressed, .position = down, .button = Mouse::Button::Left}, size));
     const auto after = Capture(*target, size, instruments);
     ASSERT_TRUE(after) << after.error().message;
     constexpr int x = 862;
@@ -186,18 +199,45 @@ GPU_TEST(InstrumentPanelRendering, KeyboardFocusAndPressOnlyChangeTheTargetButto
     const auto tile = instruments.layout(size).header().tile;
     const auto idle = Capture(*target, size, instruments);
     ASSERT_TRUE(idle) << idle.error().message;
-    ASSERT_TRUE(instruments.focus(panel::FocusMove::Next, size));
+    ASSERT_TRUE(instruments.input(fungl::EventKeyboard{.key = Key::Tab}, size));
     const auto focused = Capture(*target, size, instruments);
     ASSERT_TRUE(focused) << focused.error().message;
     ExpectButtonFeedback(*idle, *focused, tile);
-    instruments.pressFocused();
+    ASSERT_TRUE(instruments.input(fungl::EventKeyboard{.key = Key::Enter}, size));
     const auto pressed = Capture(*target, size, instruments);
     ASSERT_TRUE(pressed) << pressed.error().message;
     ExpectButtonFeedback(*focused, *pressed, tile);
-    instruments.cancel();
+    ASSERT_TRUE(instruments.input(fungl::EventKeyboard{.key = Key::Escape}, size));
     const auto restored = Capture(*target, size, instruments);
     ASSERT_TRUE(restored) << restored.error().message;
     EXPECT_TRUE(std::ranges::equal(idle->pixels(), restored->pixels()));
+}
+
+GPU_TEST(InstrumentPanelRendering, PauseAndFlightModeKeepTheirCustomColorsAcrossModelEdits)
+{
+    constexpr auto size = panel::PanelLayout::Wide;
+    constexpr fungl::Pixel cyan{.r = 77, .g = 219, .b = 255};
+    constexpr fungl::Pixel amber{.r = 255, .g = 195, .b = 71};
+    constexpr fungl::Pixel idle{.r = 23, .g = 45, .b = 60};
+    // Sample inside the left edge of each button, clear of the centered caption.
+    constexpr int pauseX = 946;
+    constexpr int pauseY = 32;
+    constexpr int modeX = 1030;
+    constexpr int modeY = 104;
+    auto target = fungl::RenderTexture::create(size);
+    ASSERT_TRUE(target) << target.error().message;
+    panel::InstrumentPanel instruments;
+    const auto initial = Capture(*target, size, instruments);
+    ASSERT_TRUE(initial) << initial.error().message;
+    ExpectFill(*initial, pauseX, pauseY, idle);
+    ExpectFill(*initial, modeX, modeY, cyan);
+
+    instruments.key(Key::A);
+    instruments.key(Key::Space);
+    const auto changed = Capture(*target, size, instruments);
+    ASSERT_TRUE(changed) << changed.error().message;
+    ExpectFill(*changed, pauseX, pauseY, amber);
+    ExpectFill(*changed, modeX, modeY, amber);
 }
 
 GPU_TEST(InstrumentPanelRendering, RaisingAPortalMovesItsFrameAndClippedContentsTogether)
@@ -211,9 +251,8 @@ GPU_TEST(InstrumentPanelRendering, RaisingAPortalMovesItsFrameAndClippedContents
 
     constexpr Point title{.x = 100, .y = 104};
     constexpr Point drop{.x = 440, .y = 165};
-    ASSERT_TRUE(instruments.press(title, size));
-    instruments.drag(drop, size);
-    instruments.release();
+    ASSERT_TRUE(instruments.input(Mouse{.type = Mouse::Type::ButtonPressed, .position = title, .button = Mouse::Button::Left}, size));
+    ASSERT_TRUE(instruments.input(Mouse{.type = Mouse::Type::ButtonReleased, .position = drop, .button = Mouse::Button::Left}, size));
     const auto foreground = Capture(*target, size, instruments);
     ASSERT_TRUE(foreground) << foreground.error().message;
 

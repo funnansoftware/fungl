@@ -207,6 +207,85 @@ UNIT_TEST(Scene, PicksWithInversePlacementAndHalfOpenLocalEdges)
     EXPECT_EQ(scene.bounds(*leaf, {}, view), Bounds{});
 }
 
+UNIT_TEST(Scene, MapsNodeCoordinatesThroughViewportCameraAndWindowFitBeforeClipping)
+{
+    Scene scene;
+    const auto pane = scene.addGroup(scene.root());
+    ASSERT_TRUE(pane);
+    const auto leaf = scene.add(*pane, Box);
+    ASSERT_TRUE(leaf);
+    ASSERT_TRUE(scene.setTransform(scene.root(), Transform2D::scaling(0, 0)));
+    ASSERT_TRUE(scene.setViewport(*pane, Viewport{.position = {10, 4}, .size = {20, 20}}));
+    ASSERT_TRUE(scene.setCamera(*pane, Camera{.position = Point{}, .zoom = 2}));
+    ASSERT_TRUE(scene.setTransform(*pane, {.tx = 4, .ty = 2}));
+    ASSERT_TRUE(scene.setTransform(*leaf, {.tx = -2}));
+
+    const ViewMapping view{Canvas, Canvas};
+    EXPECT_FALSE(ViewMapping{Canvas}.logicalSize());
+    EXPECT_EQ(view.logicalSize(), Canvas);
+    const auto groupView = scene.viewMapping(*pane, view);
+    const auto leafView = scene.viewMapping(*leaf, view);
+    ASSERT_TRUE(groupView);
+    ASSERT_TRUE(leafView);
+    constexpr fungl::Size window{.width = 200, .height = 200};
+    EXPECT_EQ(groupView->logicalSize(), Canvas);
+    EXPECT_EQ(groupView->windowTransform(window), (Transform2D{.xx = 4, .yy = 4, .tx = 56, .ty = 56}));
+    EXPECT_EQ(leafView->windowTransform(window), (Transform2D{.xx = 4, .yy = 4, .tx = 48, .ty = 56}));
+    EXPECT_EQ(leafView->toWindow(Box.bounds(), window), (Bounds{48, 56, 60, 68}));
+    EXPECT_EQ(scene.bounds(*leaf, window, view), leafView->toWindow(Box.bounds(), window));
+    EXPECT_EQ(leafView->toLocal({52, 60}, window), (Point{1, 1}));
+    EXPECT_FALSE(leafView->toLocal({60, 60}, window));
+}
+
+UNIT_TEST(Scene, InheritedViewsFollowBoundaryChangesAndReparenting)
+{
+    Scene scene;
+    const ViewMapping view{Canvas};
+    const auto left = scene.addGroup(scene.root());
+    const auto right = scene.addGroup(scene.root());
+    ASSERT_TRUE(left && right);
+    const auto branch = scene.addGroup(*left);
+    ASSERT_TRUE(branch);
+    const auto inner = scene.addGroup(*branch);
+    const auto sibling = scene.add(*branch, Box);
+    ASSERT_TRUE(inner && sibling);
+    const auto leaf = scene.add(*inner, Box);
+    ASSERT_TRUE(leaf);
+
+    ASSERT_TRUE(scene.setViewport(*left, Inset));
+    ASSERT_TRUE(scene.setCamera(*inner, Follow));
+    const auto inset = view.nested({.viewport = Inset});
+    EXPECT_EQ(scene.viewMapping(*leaf, view), inset.nested({.camera = Follow}));
+    EXPECT_EQ(scene.viewMapping(*sibling, view), inset);
+    ASSERT_TRUE(scene.setCamera(*left, Follow));
+    ASSERT_TRUE(scene.setViewport(*left, std::nullopt));
+    EXPECT_EQ(scene.viewMapping(*sibling, view), view.nested({.camera = Follow}));
+
+    ASSERT_TRUE(scene.setViewport(*right, Inset));
+    ASSERT_TRUE(scene.reparent(*branch, *right));
+    EXPECT_EQ(scene.viewMapping(*leaf, view), inset.nested({.camera = Follow}));
+    EXPECT_EQ(scene.viewMapping(*sibling, view), inset);
+    ASSERT_TRUE(scene.setCamera(*inner, std::nullopt));
+    EXPECT_EQ(scene.viewMapping(*leaf, view), inset);
+    ASSERT_TRUE(scene.setViewport(*right, std::nullopt));
+    EXPECT_EQ(scene.viewMapping(*leaf, view), view);
+    EXPECT_EQ(scene.viewMapping(*sibling, view), view);
+}
+
+UNIT_TEST(Scene, NodeKeysSurviveMovesButNeverAddressReplacements)
+{
+    Scene scene;
+    const auto group = scene.addGroup(scene.root());
+    ASSERT_TRUE(group);
+    const std::unordered_set<NodeId> keys{scene.root(), *group};
+    Scene moved{std::move(scene)};
+    EXPECT_TRUE(keys.contains(moved.root()));
+    ASSERT_TRUE(moved.remove(*group));
+    const auto replacement = moved.addGroup(moved.root());
+    ASSERT_TRUE(replacement);
+    EXPECT_FALSE(keys.contains(*replacement));
+}
+
 UNIT_TEST(Scene, PicksInReversePainterOrderAfterGroupAndLeafEdits)
 {
     Scene scene;
@@ -463,6 +542,38 @@ UNIT_TEST(Scene, BoundsFollowCapturedGeometryWithoutDrawingAgain)
     EXPECT_EQ(scene.bounds(root, Canvas, view), (Bounds{.right = 20, .bottom = 15}));
 }
 
+UNIT_TEST(Scene, ReplacesKnownBoundsOnEqualSizeCaptures)
+{
+    Scene scene;
+    const ViewMapping view{Canvas};
+    const auto root = scene.root();
+    const auto leaf = scene.add(root, Capture{[](fungl::DrawList& list) { list.draw(Box); }});
+    ASSERT_TRUE(leaf);
+    EXPECT_EQ(scene.localBounds(*leaf), Box.bounds());
+    ExpectPick(scene.pick({}, Canvas, view), *leaf);
+
+    constexpr fungl::Rectangle moved{.position = {.x = 30, .y = 20}, .size = Box.size};
+    ASSERT_TRUE(scene.update(*leaf, Capture{[&](fungl::DrawList& list) { list.draw(moved); }}));
+    EXPECT_EQ(scene.localBounds(*leaf), moved.bounds());
+    EXPECT_FALSE(scene.pick({}, Canvas, view));
+    ExpectPick(scene.pick(moved.position, Canvas, view), *leaf);
+}
+
+UNIT_TEST(Scene, DiscardsCachedBoundsOnSlotReuse)
+{
+    Scene scene;
+    const ViewMapping view{Canvas};
+    const auto root = scene.root();
+    const auto leaf = scene.add(root, fungl::Rectangle{});
+    ASSERT_TRUE(leaf);
+    EXPECT_EQ(scene.localBounds(*leaf), Bounds{});
+    ASSERT_TRUE(scene.remove(*leaf));
+    const auto fresh = scene.add(root, Box);
+    ASSERT_TRUE(fresh);
+    EXPECT_EQ(scene.localBounds(*fresh), Box.bounds());
+    ExpectPick(scene.pick({}, Canvas, view), *fresh);
+}
+
 UNIT_TEST(Scene, MovesTransferAllIdsAndReplaceTheDestinationTree)
 {
     Scene source;
@@ -568,6 +679,7 @@ UNIT_TEST(Scene, RejectsInvalidIdsBeforeCaptureEvenAfterSlotReuse)
         ExpectError(scene.node(bad), ErrorCode::InvalidNodeId);
         ExpectError(scene.children(bad), ErrorCode::InvalidNodeId);
         ExpectError(scene.localBounds(bad), ErrorCode::InvalidNodeId);
+        ExpectError(scene.viewMapping(bad, ViewMapping{Canvas}), ErrorCode::InvalidNodeId);
         ExpectError(scene.bounds(bad, Canvas, ViewMapping{Canvas}), ErrorCode::InvalidNodeId);
         ExpectError(scene.addGroup(bad), ErrorCode::InvalidNodeId);
         ExpectError(scene.add(bad, unexpected), ErrorCode::InvalidNodeId);
@@ -1279,3 +1391,163 @@ GPU_TEST(Scene, RetainsViewsAndRevisionsAcrossWindowsAfterSceneDestruction)
     ASSERT_TRUE(first->display());
 }
 #endif
+
+namespace
+{
+    constexpr auto Repeats = 40;
+    constexpr auto LayerSize = 75;
+    constexpr Point Probe{.x = 4, .y = 3};
+    constexpr fungl::Rectangle Distant{.position = {.x = 72, .y = 64}, .size = Box.size};
+
+    auto AddLayer(Scene& scene, NodeId group, const fungl::Rectangle& box) -> void
+    {
+        for (int i = 0; i < LayerSize; ++i)
+        {
+            ASSERT_TRUE(scene.add(group, box));
+        }
+    }
+
+    auto RepeatedPick(const Scene& scene, Point point, const ViewMapping& view, fungl::Size size = Canvas) -> std::optional<fungl::scene::Pick>
+    {
+        const auto accept = [](NodeId, Point) { return true; };
+        std::optional<fungl::scene::Pick> hit;
+
+        for (int i = 0; i < Repeats; ++i)
+        {
+            hit = scene.pick(point, size, view, accept);
+        }
+
+        return hit;
+    }
+
+    auto AllHits(const Scene& scene, Point point, const ViewMapping& view) -> std::vector<std::pair<NodeId, Point>>
+    {
+        std::vector<std::pair<NodeId, Point>> hits;
+        std::ignore = scene.pick(point, Canvas, view,
+                                 [&](NodeId id, Point local)
+                                 {
+                                     hits.emplace_back(id, local);
+                                     return false;
+                                 });
+        return hits;
+    }
+}
+
+UNIT_TEST(Scene, RepeatedFilteredPicksPreserveEveryCandidateAcrossViewRuns)
+{
+    Scene scene;
+    const ViewMapping view{Canvas};
+    const auto root = scene.root();
+    AddLayer(scene, root, Box);
+    const auto pane = scene.addGroup(root);
+    ASSERT_TRUE(pane);
+    const Viewport viewport{.position = {.x = 1, .y = 1}, .size = Canvas, .mask = CircleMask{.center = {.x = 10, .y = 10}, .radius = 8}};
+    ASSERT_TRUE(scene.setViewport(*pane, viewport));
+    AddLayer(scene, *pane, Box);
+    const auto tilted = scene.add(*pane, Box);
+    ASSERT_TRUE(tilted);
+    ASSERT_TRUE(scene.setTransform(*tilted, Transform2D::rotation(28)));
+    AddLayer(scene, root, Box);
+
+    constexpr Point middle{.x = 8, .y = 7};
+    constexpr float edge = Box.bounds().right;
+    const Point inside{.x = std::nextafter(edge, 0.0F), .y = Probe.y};
+    const Point outside{.x = edge, .y = Probe.y};
+    const std::array probes{middle, Probe, inside, outside, Point{}};
+    std::vector<std::vector<std::pair<NodeId, Point>>> expected;
+    expected.reserve(std::size(probes));
+
+    for (const auto point : probes)
+    {
+        expected.push_back(AllHits(scene, point, view));
+    }
+
+    std::ignore = RepeatedPick(scene, middle, view);
+
+    for (const auto& [point, hits] : std::views::zip(probes, expected))
+    {
+        EXPECT_EQ(AllHits(scene, point, view), hits);
+    }
+}
+
+UNIT_TEST(Scene, RepeatedFilteredPicksTrackRepaintsMovementAndChangingViews)
+{
+    Scene scene;
+    const auto root = scene.root();
+    const ViewMapping view{Canvas};
+    AddLayer(scene, root, Distant);
+    const auto target = scene.add(root, Box);
+    ASSERT_TRUE(target);
+    ExpectPick(RepeatedPick(scene, Probe, view), *target, Probe);
+    auto tint = Box;
+    tint.color.r = 0;
+    ASSERT_TRUE(scene.update(*target, tint));
+    ExpectPick(RepeatedPick(scene, Probe, view), *target, Probe);
+    ASSERT_TRUE(scene.update(*target, Distant));
+    EXPECT_FALSE(RepeatedPick(scene, Probe, view));
+    ExpectPick(RepeatedPick(scene, Distant.position, view), *target, Distant.position);
+    ASSERT_TRUE(scene.setTransform(*target, Transform2D::translation(Probe - Distant.position)));
+    ExpectPick(RepeatedPick(scene, Probe, view), *target, Distant.position);
+
+    constexpr fungl::Size large{.width = 200, .height = 160};
+    const ViewMapping fitted{large, Canvas};
+    constexpr Point doubled{.x = Probe.x * 2, .y = Probe.y * 2};
+    ExpectPick(RepeatedPick(scene, doubled, fitted, large), *target, Distant.position);
+    EXPECT_FALSE(RepeatedPick(scene, Probe, fitted, large));
+}
+
+UNIT_TEST(Scene, FilteredPicksSurviveReplacementAndReentrantQueriesAfterWarmup)
+{
+    Scene scene;
+    const ViewMapping view{Canvas};
+    const auto root = scene.root();
+    AddLayer(scene, root, Distant);
+    const auto back = scene.add(root, Box);
+    const auto middle = scene.add(root, Box);
+    const auto front = scene.add(root, Box);
+    ASSERT_TRUE(back && middle && front);
+    ExpectPick(RepeatedPick(scene, Probe, view), *front, Probe);
+    std::vector<NodeId> visited;
+    const auto predicate = [&](NodeId id, Point)
+    {
+        visited.push_back(id);
+
+        if (id == *front)
+        {
+            EXPECT_TRUE(scene.remove(*front));
+            EXPECT_TRUE(scene.remove(*middle));
+            const auto replacement = scene.add(root, Box);
+            EXPECT_TRUE(replacement);
+
+            if (replacement)
+            {
+                ExpectPick(RepeatedPick(scene, Probe, view), *replacement, Probe);
+            }
+        }
+
+        return true;
+    };
+    ExpectPick(scene.pick(Probe, Canvas, view, predicate), *back, Probe);
+    EXPECT_EQ(visited, (std::vector{*front, *back}));
+}
+
+UNIT_TEST(Scene, FilteredPicksMatchExactTestsAtTranslatedAndSingularEdges)
+{
+    Scene scene;
+    const ViewMapping view{Canvas};
+    const auto root = scene.root();
+    AddLayer(scene, root, Distant);
+    const auto leaf = scene.add(root, Box);
+    ASSERT_TRUE(leaf);
+    const Transform2D tiny{.xx = 1e-24F, .yy = 1e-24F, .tx = Probe.x, .ty = Probe.y};
+    const Transform2D huge{.xx = 1e24F, .yy = 1e24F, .tx = -1e24F, .ty = -1e24F};
+    const Transform2D flipped{.xx = -1, .xy = .25F, .yx = .5F, .yy = 1, .tx = 16};
+
+    for (const auto transform : {tiny, huge, flipped, Transform2D::scaling(0, 1)})
+    {
+        ASSERT_TRUE(scene.setTransform(*leaf, transform));
+        const auto expected = AllHits(scene, Probe, view);
+        std::ignore = RepeatedPick(scene, Probe, view);
+        EXPECT_EQ(AllHits(scene, Probe, view), expected);
+    }
+}

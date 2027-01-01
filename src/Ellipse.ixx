@@ -45,7 +45,20 @@ export namespace fungl
 
             if (!mode && first < std::size(list.triangles_))
             {
-                list.curves_.push_back({.first = first, .end = std::size(list.triangles_), .quad = analyticQuad(fill, borderWidth)});
+                auto quad = analyticQuad(fill, borderWidth);
+
+                // Smooth replay uses the alternate quad instead of the projected contour.
+                if (list.active_ != nullptr)
+                {
+                    for (auto& vertex : quad)
+                    {
+                        const auto position = list.active_->apply({.x = vertex.x, .y = vertex.y});
+                        vertex.x = position.x;
+                        vertex.y = position.y;
+                    }
+                }
+
+                list.curves_.push_back({.first = first, .end = std::size(list.triangles_), .quad = quad});
             }
         }
 

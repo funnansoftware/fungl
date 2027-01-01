@@ -14,8 +14,8 @@ namespace panel
             Resize
         };
 
-        Kind kind;
-        Portal portal;
+        Kind kind{Kind::Move};
+        Portal portal{Portal::Radar};
         fungl::Point start;
         std::optional<Placements> preview;
 

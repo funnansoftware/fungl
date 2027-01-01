@@ -21,12 +21,12 @@ for their descendants. Siblings draw in painter order by default. A group
 can [opt into fewer state changes](#opt-in-render-ordering) when drawing
 its leaves in a different order preserves the result.
 
-**Proposed API for review.** [`fungl::update`](#scoped-updates) lets
+[`fungl::update`](#scoped-updates) lets
 a caller check several scene operations once. It can also
 [update a scene and controls together](#updating-a-scene-and-controls-together),
 even when the controls draw in a separate scene.
 The existing [`Scene` methods](#the-optional-scene-module) remain available.
-The scoped API and examples marked as proposals are not implemented yet.
+See the [scoped update tests](../test/Update.test.cpp) for failure and lifetime cases.
 
 ## Decisions
 
@@ -40,7 +40,7 @@ The scoped API and examples marked as proposals are not implemented yet.
 | Root | Give the root a real ID. Use one explicit-parent signature for each creation operation. The root survives `clear()`, resets its placement and follows the tree on a move. `size()` excludes it. | Design |
 | Node kinds | Groups and leaves are fixed kinds. Only groups have children. | Design. One ordering rule covers every case. |
 | Edits | Edit by ID. Reparenting keeps local transforms. | Design. It needs no matrix inverse and stays defined under a zero scale. |
-| Scoped updates (proposed) | Use `fungl::update` for several immediate operations with one checked result. Keep `Scene::update` for recapturing one leaf. | [Shared failure handling](#scoped-updates) preserves successful work and the atomic guarantee of [`setTransforms`](#batched-transforms). |
+| Scoped updates | Use `fungl::update` for several immediate operations with one checked result. Keep `Scene::update` for recapturing one leaf. | [Shared failure handling](#scoped-updates) preserves successful work and the atomic guarantee of [`setTransforms`](#batched-transforms). |
 | Math | Add translation, scaling, clockwise rotation and parent-times-local composition to core. | Design. Every application would otherwise write the same helper. |
 | Paint order | Keep one contiguous interval per subtree. Use a later group for overlays and separate submissions for frequently changing content. | [Edits on one list](#edits-on-one-list): one structural edit costs about one immediate frame. |
 | Propagation | Resolve each command eagerly. Use [`setTransforms`](#batched-transforms) to apply a pose with overlapping subtrees in one command. | [Transform propagation](#transform-propagation): equal for one moving level, 15.39 against 2.85 ms for 20-deep chains. |
@@ -241,7 +241,7 @@ to last can take [quadratic time](#constructing-sibling-groups).
 
 ### Scoped updates
 
-**Proposal.** The free function `fungl::update` calls a lambda once,
+The free function `fungl::update` calls a lambda once,
 synchronously. For a single operation, the existing checked call such as
 `scene.setVisible(id, false)` is still the shortest path. For several
 related operations, use the supplied `scene::Update&` and check the
@@ -349,7 +349,7 @@ A bare `return;` in a `void` callback reports only scoped failures.
 
 #### Scene update interface
 
-The proposed `fungl.scene` module exports `scene::Update` and the scene
+The `fungl.scene` module exports `scene::Update` and the scene
 overload below. The callback borrows the update object for the duration
 of the call. Pass it by reference to helpers, as in
 [Pixel Painter](ui-controls.md#arrange-on-startup-and-resize).
@@ -439,7 +439,7 @@ same `export extern "C++"` linkage as [`NodeId`](../src/scene/NodeId.ixx).
 
 ### Updating a scene and controls together
 
-**Proposal with `fungl.ui`.** The [radar toolbar example](ui-controls.md#updating-a-scene-and-controls-together)
+The [radar toolbar example](ui-controls.md#updating-a-scene-and-controls-together)
 builds the artwork and attaches a Reset button to its scene group.
 Later, the application can move that group and enable or disable Reset
 with a single checked call. The button follows the group automatically.
@@ -590,10 +590,10 @@ layout. Apply a draw's extra state with `view.nested(state)`. Pass the
 current window size to the query so logical fitting and letterboxing
 follow a resize. Rebuild the mapping if the layout or camera changes.
 
-**With the proposed [UI view](ui-controls.md#identity-and-layout)**,
+**With the [UI view](ui-controls.md#identity-and-layout)**,
 pass the original pointer in window units. The UI root carries its
 layout scale. A control attached to a scene group uses the group's
-placement. A proposed `ViewMapping::logicalSize()` query exposes the
+placement. The `ViewMapping::logicalSize()` query exposes the
 stored optional logical size so `ui::View::fromWindow` can recognize
 a fixed fit even when the logical and window extents coincide.
 
@@ -641,10 +641,18 @@ instrument artwork and shadows let the query continue. This keeps an exposed
 button clickable under a shadow while a frame covering the button blocks it.
 Raising a portal group changes which control wins the next pick.
 
-For the [proposed controls](ui-controls.md#routing-one-event), install
+For the [UI controls](ui-controls.md#routing-one-event), install
 the application's frame predicate once with `controls.setHitTest`.
 The registry tests its own targets and applies the same occlusion
 rules when checking keyboard focus and accessibility.
+
+For repeated picks with a predicate, the scene can group leaves in a
+spatial grid for each run of leaves sharing a view. A grid cell narrows
+the search. The scene still tests the exact local boxes in reverse
+painter order and gathers candidates before calling the predicate.
+Repainting a leaf with the same local bounds can reuse the grid.
+Changes to placement, bounds, visibility, order or the view invalidate
+it. Small or frequently changing scenes use the ordinary traversal.
 
 Use `scene.localBounds(leaf)` for the box enclosing the captured vertices
 even if the leaf is hidden. A sprite's own origin and rotation are already
@@ -661,8 +669,11 @@ leaves. Empty geometry, hidden leaves, noninvertible transforms and boxes
 fully outside the clip contribute an empty `Bounds`. For a box outside
 the scene graph, use `view.toWindow(box, size, transform)` directly.
 
-Queries walk the tree without recursion and inspect captured vertices
-on demand. They never call the drawable again. The default pick stops
+Queries walk the tree without recursion. The first bounds query for a
+capture inspects its vertices and caches the local box, including an
+empty result. Replacing the capture starts a new cache. Placement,
+visibility and camera edits reuse the local box and apply the current
+projection and clip. Queries never call the drawable again. The default pick stops
 at the first match. With a predicate, the scene collects box hits first
 and then calls application code in order, skipping IDs removed during
 the query. Changes to geometry or stacking take effect on the next query.
@@ -1487,7 +1498,7 @@ renderer internals.
    100,000 leaves. Time edits, draw and display separately for a stationary scene,
    sparse leaf edits, moving groups, repeated edits to the same group, hiding and
    reordering.
-5. **Scoped updates (proposed).** Compare direct and scoped additions,
+5. **Scoped updates.** Compare direct and scoped additions,
    leaf changes and transforms. Check value, `void` and checked results,
    including `std::expected<void, Error>`. Fail a scoped edit, verify its
    code, file and line, and return a different error from the callback.
@@ -1496,7 +1507,7 @@ renderer internals.
    and a nested update on the same scene after failure. Check their
    independent results and propagation via the callback's return. Exercise
    capture edits, a throwing drawable, cleanup and retry.
-6. **Module boundaries (proposed).** Compile the ship example alone
+6. **Module boundaries.** Compile the ship example alone
    and again with `fungl.ui` imported on MSVC, GCC, Clang and Emscripten.
    Use generic lambdas with all three overloads. Check that reference
    results and foreign error types are rejected. Link a Windows DLL

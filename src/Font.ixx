@@ -20,6 +20,7 @@ export namespace fungl
         auto operator=(const Font&) -> Font& = delete;
         auto operator=(Font&&) noexcept -> Font&;
 
+        [[nodiscard]] auto size() const noexcept -> float;
         [[nodiscard]] auto measure(std::string_view utf8, TextLayoutOptions options = {}) const -> std::expected<Size, Error>;
 
         [[nodiscard]] auto measure(std::u8string_view utf8, TextLayoutOptions options = {}) const -> std::expected<Size, Error>

@@ -43,7 +43,8 @@ export namespace fungl
         WindowCaptureFailed,
         MultisamplingUnsupported,
         InvalidStroke,
-        InvalidFill
+        InvalidFill,
+        InvalidControlId
     };
 
     struct Error

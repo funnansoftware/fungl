@@ -13,6 +13,7 @@ namespace panel
         static constexpr fungl::Point Center{.x = 280, .y = 240};
         static constexpr float Radius = 210;
         static constexpr std::array Ranges{10, 20, 40, 80};
+        static constexpr float RangeSpacing = 5;
         static constexpr int HeaderHeight = 64;
         static constexpr float Bar = 48;
         static constexpr fungl::Point FrameSize{.x = Center.x * 2, .y = (Center.y + Bar) * 2};
@@ -41,7 +42,7 @@ namespace panel
         [[nodiscard]] auto frame(Portal portal) const -> fungl::RenderState;
         [[nodiscard]] auto radar(float range) const -> fungl::RenderState;
         [[nodiscard]] auto flight() const -> fungl::RenderState;
-        [[nodiscard]] static auto rangeButtons() -> const std::array<fungl::Bounds, std::size(Ranges)>&;
+        [[nodiscard]] static auto rangeSelector() -> fungl::Bounds;
         [[nodiscard]] static auto autoButton() -> fungl::Bounds;
 
         fungl::Size design;

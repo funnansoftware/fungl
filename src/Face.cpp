@@ -9,6 +9,7 @@ import std;
 import :error;
 import :file;
 import :font;
+import :prepared_text;
 import :sdl_deleter;
 
 namespace fungl
@@ -20,7 +21,12 @@ namespace fungl
         detail::File stream;
         using Handle = std::unique_ptr<TTF_Font, detail::SDLDeleter<TTF_CloseFont>>;
         Handle handle;
-        Handle scaled;
+        std::array<Handle, 2> scaled;
+        // Only short, single-line scaled text enters this ring. Keeping the mask
+        // alive also lets each renderer reuse its own uploaded texture.
+        static constexpr std::size_t CaptionCount = 64;
+        std::array<std::shared_ptr<const detail::PreparedText>, CaptionCount> captions;
+        std::size_t nextCaption{};
         bool initialized{};
 
         Face() = default;
@@ -30,12 +36,14 @@ namespace fungl
         auto operator=(Face&&) -> Face& = delete;
 
         [[nodiscard]] auto rasterFont(float scale) -> std::expected<TTF_Font*, Error>;
+        [[nodiscard]] auto caption(std::string_view text, float density) const -> std::shared_ptr<const detail::PreparedText>;
+        auto remember(const std::shared_ptr<detail::PreparedText>& prepared) -> void;
 
         ~Face()
         {
             if (initialized)
             {
-                scaled.reset();
+                scaled = {};
                 handle.reset();
                 TTF_Quit();
             }
