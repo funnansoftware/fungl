@@ -28,7 +28,7 @@ namespace
                                  {
                                      const auto group = widgets.add(parent, ui::Group{});
                                      std::ignore = widgets.add(parent, ui::Label{});
-                                     widgets.setStyle(group, {.cornerRadius = 3});
+                                     widgets.setStyle(group, {.cornerRadius = 3.0F});
                                      parent = group;
                                  }
 
@@ -93,7 +93,7 @@ UNIT_TEST(ControlsAllocation, RejectsAFailedThemeInsertionBeforeChangingDescenda
     ASSERT_TRUE(button);
     const auto original = controls.style(*button);
     ASSERT_TRUE(original);
-    constexpr ui::Style theme{.fontSize = 17};
+    constexpr ui::Style theme{.fontSize = 17.0F};
     const auto insert = [&] { std::ignore = controls.setStyle(root, ui::PaintKind::Button, theme); };
     EXPECT_TRUE(test::ThrowsBadAlloc(insert));
     EXPECT_EQ(controls.style(*button), *original);
@@ -112,7 +112,7 @@ UNIT_TEST(ControlsAllocation, PropagatesCommittedThemeChangesWithoutAllocatingDu
     ui::Controls controls{scene};
     const auto root = controls.root();
     const auto button = AddNestedButton(controls);
-    ASSERT_TRUE(button && controls.setStyle(root, ui::PaintKind::Button, {.fontSize = 17}));
+    ASSERT_TRUE(button && controls.setStyle(root, ui::PaintKind::Button, {.fontSize = 17.0F}));
     constexpr float fontSize = 22;
     const auto count = test::CountAllocations(
         [&]

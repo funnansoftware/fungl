@@ -179,7 +179,7 @@ UNIT_TEST_F(UiControls, ReportsMissingAreasAndRestoresManualPlacementAfterLayout
     ASSERT_TRUE(controls.setLayout(*parent, ui::Row{}));
     EXPECT_FALSE(controls.setLayout(*parent, ui::Grid{.columns = 0}));
     EXPECT_FALSE(controls.setSizePolicy(*managed, {.width = ui::expand(0)}));
-    EXPECT_FALSE(controls.setStyle(*managed, {.fontSize = 0}));
+    EXPECT_FALSE(controls.setStyle(*managed, {.fontSize = 0.0F}));
     ASSERT_TRUE(controls.layout(view));
     EXPECT_EQ(controls.bounds(*managed), (Bounds{10, 10, 62, 50}));
     ASSERT_TRUE(controls.setLayout(*parent, {}));
@@ -200,7 +200,7 @@ UNIT_TEST_F(UiControls, DistributesSurplusRedistributesCapsAndShrinksWeightedMin
     auto aside = controls.add(root, ui::Group{});
     ASSERT_TRUE(canvas && aside);
     ASSERT_TRUE(controls.setSizePolicy(*canvas, {.width = ui::expand(3, 160)}));
-    ASSERT_TRUE(controls.setSizePolicy(*aside, {.width = ui::expand(1, 120, 320)}));
+    ASSERT_TRUE(controls.setSizePolicy(*aside, {.width = ui::expand(1, 120, 320.0F)}));
     constexpr int surplus = 712;
     resize(surplus);
     EXPECT_EQ(controls.bounds(*canvas), (Bounds{12, 12, 472, 188}));
@@ -317,8 +317,8 @@ UNIT_TEST_F(UiControls, CascadesRulesAndKeepsDrawingOverridesLocal)
     constexpr Color mint{.r = 0.35F, .g = 0.95F, .b = 0.76F};
     ASSERT_TRUE(controls.setPalette(controls.root(), ui::PaintKind::Label, {.foreground = cyan}));
     ASSERT_TRUE(controls.setPalette(*panel, ui::PaintKind::Toggle, {.foreground = mint, .accentForeground = black}));
-    ASSERT_TRUE(controls.setStyle(*panel, {.fontSize = 12, .padding = 8}));
-    ASSERT_TRUE(controls.setStyle(*panel, ui::PaintKind::Toggle, {.borderWidth = 0, .fontSize = 14}));
+    ASSERT_TRUE(controls.setStyle(*panel, {.fontSize = 12.0F, .padding = 8.0F}));
+    ASSERT_TRUE(controls.setStyle(*panel, ui::PaintKind::Toggle, {.borderWidth = 0.0F, .fontSize = 14.0F}));
     const auto buttonStyle = controls.style(*button);
     const auto labelStyle = controls.style(*shortcut);
     const auto colors = controls.palette(*shortcut);
@@ -618,9 +618,9 @@ UNIT_TEST_F(UiControls, FollowsThemeChangesAcrossTransparentGroupsAndMoves)
     auto other = controls.add(controls.root(), ui::Group{});
     ASSERT_TRUE(button && other);
     ASSERT_TRUE(controls.setPalette(*button, {.foreground = green, .accentForeground = red}));
-    ASSERT_TRUE(controls.setStyle(*button, {.fontSize = 20}));
+    ASSERT_TRUE(controls.setStyle(*button, {.fontSize = 20.0F}));
     ASSERT_TRUE(controls.setPalette(*other, {.foreground = blue}));
-    ASSERT_TRUE(controls.setStyle(*other, {.fontSize = 12}));
+    ASSERT_TRUE(controls.setStyle(*other, {.fontSize = 12.0F}));
     ASSERT_TRUE(controls.arrange(*button, Box));
     auto path = controls.add(*button, ui::Group{});
     ASSERT_TRUE(path);
@@ -653,7 +653,7 @@ UNIT_TEST_F(UiControls, FollowsThemeChangesAcrossTransparentGroupsAndMoves)
     ASSERT_TRUE(controls.sync(view));
     EXPECT_EQ(ink, red);
     ASSERT_TRUE(controls.setPalette(*path, ui::PaintKind::Label, {.foreground = blue}));
-    ASSERT_TRUE(controls.setStyle(*path, ui::PaintKind::Label, {.fontSize = 14}));
+    ASSERT_TRUE(controls.setStyle(*path, ui::PaintKind::Label, {.fontSize = 14.0F}));
     ASSERT_TRUE(controls.sync(view));
     EXPECT_EQ(ink, blue);
     EXPECT_EQ(size, 14);

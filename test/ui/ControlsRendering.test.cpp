@@ -175,7 +175,7 @@ GPU_TEST(ControlsRendering, MarksBorderlessSwatchesAndPreservesTheirInkWhenDisab
     const auto swatch = controls.add(controls.root(), std::move(choices));
     ASSERT_TRUE(swatch);
     ASSERT_TRUE(controls.arrange(*swatch, {10, 10, 30, 30}));
-    ASSERT_TRUE(controls.setStyle(*swatch, {.borderWidth = 0}));
+    ASSERT_TRUE(controls.setStyle(*swatch, {.borderWidth = 0.0F}));
     const auto selected = Capture(*target, controls, scene);
     ASSERT_TRUE(selected) << selected.error().message;
     EXPECT_EQ(selected->getPixel(20, 20), Green);
