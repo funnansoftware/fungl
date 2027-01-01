@@ -36,10 +36,10 @@ cd fungl
 git submodule update --init vcpkg
 ```
 
-For an existing checkout, switch to `main`, run `git pull --ff-only` and
-update the submodules. Keep the pinned revisions. Configure a fresh build
-directory on each machine. The [presets](../CMakePresets.json) enable tests
-and the [manifest](../vcpkg.json) supplies the dependencies.
+For an existing checkout, switch to the branch under test, run
+`git pull --ff-only` and update the submodules. Keep the pinned revisions.
+Configure a fresh build directory on each machine. The [presets](../CMakePresets.json)
+enable tests and the [manifest](../vcpkg.json) supplies the dependencies.
 
 On Windows, use an x64 Visual Studio Developer PowerShell at the repository
 root. Check `cmake --version` if Visual Studio's bundled CMake comes first
@@ -209,6 +209,44 @@ The speaker, built-in microphone and simulated default output switch
 below were separate local runs. The automated checks require no personal
 files, audio devices, controllers or touchscreens.
 
+### Verify game readiness on Windows
+
+Use an interactive desktop session with an x64 Visual Studio Developer
+PowerShell. Start at the repository root on the branch under test.
+Use the static Release build for the [text comparisons](../test/TextScaleRendering.test.cpp).
+
+```powershell
+git rev-parse HEAD
+git submodule update --init vcpkg
+.\vcpkg\bootstrap-vcpkg.bat
+cmake --preset windows-release
+cmake --build --preset windows-release
+ctest --preset windows-release-unit --output-on-failure --no-tests=error
+```
+
+After a successful build, run the GPU suite once per driver with separate logs.
+
+```powershell
+$previousDriver = $env:SDL_GPU_DRIVER
+try {
+    foreach ($driver in 'direct3d12', 'vulkan') {
+        $env:SDL_GPU_DRIVER = $driver
+        $log = Join-Path $PWD "build/windows-release/$driver.log"
+        ctest --preset windows-release-gpu --output-on-failure --no-tests=error -O $log
+        Write-Output "$driver CTest exit code $LASTEXITCODE"
+    }
+} finally {
+    $env:SDL_GPU_DRIVER = $previousDriver
+}
+```
+
+Check each log for `GPU_TextScaleRendering` and `GPU_InstrumentPanelRendering`.
+The retained flight number and bearing must match fresh pixels through
+every resize and density change. Record the commit, Windows version, GPU,
+driver version, passes, skips and failures per backend. If the remote
+session cannot access a backend, leave its check open. The automated
+scale changes do not exercise a move between physical displays.
+
 ### Instrument rendering and layout
 
 Each **portal** in the Instrument Panel has its own view, input mapping and
@@ -270,9 +308,10 @@ features needed for [UI and layout](#2-ui-and-layout).
      at 1×, 1.25×, 1.5×, 2× and back at 1× on Metal and WebGPU. The
      flight number, changing bearings and degree mark matched a fresh font
      at each physical size. The logical extent stayed at 120 × 16.
-   - [ ] Run that comparison on Direct3D 12 and Vulkan. Move the paused
-     panel between real displays of different densities and inspect the
-     small labels during resize and after restoring a layout.
+   - [ ] Run the [Windows comparison](#verify-game-readiness-on-windows) on Direct3D 12.
+   - [ ] Run the [Windows comparison](#verify-game-readiness-on-windows) on Vulkan.
+   - [ ] Move the paused panel between real displays of different densities
+     and inspect the small labels during resize and after restoring a layout.
    - **Conditional** — The [radar](../example/instrumentpanel/Radar.cpp)
      keeps labels upright at a fixed size during range changes. If they
      need continuous zoom or rotation, compare multi-channel signed distance
