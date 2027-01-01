@@ -1403,6 +1403,13 @@ up to two additional faces on demand for the most recently used raster
 sizes. Alternating between two sizes reuses their glyphs. Each caption
 still uses its exact projected size.
 
+A loaded font also remembers up to 64 short, single-line captions at
+non-default raster scales. Repeated captions with the same text and
+exact scale can share a prepared layout across controls and colors.
+At a new scale, the font rasterizes the caption and reuses a previous
+mask only when its dimensions and every pixel match. This lets a
+renderer reuse the uploaded texture without rounding text sizes.
+
 Use `fontSize / baseSize` for caption layout and drawing. For example,
 12 units on the bitmap font means a scale of 1.5. Keep fractional sizes
 through measurement, centering and clipping. For a loaded font, multiply

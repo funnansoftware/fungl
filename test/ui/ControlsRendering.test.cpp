@@ -6,6 +6,8 @@ import fungl.scene;
 import fungl.ui;
 
 #include "support/Effect.h"
+#include "support/TestFont.h"
+#include "support/WindowTestAccess.h"
 
 namespace
 {
@@ -18,10 +20,10 @@ namespace
     constexpr Pixel White{.r = 255, .g = 255, .b = 255};
     constexpr Pixel Green{.g = 255};
 
-    [[nodiscard]] auto Capture(fungl::RenderTexture& target, ui::Controls& controls, const fungl::scene::Scene& scene)
+    [[nodiscard]] auto Capture(fungl::RenderTexture& target, ui::Controls& controls, const fungl::scene::Scene& scene, const ui::View& view = View)
         -> std::expected<fungl::Image, fungl::Error>
     {
-        auto report = controls.sync(View);
+        auto report = controls.sync(view);
 
         if (!report)
         {
@@ -37,6 +39,52 @@ namespace
         target.draw(scene);
         return target.display().and_then([&] { return target.capture(); });
     }
+}
+
+GPU_TEST(ControlsRendering, SharesIdenticalScaledCaptionsAcrossColorsAndResize)
+{
+    constexpr float base = 32;
+    constexpr float small = 16;
+    constexpr float large = 24;
+    const auto font = fungl::Font::create(test::FontData(), base);
+    ASSERT_TRUE(font);
+    auto target = fungl::RenderTexture::create(Canvas);
+    ASSERT_TRUE(target);
+    fungl::scene::Scene scene;
+    ui::Controls controls{scene, *font};
+    const auto root = controls.root();
+    const auto setup = fungl::update(controls,
+                                     [&](ui::Update& widgets)
+                                     {
+                                         widgets.setLayout(root, ui::Grid{.columns = 2});
+                                         widgets.setStyle(root, {.fontSize = small});
+                                         std::ignore = widgets.add(root, ui::Label{.text = "AB"});
+                                         const auto green = widgets.add(root, ui::Label{.text = "AB"});
+                                         widgets.setPalette(green, {.foreground = fungl::Color{.g = 1}});
+                                         std::ignore = widgets.add(root, ui::Label{.text = "BA"});
+                                     });
+    ASSERT_TRUE(setup);
+    const auto before = Capture(*target, controls, scene);
+    ASSERT_TRUE(before);
+    EXPECT_EQ(test::LastRenderStats(*target).textTextures, 2UZ);
+    EXPECT_GT(std::ranges::count(before->pixels(), Green), 0);
+
+    auto view = View;
+    view.pixelDensity = std::nextafter(view.pixelDensity, std::numeric_limits<float>::infinity());
+    const auto adjacent = Capture(*target, controls, scene, view);
+    ASSERT_TRUE(adjacent);
+    EXPECT_TRUE(std::ranges::equal(before->pixels(), adjacent->pixels()));
+    EXPECT_EQ(test::LastRenderStats(*target).textTextures, 0UZ);
+
+    ASSERT_TRUE(controls.setStyle(root, {.fontSize = large}));
+    const auto resized = Capture(*target, controls, scene);
+    ASSERT_TRUE(resized);
+    EXPECT_FALSE(std::ranges::equal(before->pixels(), resized->pixels()));
+    ASSERT_TRUE(controls.setStyle(root, {.fontSize = small}));
+    const auto restored = Capture(*target, controls, scene);
+    ASSERT_TRUE(restored);
+    EXPECT_TRUE(std::ranges::equal(before->pixels(), restored->pixels()));
+    EXPECT_EQ(test::LastRenderStats(*target).textTextures, 0UZ);
 }
 
 GPU_TEST(ControlsRendering, DrawsFocusOutsideTheButtonWithoutChangingItsHitArea)

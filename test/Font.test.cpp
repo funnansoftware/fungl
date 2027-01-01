@@ -119,8 +119,13 @@ UNIT_TEST_F(Font, PreservesLayoutAndExactMaskSizesAcrossScaledFaceEvictions)
     // Revisit both scaled faces, request a third size and return to the layout face.
     constexpr std::array sizes{18.0F, 24.0F, 18.0F, 36.5F, 24.0F, 18.0F, PointSize, 24.0F};
 
-    for (const auto size : sizes)
+    // Distinct fixed-width captions force rasterization even if the previous
+    // drawing at this size is still cached.
+    constexpr std::array words{"AB", "BA", "HT", "TH", "VT", "TB", "AH", "HA"};
+
+    for (const auto& [size, word] : std::views::zip(sizes, words))
     {
+        label.text = word;
         label.rasterScale = size / PointSize;
         expectMask(label, *layout, size);
     }

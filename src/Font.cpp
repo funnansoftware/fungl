@@ -131,6 +131,59 @@ namespace fungl
         return recent.get();
     }
 
+    auto Font::Face::caption(std::string_view text, float density) const -> std::shared_ptr<const detail::PreparedText>
+    {
+        for (const auto& cached : captions)
+        {
+            if (!cached || (cached->rasterScale == density && cached->source == text))
+            {
+                return cached;
+            }
+        }
+
+        return {};
+    }
+
+    auto Font::Face::remember(const std::shared_ptr<detail::PreparedText>& prepared) -> void
+    {
+        if (std::size(prepared->lines) != 1)
+        {
+            return;
+        }
+
+        // Bound both mask storage and the extra row padding of GPU uploads.
+        constexpr auto maxPixels = 16UZ * 1024;
+        constexpr int maxHeight = 128;
+        auto& line = prepared->lines.front();
+        auto& mask = line.mask;
+
+        if (!mask || mask->size.height > maxHeight || std::size(mask->pixels) > maxPixels || line.rect.height != mask->size.height)
+        {
+            return;
+        }
+
+        // Nearby sizes can rasterize identically. Matching dimensions alone are
+        // insufficient: hinting can move strokes without changing the extent.
+        for (const auto& cached : captions)
+        {
+            if (!cached)
+            {
+                break;
+            }
+
+            const auto& prior = cached->lines.front().mask;
+
+            if (cached->source == prepared->source && prior->size == mask->size && prior->pixels == mask->pixels)
+            {
+                mask = prior;
+                break;
+            }
+        }
+
+        captions[nextCaption] = prepared;
+        nextCaption = (nextCaption + 1) % CaptionCount;
+    }
+
     auto Font::size() const noexcept -> float
     {
         return face_ ? TTF_GetFontSize(face_->handle.get()) : 0;
