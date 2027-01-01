@@ -1,3 +1,4 @@
+#include "../accessibility/Bridge.h"
 #include "InstrumentPanel.h"
 #include "LayoutStorage.h"
 
@@ -9,7 +10,8 @@ namespace
     using Touch = fungl::EventTouch;
     using WindowEvent = fungl::EventWindow;
 
-    [[nodiscard]] auto Draw(fungl::RenderWindow& window, InstrumentPanel& instruments) -> std::expected<void, fungl::Error>
+    [[nodiscard]] auto Draw(fungl::RenderWindow& window, InstrumentPanel& instruments, accessibility::Bridge& bridge)
+        -> std::expected<void, fungl::Error>
     {
         auto size = window.size();
 
@@ -30,10 +32,15 @@ namespace
             return result;
         }
 
+        if (auto result = bridge.publish({.size = *size, .mapping = fungl::ViewMapping{*size}, .pixelDensity = *density}); !result)
+        {
+            return result;
+        }
+
         return window.display();
     }
 
-    auto RegisterHandlers(fungl::RenderWindow& window, InstrumentPanel& instruments) -> void
+    auto RegisterHandlers(fungl::RenderWindow& window, InstrumentPanel& instruments, accessibility::Bridge& bridge) -> void
     {
         window.handleEvent(
             [&](const WindowEvent& event) -> std::expected<void, fungl::Error>
@@ -49,22 +56,39 @@ namespace
                 }
                 else if (event.type == WindowEvent::Type::RedrawRequested)
                 {
-                    return Draw(window, instruments);
+                    return Draw(window, instruments, bridge);
                 }
 
                 return {};
             },
-            [&](const Keyboard& event) { return window.size().and_then([&](fungl::Size size) { return instruments.input(event, size); }); },
+            [&](const Keyboard& event)
+            {
+                fungl::ui::TabExit exit{};
+                auto result = window.size().and_then([&](fungl::Size size) { return instruments.input(event, size, &exit); });
+                bridge.leave(exit);
+                return result;
+            },
             [&](const Mouse& event) { return window.size().and_then([&](fungl::Size size) { return instruments.input(event, size); }); },
             [&](const Touch& event) { return window.size().and_then([&](fungl::Size size) { return instruments.input(event, size); }); });
     }
 
     // Both polling and waiting dispatch input. Save committed changes before
     // returning to the browser or leaving the loop on a close event.
-    [[nodiscard]] auto ProcessInput(fungl::RenderWindow& window, const InstrumentPanel& instruments, bool wait) -> std::expected<void, fungl::Error>
+    [[nodiscard]] auto ProcessInput(fungl::RenderWindow& window, InstrumentPanel& instruments, accessibility::Bridge& bridge, bool wait)
+        -> std::expected<void, fungl::Error>
     {
         const auto before = instruments.settings();
-        auto result = wait ? window.waitEvents().transform([](bool) {}) : window.processEvents();
+        auto result = wait && !bridge.pending() ? window.waitEvents().transform([](bool) {}) : window.processEvents();
+
+        if (result && window.isOpen() && bridge.pending())
+        {
+            result = window.size().and_then(
+                [&](fungl::Size size)
+                {
+                    return bridge.dispatch({.size = size, .mapping = fungl::ViewMapping{size}},
+                                           [&](const auto& reply) { return instruments.apply(reply, size); });
+                });
+        }
 
         if (instruments.settings() != before)
         {
@@ -87,7 +111,14 @@ namespace
         }
 
         InstrumentPanel instruments{loaded.value_or(LayoutSettings{}), font};
-        RegisterHandlers(window, instruments);
+        accessibility::Bridge bridge{instruments.controls()};
+
+        if (auto attached = bridge.attach(window); !attached)
+        {
+            return attached;
+        }
+
+        RegisterHandlers(window, instruments, bridge);
         using Clock = std::chrono::steady_clock;
         auto previous = Clock::now();
 
@@ -98,19 +129,19 @@ namespace
             instruments.advance(std::min(maxDelta, std::chrono::duration<float>{now - previous}.count()));
             previous = now;
 
-            if (auto processed = ProcessInput(window, instruments, false); !processed || !window.isOpen())
+            if (auto processed = ProcessInput(window, instruments, bridge, false); !processed || !window.isOpen())
             {
                 return processed;
             }
 
-            if (auto frame = Draw(window, instruments); !frame)
+            if (auto frame = Draw(window, instruments, bridge); !frame)
             {
                 return frame;
             }
 
             if (instruments.paused())
             {
-                if (auto waited = ProcessInput(window, instruments, true); !waited)
+                if (auto waited = ProcessInput(window, instruments, bridge, true); !waited)
                 {
                     return waited;
                 }

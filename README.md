@@ -753,7 +753,11 @@ Use `held()` for movement and `pressed()` for commands, as in
 [Meteor Courier](example/meteorcourier/Controls.cpp).
 
 Some systems clear keyboard or mouse state when you switch away. You may
-need to press those controls again. SDL reports keys and mouse buttons
+need to press those controls again. On macOS and in the browser, the
+[SDL overlay](cmake/ports/sdl3/fix-key-repeat-after-focus.patch) ignores an
+automatic repeat if SDL cleared the key on focus loss and text input is
+inactive. This keeps a held launch key from resuming a paused game.
+SDL reports keys and mouse buttons
 without device IDs at focus gain, so the next matching release clears a
 restored control unless another known device holds it. Mouse buttons
 require mouse focus. Restoration leaves touch contacts, motion and
@@ -2432,6 +2436,13 @@ inspect the report for unplaced controls and paint failures. See the
 [control catalog](docs/ui-controls.md#control-catalog) and
 [combined scene and UI updates](docs/ui-controls.md#updating-a-scene-and-controls-together).
 
+Instrument Panel and Pixel Painter use [example accessibility adapters](docs/ui-controls.md#platform-integration)
+to expose their controls to AppKit and the browser. Applications can use
+`controls.accessibility(view)` to build their own adapters. On macOS,
+`Window::cocoaWindow()` returns a borrowed `NSWindow*` as `void*` on the
+main thread. The pointer follows the window across moves and remains
+valid until close. A closed or moved-from window returns `nullptr`.
+
 ### Circular viewport masks
 
 Set [`Viewport::mask`](src/Viewport.ixx) to clip an instrument to a circle.
@@ -3032,6 +3043,11 @@ a handler returns an error. The [fill](test/FillRendering.test.cpp) and
 to check winding, edge coverage, color stops and retained edits.
 The AA and path workload tests check the same rendering and reference
 code as the [benchmarks](#webgpu-benchmarks) without timing thresholds.
+The [flight readout](test/TextScaleRendering.test.cpp) and [ship](test/Ship.test.cpp)
+tests check retained text across display scales, exhaust timing and hull
+replacement. The [Chrome game checks](docs/roadmap.md#repeat-the-game-checks)
+exercise the built pages with keyboard, pointer, simulated controller,
+touch and microphone input. They use a temporary profile and muted output.
 
 The triangle test checks blend order, clearing, triangle gradient, line thickness, rounded
 rectangle corners and all four outlines, including the translucent join

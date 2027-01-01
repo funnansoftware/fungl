@@ -324,6 +324,26 @@ GPU_TEST_F(Window, OpensWithDefaultOptions)
     EXPECT_EQ(*size, actual);
 }
 
+#ifdef SDL_PLATFORM_MACOS
+GPU_TEST_F(Window, BorrowsTheOwningCocoaWindowUntilClose)
+{
+    auto* const handle = SDL_GetWindowFromID(windowId());
+    ASSERT_NE(handle, nullptr);
+    auto* const native = SDL_GetPointerProperty(SDL_GetWindowProperties(handle), SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr);
+    ASSERT_NE(native, nullptr);
+    EXPECT_EQ(window().cocoaWindow(), native);
+    auto second = fungl::Window::create();
+    ASSERT_TRUE(second);
+    EXPECT_NE(second->cocoaWindow(), native);
+    auto moved = std::move(*second);
+    EXPECT_EQ(second->cocoaWindow(), nullptr);
+    EXPECT_NE(moved.cocoaWindow(), nullptr);
+    moved.close();
+    EXPECT_EQ(moved.cocoaWindow(), nullptr);
+    EXPECT_EQ(window().cocoaWindow(), native);
+}
+#endif
+
 GPU_TEST_F(Window, AppliesCreationOptions)
 {
     constexpr fungl::Size requested{.width = 640, .height = 360};

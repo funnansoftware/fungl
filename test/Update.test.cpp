@@ -350,7 +350,7 @@ UNIT_TEST(Update, RefusesToStartAnUpdateDuringPainting)
     EXPECT_EQ(paints, 1);
 }
 
-UNIT_TEST(Update, UnwindsOnExceptionsAndAllowsRetry)
+UNIT_TEST(Update, UnwindsAfterAControlCallbackThrows)
 {
     Scene scene;
     ui::Controls controls{scene};
@@ -361,6 +361,12 @@ UNIT_TEST(Update, UnwindsOnExceptionsAndAllowsRetry)
     };
     ExpectException([&] { return fungl::update(controls, fail); }, "Callback failed");
     EXPECT_TRUE(controls.sync(View));
+}
+
+UNIT_TEST(Update, AllowsRetryAfterDrawingThrows)
+{
+    Scene scene;
+    ui::Controls controls{scene};
 
     bool interrupted = true;
     const auto draw = [&](fungl::DrawList& list)

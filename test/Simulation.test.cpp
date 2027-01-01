@@ -51,6 +51,23 @@ UNIT_TEST(Simulation, DelaysPendingLaunchWhileLoading)
     EXPECT_EQ(simulation.state().phase, Flying);
 }
 
+UNIT_TEST(Simulation, RemembersLaunchDuringAFileReadUntilReadyOrFocusLoss)
+{
+    Simulation simulation;
+    std::ignore = simulation.advance(SixSteps, {.start = true}, true);
+    std::ignore = simulation.advance(SixSteps, {}, true);
+    EXPECT_EQ(simulation.state().phase, Ready);
+    EXPECT_GT(simulation.animationTime(), SixSteps);
+    std::ignore = simulation.advance(SixSteps, {});
+    EXPECT_EQ(simulation.state().phase, Flying);
+
+    Simulation interrupted;
+    std::ignore = interrupted.advance(SixSteps, {.start = true}, true);
+    interrupted.loseFocus();
+    std::ignore = interrupted.advance(SixSteps, {});
+    EXPECT_EQ(interrupted.state().phase, Ready);
+}
+
 UNIT_TEST(Simulation, FocusLossCancelsPendingCommandsAndResumeSkipsPausedTime)
 {
     Simulation simulation;

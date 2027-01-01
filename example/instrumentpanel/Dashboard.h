@@ -29,6 +29,7 @@ namespace panel
         explicit Dashboard(const fungl::Font* font = nullptr);
 
         [[nodiscard]] auto buttons() const -> const Buttons&;
+        [[nodiscard]] auto controls() -> fungl::ui::Controls&;
         [[nodiscard]] auto portal(fungl::scene::NodeId frame) const -> Portal;
         [[nodiscard]] auto control(const std::optional<fungl::ui::Target>& target) const -> PanelControl;
         [[nodiscard]] auto interaction() const -> fungl::ui::Interaction;

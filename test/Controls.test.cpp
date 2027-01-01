@@ -146,9 +146,15 @@ UNIT_TEST(Controls, OnlyDamageRumblesTheSteeringPad)
     player.key(Key::A);
     player.pad({.type = ButtonPressed, .device = First, .button = Button::South});
     EXPECT_FALSE(player.controls.rumbleTarget(hit));
+    player.key(Key::A, fungl::EventKeyboard::Type::Released);
 
     player.pad({.type = AxisMoved, .device = First, .axis = Axis::LeftY, .value = 1});
+    player.pad({.type = ButtonPressed, .device = Second, .button = Button::Start});
     player.pad({.type = ButtonPressed, .device = Second, .button = Button::RightShoulder});
+    const auto actions = player.read();
+    EXPECT_TRUE(actions.pause);
+    EXPECT_TRUE(actions.effectsVolume);
+    EXPECT_EQ(actions.move, (fungl::Point{.y = 1}));
     EXPECT_FALSE(player.controls.rumbleTarget({}));
     EXPECT_FALSE(player.controls.rumbleTarget({.pickups = 1}));
     EXPECT_EQ(player.controls.rumbleTarget(hit), First);
@@ -162,6 +168,9 @@ UNIT_TEST(Controls, OnlyDamageRumblesTheSteeringPad)
     EXPECT_EQ(player.controls.rumbleTarget(hit), Second);
     player.pad({.type = Disconnected, .device = Second});
     EXPECT_FALSE(player.controls.rumbleTarget(hit));
+    EXPECT_EQ(player.read().move, fungl::Point{});
+    player.key(Key::A);
+    EXPECT_EQ(player.read().move, (fungl::Point{.x = -1}));
 }
 
 UNIT_TEST(Controls, DisconnectAndRemapClearOnlyTheAffectedPad)

@@ -3,6 +3,7 @@ import fungl;
 import fungl.scene;
 import fungl.ui;
 
+#include "../accessibility/Bridge.h"
 #include "Artwork.h"
 #include "Painter.h"
 #include "PngDialog.h"
@@ -55,7 +56,7 @@ namespace
     }
 
     [[nodiscard]] auto HandleEvent(const fungl::Event& event, fungl::Window& window, Toolbar& toolbar, ui::Controls& controls, Painter& painter,
-                                   ui::View& view) -> std::expected<void, fungl::Error>
+                                   ui::View& view, accessibility::Bridge& bridge) -> std::expected<void, fungl::Error>
     {
         const auto reply = toolbar.route(controls, painter, event, view);
 
@@ -63,6 +64,8 @@ namespace
         {
             return std::unexpected{reply.error()};
         }
+
+        bridge.leave(reply->tabExit);
 
         if (reply->handled)
         {
@@ -107,8 +110,8 @@ namespace
         return {};
     }
 
-    [[nodiscard]] auto SyncToolbar(const Toolbar& toolbar, ui::Controls& controls, const Painter& painter, const ui::View& view)
-        -> std::expected<void, fungl::Error>
+    [[nodiscard]] auto SyncToolbar(const Toolbar& toolbar, ui::Controls& controls, const Painter& painter, const ui::View& view,
+                                   accessibility::Bridge& bridge) -> std::expected<void, fungl::Error>
     {
         if (auto refreshed = toolbar.refresh(controls, painter); !refreshed)
         {
@@ -132,7 +135,7 @@ namespace
             std::cerr << failure.name << " failed to paint. " << failure.error.message << '\n';
         }
 
-        return {};
+        return bridge.publish(view);
     }
 }
 
@@ -160,7 +163,7 @@ try
         return 1;
     }
 
-    auto window = fungl::Window::create({.enableScreenshots = true});
+    auto window = fungl::Window::create({.title = "Pixel Painter", .enableScreenshots = true});
 
     if (!window)
     {
@@ -182,10 +185,32 @@ try
         return 1;
     }
 
-    window->handleEvent([&](const fungl::Event& event) { return HandleEvent(event, *window, *toolbar, controls, painter, *view); });
+    accessibility::Bridge bridge{controls};
+
+    if (auto attached = bridge.attach(*window); !attached)
+    {
+        std::cerr << attached.error().message << '\n';
+        return 1;
+    }
+
+    painter.announce = [&](const std::string& message) { bridge.announce(message); };
+    window->handleEvent([&](const fungl::Event& event) { return HandleEvent(event, *window, *toolbar, controls, painter, *view, bridge); });
 
     while (window->isOpen())
     {
+        const auto dispatched = bridge.dispatch(*view,
+                                                [&](const ui::Reply& reply)
+                                                {
+                                                    toolbar->apply(reply, painter);
+                                                    return toolbar->refresh(controls, painter);
+                                                });
+
+        if (!dispatched)
+        {
+            std::cerr << dispatched.error().message << '\n';
+            return 1;
+        }
+
         // The canvas and preview share one texture.
         files.update(painter);
         auto uploaded = painter.upload();
@@ -201,7 +226,7 @@ try
         // A window without an area has no surface to present. Wait for the next resize.
         if (Toolbar::hasArea(*view))
         {
-            if (auto synced = SyncToolbar(*toolbar, controls, painter, *view); !synced)
+            if (auto synced = SyncToolbar(*toolbar, controls, painter, *view, bridge); !synced)
             {
                 std::cerr << synced.error().message << '\n';
                 return 1;

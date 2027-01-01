@@ -42,6 +42,10 @@ if(VCPKG_TARGET_IS_LINUX)
 endif()
 
 set(platform_patches "")
+if(VCPKG_TARGET_IS_OSX OR VCPKG_TARGET_IS_EMSCRIPTEN)
+    # A held launch key must not resume a flight after the window regains focus.
+    list(APPEND platform_patches fix-key-repeat-after-focus.patch)
+endif()
 if(VCPKG_TARGET_IS_WINDOWS AND NOT VCPKG_TARGET_IS_UWP)
     # Pace live redraws at the display refresh rate. Use Aspire's D3D12 stretch
     # mode for left- and top-edge drags and reuse unscaled buffers for other edges.

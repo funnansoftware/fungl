@@ -400,6 +400,91 @@ UNIT_TEST_F(UiControls, ProducesOwnedAccessibilityNodesInTreeOrderWithDisabledAn
     EXPECT_TRUE(std::empty(*remaining));
 }
 
+UNIT_TEST_F(UiControls, RechecksAccessibilityRequestsAfterAncestorChangesAndRemoval)
+{
+    const auto toolbar = controls.add(controls.root(), ui::Group{});
+    ASSERT_TRUE(toolbar);
+    const auto tile = controls.add(*toolbar, ui::Toggle{.text = "T", .name = "Tile preview"});
+    ASSERT_TRUE(tile);
+    ASSERT_TRUE(controls.arrange(*tile, Box));
+    const auto snapshot = controls.accessibility(view);
+    ASSERT_TRUE(snapshot);
+    ASSERT_EQ(std::size(*snapshot), 1UZ);
+    const auto target = snapshot->front().target;
+    ASSERT_EQ(controls.focus(target, view), true);
+    const auto action = controls.activate(target, view);
+    ASSERT_TRUE(action);
+    EXPECT_EQ(action->toggled(*tile), true);
+
+    const auto expectBlocked = [&]
+    {
+        EXPECT_EQ(controls.focus(target, view), false);
+        const auto reply = controls.activate(target, view);
+        ASSERT_TRUE(reply);
+        EXPECT_FALSE(reply->handled || reply->action);
+    };
+    ASSERT_TRUE(controls.setText(*tile, "TILE"));
+    ASSERT_TRUE(controls.setEnabled(*toolbar, false));
+    expectBlocked();
+    const auto disabled = controls.accessibility(view);
+    ASSERT_TRUE(disabled);
+    ASSERT_EQ(std::size(*disabled), 1UZ);
+    const auto& node = disabled->front();
+    EXPECT_EQ(node.target, target);
+    EXPECT_EQ(node.name, "Tile preview");
+    EXPECT_EQ(node.role, ui::Role::ToggleButton);
+    EXPECT_TRUE(node.state.test(ui::AccessibleState::Disabled));
+    EXPECT_TRUE(node.state.test(ui::AccessibleState::Checkable));
+    EXPECT_TRUE(node.state.test(ui::AccessibleState::Checked));
+    EXPECT_FALSE(node.state.test(ui::AccessibleState::Focused));
+
+    ASSERT_TRUE(controls.setEnabled(*toolbar, true));
+    ASSERT_TRUE(controls.setVisible(*toolbar, false));
+    expectBlocked();
+    const auto hidden = controls.accessibility(view);
+    ASSERT_TRUE(hidden);
+    EXPECT_TRUE(std::empty(*hidden));
+
+    ASSERT_TRUE(controls.remove(*toolbar));
+    const auto focus = controls.focus(target, view);
+    const auto activate = controls.activate(target, view);
+    ASSERT_FALSE(focus);
+    ASSERT_FALSE(activate);
+    EXPECT_EQ(focus.error().code, ErrorCode::InvalidControlId);
+    EXPECT_EQ(activate.error().code, ErrorCode::InvalidControlId);
+}
+
+UNIT_TEST_F(UiControls, ExposesALabelAboveAButtonWithoutInterceptingClicksAndHidesBothBehindADialog)
+{
+    const auto button = controls.add(controls.root(), ui::Button{.text = "Save"});
+    const auto label = controls.add(controls.root(), ui::Label{.text = "Unsaved changes"});
+    ASSERT_TRUE(button && label);
+    ASSERT_TRUE(controls.arrange(*button, Box));
+    constexpr Bounds badge{.left = 20, .top = 20, .right = 21, .bottom = 21};
+    ASSERT_TRUE(controls.arrange(*label, badge));
+    const auto nodes = controls.accessibility(view);
+    ASSERT_TRUE(nodes);
+    ASSERT_EQ(std::size(*nodes), 2UZ);
+    EXPECT_EQ((*nodes)[1].role, ui::Role::Label);
+    EXPECT_EQ((*nodes)[1].bounds, badge);
+    EXPECT_EQ((*nodes)[1].name, "Unsaved changes");
+    EXPECT_EQ(hit(20.5F, 20.5F), ui::Target{*button});
+    const auto activation = controls.activate((*nodes)[1].target, view);
+    ASSERT_FALSE(activation);
+    EXPECT_EQ(activation.error().code, ErrorCode::InvalidOperation);
+
+    const auto dialog = controls.add(controls.root(), ui::Panel{});
+    ASSERT_TRUE(dialog);
+    ASSERT_TRUE(controls.arrange(*dialog, Box));
+    const auto covered = controls.accessibility(view);
+    ASSERT_TRUE(covered);
+    EXPECT_TRUE(std::empty(*covered));
+    EXPECT_EQ(controls.focus(*button, view), false);
+    const auto delayed = controls.activate((*nodes)[0].target, view);
+    ASSERT_TRUE(delayed);
+    EXPECT_FALSE(delayed->handled || delayed->action);
+}
+
 UNIT_TEST_F(UiControls, DistinguishesNestedChildrenFromIndependentOverlays)
 {
     const auto row = controls.add(controls.root(), ui::Toggle{.text = "Archive"});

@@ -25,6 +25,19 @@ target_link_libraries(fungl-tests PRIVATE fungl::ui GTest::gtest_main fungl-test
 target_include_directories(fungl-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 fungl_stage_runtime(fungl-tests)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    target_sources(fungl-tests PRIVATE
+        CocoaTextInput.test.mm
+        EventKeyboardMac.test.mm
+    )
+    target_compile_options(fungl-tests PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
+    target_link_libraries(fungl-tests PRIVATE "-framework AppKit")
+    if(TARGET example_accessibility)
+        target_sources(fungl-tests PRIVATE accessibility/Mac.test.mm)
+        target_link_libraries(fungl-tests PRIVATE example_accessibility)
+    endif()
+endif()
+
 # Share one compiled application shader between rendering and allocation tests.
 include(fungl_shader)
 add_library(fungl-test-effect OBJECT support/Effect.cpp)
@@ -53,9 +66,11 @@ endif()
 
 if(EMSCRIPTEN)
     # The WebGPU tests run in a webview. Discover the unit tests separately in Node.js.
+    target_sources(fungl-tests PRIVATE ui/ControlsRendering.test.cpp)
     target_link_libraries(fungl-tests PRIVATE fungl::vector)
     add_subdirectory(vscode)
     add_executable(fungl-unit-tests "${CMAKE_CURRENT_BINARY_DIR}/TestFont.cpp")
+    target_compile_definitions(fungl-unit-tests PRIVATE FUNGL_NODE_TESTS)
     target_link_libraries(fungl-unit-tests PRIVATE fungl::assets fungl::ui fungl::audio fungl::vector GTest::gtest_main)
     target_include_directories(fungl-unit-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_options(fungl-unit-tests PRIVATE -sENVIRONMENT=node -sEXIT_RUNTIME=1)
@@ -96,12 +111,6 @@ else()
         target_link_libraries(fungl-tests PRIVATE fungl::scene fungl)
     endif()
     target_link_libraries(fungl-tests PRIVATE SDL3::SDL3)
-
-    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-        target_sources(fungl-tests PRIVATE CocoaTextInput.test.mm)
-        set_source_files_properties(CocoaTextInput.test.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
-        target_link_libraries(fungl-tests PRIVATE "-framework AppKit")
-    endif()
 
     if(NOT ANDROID)
         target_sources(fungl-tests PRIVATE PackagedAssets.test.cpp)
@@ -319,13 +328,17 @@ if(TARGET meteorcourier)
         ../example/meteorcourier/Simulation.cpp
     )
 
-    if(NOT EMSCRIPTEN)
+    target_sources(fungl-tests PRIVATE
+        Ship.test.cpp
+        ../example/meteorcourier/Artwork.cpp
+        ../example/meteorcourier/Ship.cpp
+    )
+    if(EMSCRIPTEN)
+        target_link_libraries(fungl-tests PRIVATE fungl::assets)
+    else()
         target_sources(fungl-tests PRIVATE
             Effects.test.cpp
-            Ship.test.cpp
-            ../example/meteorcourier/Artwork.cpp
             ../example/meteorcourier/Effects.cpp
-            ../example/meteorcourier/Ship.cpp
         )
     endif()
 endif()
@@ -346,18 +359,24 @@ if(TARGET pixelpainter OR TARGET texteditor)
 endif()
 
 if(TARGET pixelpainter)
-    target_sources(${discovery_target} PRIVATE
-        Layout.test.cpp
+    set(painter_model
         Painter.test.cpp
-        PngDialog.test.cpp
         ../example/pixelpainter/Artwork.cpp
         ../example/pixelpainter/Layout.cpp
         ../example/pixelpainter/Painter.cpp
-        ../example/pixelpainter/PngDialog.cpp
         ../example/pixelpainter/Toolbar.cpp
         ../example/pixelpainter/ToolbarInput.cpp
         ../example/pixelpainter/exportPng.cpp
     )
+    target_sources(${discovery_target} PRIVATE
+        Layout.test.cpp
+        PngDialog.test.cpp
+        ../example/pixelpainter/PngDialog.cpp
+        ${painter_model}
+    )
+    if(EMSCRIPTEN)
+        target_sources(fungl-tests PRIVATE ${painter_model})
+    endif()
 endif()
 
 if(TARGET pushtotalk AND NOT EMSCRIPTEN)

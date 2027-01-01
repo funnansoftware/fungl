@@ -41,9 +41,8 @@ Link `fungl::ui` to use [`Controls`](../src/ui/Controls.ixx) and
 [scoped edits](../src/ui/Update.ixx). [Instrument Panel](../example/instrumentpanel/Dashboard.cpp)
 shares a scene with the instruments. [Pixel Painter](../example/pixelpainter/Toolbar.cpp)
 keeps a separate toolbar scene and [routes input](../example/pixelpainter/ToolbarInput.cpp)
-before passing events to the canvas. The registry exposes accessibility
-snapshots. Native and browser [platform adapters](#platform-integration)
-remain open work.
+before passing events to the canvas. Both examples publish accessibility
+snapshots through [AppKit and browser adapters](#platform-integration).
 
 The control tree governs lifetime, inherited
 properties, Tab order and accessibility. Ordinary children follow their
@@ -2451,24 +2450,82 @@ snapshot, redrawing or expiring the visible status must never repeat it.
 
 ### Platform integration
 
-The snapshots need platform adapters.
+The [example bridge](../example/accessibility/Bridge.cpp) associates each
+`Target` with a stable ID for the lifetime of the example. It publishes
+changes in the snapshot or window size. Platform requests wake the event
+loop, even when the simulation is paused. The loop checks the target
+against the current view before moving focus or applying an action.
+Applications using `fungl.ui` supply their own host integration.
 
-- **Native window.** Platform accessibility APIs attach to a window, and
-  [`RenderWindow`](../src/RenderWindow.ixx) doesn't expose a native handle.
-  Build the bridge inside `fungl` or add a hook for it. Decide this
-  before freezing the snapshot types.
-- **Browser.** A canvas has no accessible children. The bridge needs matching
-  DOM elements that forward focus and activation.
-- **Leaving the canvas.** Set `TabPolicy::Leave` for an embedded canvas.
-  The host must let the browser advance focus or explicitly transfer it
-  to the next or previous page element if the event has already been
-  consumed. Returning an unhandled reply inside fungl alone cannot do
-  that. Check both directions and re-entry.
-- **Change notifications.** Map snapshot changes and explicit announcements
-  to the platform's notifications. Verify each save result is spoken once.
+- **macOS.** The [AppKit adapter](../example/accessibility/Mac.mm) attaches
+  a view to the borrowed window from [`Window::cocoaWindow()`](../src/RenderWindow.ixx).
+  It maps clipped bounds to screen coordinates and reports changes to
+  layout, names, values and focus. Toggles appear as checkboxes. Tab wraps.
+- **Browser.** The [page](../example/accessibility/shell.html.in) provides
+  one canvas and links before and after it. The [DOM adapter](../example/accessibility/Controls.js)
+  mirrors the exposed controls, using pressed buttons for toggles and
+  radio buttons for radio choices. Pointer events still reach the canvas.
+  With `TabPolicy::Leave`, the host follows `Reply::tabExit` to focus a
+  page link. Reversing direction enters at the corresponding end.
+- **Export results.** Pixel Painter sends one explicit announcement per
+  completion. AppKit uses a high-priority announcement and Chrome uses
+  `document.ariaNotify`. Browsers without that method get a live log.
 
-Don't claim accessibility support until these are done and a screen reader
-walkthrough passes.
+### Desktop and browser verification
+
+The [shared controls review](roadmap.md#2-ui-and-layout) used macOS 26.5.1
+on Apple silicon with Metal and Chrome 159.0.8154.113 with WebGPU. The
+existing snapshot fields covered both adapters. Keep the stable target
+and parent, role, name, state flags and clipped bounds. Keep focus
+separate from activation. Choosing the selected swatch again can return
+to Pencil, while a setter that refreshes selection stays silent.
+
+| Check | Result |
+| --- | --- |
+| Instrument Panel in AppKit and Chrome | Focus and activation worked with the panel paused. Raising the flight display removed covered range buttons. Shift+Tab from the covered **80** position reached **Reset**. Tiling restored the buttons. |
+| Pixel Painter in AppKit and Chrome | Swatches exposed names and radio selection. **Undo** kept its name when labeled **Z**. Clearing the artwork enabled Undo. Reselecting Red from Eraser restored Pencil. |
+| Browser keyboard | Tab and Shift+Tab left and re-entered the canvas with several stops, one stop (45 × 22) and no stops (22 × 12). Tab during a portal drag stayed in the canvas. Returning to a paused tab preserved focus. |
+| Live VoiceOver in Pixel Painter | On both hosts, VoiceOver read control names, roles and selection. Two deliberately failed saves produced two spoken “PNG export failed” messages. Redrawing added none. The name and focus stayed on **Export PNG**. |
+
+The native walkthrough drove the running examples through AppKit. The
+browser walkthrough used the built pages in Chrome. The overlap checks
+used platform accessibility trees and input. The spoken walkthrough
+covered Pixel Painter. These checks cover the example controls only.
+The drawing grid and instruments have no equivalent screen reader
+interaction. Other native systems, browsers, readers and the live log
+fallback still need separate checks.
+
+After [configuring the builds](roadmap.md#resume-on-another-machine), run
+the following from the repository root. The WebGPU suite uses the
+project's VS Code webview. The [Chrome check](../test/accessibility/browser.mjs)
+uses a temporary profile, a loopback server and the browser accessibility
+tree. It forces two download failures and counts notifications, then
+checks the PNG headers and dimensions of two successful downloads on
+disk. Repeat the [screen reader check](#preserve-existing-behavior) to
+verify speech.
+
+```sh
+cmake --build --preset arm64-macos-clang-debug --target examples fungl-tests fungl-allocation-tests
+ctest --preset arm64-macos-clang-debug-unit --output-on-failure
+SDL_GPU_DRIVER=metal ctest --preset arm64-macos-clang-debug-gpu --output-on-failure
+
+source ./emsdk/emsdk_env.sh
+cmake --build --preset arm64-macos-emcc-release --target instrumentpanel pixelpainter fungl-tests fungl-unit-tests
+ctest --preset arm64-macos-emcc-release-unit --output-on-failure
+ctest --preset arm64-macos-emcc-release-gpu --output-on-failure -V
+node test/accessibility/browser.mjs build/arm64-macos-emcc-release/example \
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+```
+
+All 519 native unit checks, 327 native GPU suite checks, 454 Node checks
+and 56 webview cases passed. The [AppKit test](../test/accessibility/Mac.test.mm)
+checks screen bounds, hit testing, focus and stale requests. The
+[control](../test/ui/ControlsRendering.test.cpp), [panel](../test/InstrumentPanelRendering.test.cpp)
+and [painter](../test/Painter.test.cpp) rendering tests compare captured
+pixels on the same backend and probe focus, captions and control states.
+Fresh and restored frames must match exactly. The panel's color probes
+allow one level of variation per RGB channel and require exact alpha.
+The tests keep reference images in memory and require no stored goldens.
 
 ## Usage examples
 
@@ -2743,6 +2800,10 @@ application supplies **one outer box**. Nested rows and columns
 place every control. The ink selector supplies its own six-column grid.
 [Pixel Painter's layout](../example/pixelpainter/Layout.cpp) uses the
 resulting canvas and preview boxes for drawing and hit testing.
+
+The diagram and snippets omit the two file pickers. In the
+[working toolbar](../example/pixelpainter/Toolbar.cpp), **Open PNG** and
+**Save PNG as** come before **Undo** in the command row.
 
 ```text
 controls.root()                     Manual placement in the UI scene
@@ -3361,8 +3422,8 @@ the model and refresh the control without invoking the shortcut again.
   wrappers in application code for now.
 - Verify [font sizing](#font-sizing) with loaded and bitmap fonts before
   committing to new `Font` or `DrawList` methods.
-- Verify [focus transfer and notifications](#platform-integration) in
-  both native and browser adapters. Test entry and exit with one stop.
+- Repeat [focus transfer and notification checks](#desktop-and-browser-verification)
+  for each new host, including entry and exit with one stop.
 - Try equal grid tracks and automatic placement in both applications
   before considering explicit cell coordinates, spans or variable track
   sizes. Check whether fixed dimensions suffice for a square canvas.
@@ -3384,10 +3445,10 @@ See the [registry](../test/ui/Controls.test.cpp),
 [layout](../test/ui/ControlLayout.test.cpp), [input](../test/ui/ControlsInput.test.cpp),
 [painting](../test/ui/ControlsRendering.test.cpp) and [scoped update](../test/Update.test.cpp)
 tests alongside the [Instrument Panel](../test/PanelInput.test.cpp) and
-[Pixel Painter](../test/Painter.test.cpp) tests. The checklist below
-includes further verification. Leave
-[roadmap step 4](roadmap.md#2-ui-and-layout) open through API review and
-the native and browser walkthroughs.
+[Pixel Painter](../test/Painter.test.cpp) tests. The [desktop and browser
+verification](#desktop-and-browser-verification) records the API review
+and walkthroughs for [roadmap step 4](roadmap.md#2-ui-and-layout). Use the
+checklist below for regressions, additional platforms and profiling.
 
 ### Migration order
 

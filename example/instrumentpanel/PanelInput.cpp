@@ -18,6 +18,17 @@ namespace panel
         }
     }
 
+    auto InstrumentPanel::controls() -> fungl::ui::Controls&
+    {
+        return dashboard_.controls();
+    }
+
+    auto InstrumentPanel::apply(const fungl::ui::Reply& reply, fungl::Size size) -> std::expected<void, fungl::Error>
+    {
+        apply(reply);
+        return dashboard_.refresh(size, *this);
+    }
+
     auto InstrumentPanel::apply(const fungl::ui::Reply& reply) -> void
     {
         const auto& buttons = dashboard_.buttons();
@@ -122,7 +133,7 @@ namespace panel
         return false;
     }
 
-    auto InstrumentPanel::input(const fungl::Event& event, fungl::Size size) -> std::expected<void, fungl::Error>
+    auto InstrumentPanel::input(const fungl::Event& event, fungl::Size size, fungl::ui::TabExit* exit) -> std::expected<void, fungl::Error>
     {
         if (const auto* window = std::get_if<fungl::EventWindow>(&event))
         {
@@ -165,7 +176,12 @@ namespace panel
             return std::unexpected{std::move(reply.error())};
         }
 
-        if (reply->handled && !reply->action)
+        if (exit != nullptr)
+        {
+            *exit = reply->tabExit;
+        }
+
+        if (reply->tabExit != fungl::ui::TabExit::None || (reply->handled && !reply->action))
         {
             return {};
         }

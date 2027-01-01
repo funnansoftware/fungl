@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>@example_title@</title>
+    <style>
+        body { margin: 0; background: #060c14; }
+        canvas { display: block; width: 100vw; height: 100dvh; touch-action: none; outline: none; }
+        canvas:target:focus-visible { outline: 2px solid white; outline-offset: -2px; }
+        a { position: fixed; top: 0; left: 0; transform: translateY(-120%); padding: 1em; background: white; color: #163a7f; }
+        a:focus { transform: none; outline: 2px solid currentcolor; outline-offset: -4px; }
+        #controls, #results { position: fixed; inset: 0; opacity: 0; pointer-events: none; overflow: hidden; }
+        #controls * { position: fixed; overflow: hidden; padding: 0; border: 0; }
+    </style>
+</head>
+<body>
+    <a id="before" href="#after">Skip @example_title@ controls</a>
+    <canvas id="canvas" tabindex="0" aria-label="@canvas_label@" oncontextmenu="event.preventDefault()"></canvas>
+    <div id="controls"></div>
+    <div id="results" role="log" aria-live="assertive" aria-relevant="additions"></div>
+    <a id="after" href="#canvas">Return to @example_title@</a>
+    <script>
+        var Module = { canvas: document.getElementById('canvas') };
+        Module.canvas.focus();
+    </script>
+    {{{ SCRIPT }}}
+</body>
+</html>

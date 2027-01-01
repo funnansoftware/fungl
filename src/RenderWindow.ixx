@@ -45,6 +45,10 @@ export namespace fungl
 
         using RenderTarget::isOpen;
         auto close() noexcept -> void;
+#ifdef __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__
+        // Borrow the NSWindow on the main thread until close. Null for a closed window.
+        [[nodiscard]] auto cocoaWindow() const noexcept -> void*;
+#endif
         [[nodiscard]] auto size() const -> std::expected<Size, Error> override;
         // Pixels per window unit. Zero for a closed window.
         [[nodiscard]] auto pixelDensity() const -> std::expected<float, Error>;

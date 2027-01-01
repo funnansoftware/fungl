@@ -308,6 +308,19 @@ namespace fungl
         }
     }
 
+#ifdef SDL_PLATFORM_MACOS
+    auto RenderWindow::cocoaWindow() const noexcept -> void*
+    {
+        if (!isOpen())
+        {
+            return nullptr;
+        }
+
+        const auto properties = SDL_GetWindowProperties(windowSurface()->window.get());
+        return SDL_GetPointerProperty(properties, SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr);
+    }
+#endif
+
     auto RenderWindow::size() const -> std::expected<Size, Error>
     {
         if (!isOpen())
