@@ -1,0 +1,27 @@
+--- a/src/video/cocoa/SDL_cocoakeyboard.m
++++ b/src/video/cocoa/SDL_cocoakeyboard.m
+@@ -613,4 +613,9 @@
+             }
+         } else if (SDL_GetKeyboardFocus()) {
++            // Focus loss cleared SDL's held keys. Do not turn an OS repeat
++            // into a new command before the next real key-down.
++            if ([event isARepeat] && code != SDL_SCANCODE_UNKNOWN && !SDL_GetKeyboardState(NULL)[code]) {
++                break;
++            }
+             SDL_SendKeyboardKey(Cocoa_GetEventTimestamp([event timestamp]), SDL_DEFAULT_KEYBOARD_ID, scancode, code, true);
+         }
+--- a/src/video/emscripten/SDL_emscriptenevents.c
++++ b/src/video/emscripten/SDL_emscriptenevents.c
+@@ -451,4 +451,12 @@
+     }
+
++    // Ignore a held key repeating after blur cleared the SDL state.
++    // Keep text entry and ordinary repeats on their existing paths.
++    if (eventType == EMSCRIPTEN_EVENT_KEYDOWN && keyEvent->repeat &&
++        scancode > SDL_SCANCODE_UNKNOWN && scancode < SDL_SCANCODE_COUNT &&
++        !SDL_GetKeyboardState(NULL)[scancode] && !SDL_TextInputActive(window_data->window)) {
++        return true;
++    }
++
+     if (keycode != SDLK_UNKNOWN) {
+         prevent_default = SDL_SendKeyboardKeyAndKeycode(0, SDL_DEFAULT_KEYBOARD_ID, 0, scancode, keycode, (eventType == EMSCRIPTEN_EVENT_KEYDOWN));

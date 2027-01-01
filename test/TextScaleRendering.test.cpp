@@ -53,6 +53,74 @@ GPU_TEST(TextScaleRendering, MatchesFreshFontPixelsAcrossDensityChangesAndBack)
     }
 }
 
+GPU_TEST(TextScaleRendering, RetainedFlightNumberAndBearingMatchFreshPixelsThroughResizeAndDensityChanges)
+{
+    constexpr float points = 16;
+    constexpr fungl::Size logical{.width = 120, .height = 16};
+    constexpr std::array frames{
+        std::tuple{fungl::Size{.width = 144, .height = 32}, 1.0F, "045"}, std::tuple{fungl::Size{.width = 200, .height = 50}, 1.25F, "045"},
+        std::tuple{fungl::Size{.width = 270, .height = 72}, 1.5F, "128"}, std::tuple{fungl::Size{.width = 288, .height = 64}, 2.0F, "296"},
+        std::tuple{fungl::Size{.width = 144, .height = 32}, 1.0F, "045"},
+    };
+    const auto font = fungl::Font::create(test::FontData(), points);
+    ASSERT_TRUE(font) << font.error().message;
+    fungl::Text label{*font};
+    fungl::RenderList readout;
+    const auto id = readout.add(label);
+
+    for (const auto& [size, density, bearing] : frames)
+    {
+        SCOPED_TRACE(density);
+        auto target = fungl::RenderTexture::create(size);
+        ASSERT_TRUE(target) << target.error().message;
+        label.text = std::format("BA704 {}\xC2\xB0", bearing);
+        label.rasterScale = density;
+        EXPECT_EQ(label.size(), logical);
+        ASSERT_TRUE(readout.update(id, label));
+
+        // Keep the readout four window units from the bottom right of each framebuffer.
+        constexpr float inset = 4;
+        const fungl::Point origin{.x = static_cast<float>(size.width) - ((logical.width + inset) * density),
+                                  .y = static_cast<float>(size.height) - ((logical.height + inset) * density)};
+        const auto placement = fungl::Transform2D::translation(origin) * fungl::Transform2D::scaling(density, density);
+        ASSERT_TRUE(readout.setTransform(id, placement));
+        const auto actual = Capture(*target, readout);
+        ASSERT_TRUE(actual) << actual.error().message;
+        ASSERT_EQ(actual->size(), size);
+
+        const auto direct = fungl::Font::create(test::FontData(), points * density);
+        ASSERT_TRUE(direct) << direct.error().message;
+        fungl::Text reference{*direct};
+        reference.text = label.text;
+        reference.position = origin;
+        const auto expected = Capture(*target, reference);
+        ASSERT_TRUE(expected) << expected.error().message;
+        ASSERT_EQ(expected->size(), size);
+
+        // A degree mark has ink only in the upper half of the final cell.
+        // A missing-glyph box would also light up the bottom half.
+        constexpr float advance = 12;
+        const auto left = static_cast<int>(origin.x + ((logical.width - advance) * density));
+        const auto middle = static_cast<int>(origin.y + (points * density / 2));
+        int degreeInk{};
+
+        for (const auto& [i, a, b] : std::views::zip(std::views::iota(0UZ), actual->pixels(), expected->pixels()))
+        {
+            const auto x = static_cast<int>(i % static_cast<std::size_t>(size.width));
+            const auto y = static_cast<int>(i / static_cast<std::size_t>(size.width));
+            ASSERT_EQ(a, b) << x << ", " << y;
+
+            if (x >= left && a.r != 0)
+            {
+                ASSERT_LT(y, middle);
+                ++degreeInk;
+            }
+        }
+
+        EXPECT_GT(degreeInk, 0);
+    }
+}
+
 GPU_TEST(TextScaleRendering, MovesRetainedTextAcrossTheRadarRimAtDoubleScale)
 {
     constexpr fungl::Size size{.width = 160, .height = 96};

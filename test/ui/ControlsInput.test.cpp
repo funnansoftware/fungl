@@ -358,6 +358,44 @@ UNIT_TEST_F(ControlsInput, WindowEventsBypassInvalidPlacementAndCancelRestoratio
     EXPECT_FALSE(closed->handled);
 }
 
+UNIT_TEST_F(ControlsInput, RestoresOnlyExposedFocusAndKeepsTheTabPositionAfterAnOverlayAppears)
+{
+    const auto save = controls.add(controls.root(), ui::Button{.text = "Save"});
+    const auto undo = controls.add(controls.root(), ui::Button{.text = "Undo"});
+    const auto redo = controls.add(controls.root(), ui::Button{.text = "Redo"});
+    ASSERT_TRUE(save && undo && redo);
+    ASSERT_TRUE(controls.arrange(*save, First));
+    ASSERT_TRUE(controls.arrange(*undo, Second));
+    ASSERT_TRUE(controls.arrange(*redo, Third));
+    controls.setTabPolicy(ui::TabPolicy::Leave);
+    tab(*save);
+    tab(*undo);
+    ASSERT_TRUE(send(Keyboard{.key = Key::Enter}).handled);
+    EXPECT_FALSE(send(Window{Window::Type::LostFocus}).handled);
+    EXPECT_FALSE(send(Window{Window::Type::Focused}).handled);
+    const auto restored = controls.accessibility(view);
+    ASSERT_TRUE(restored);
+    ASSERT_EQ(std::size(*restored), 3UZ);
+    EXPECT_TRUE((*restored)[1].state.test(ui::AccessibleState::Focused));
+    EXPECT_FALSE(controls.interaction().pressed);
+    const auto release = send(Keyboard{.type = Keyboard::Type::Released, .key = Key::Enter});
+    EXPECT_FALSE(release.handled || release.action);
+
+    EXPECT_FALSE(send(Window{Window::Type::LostFocus}).handled);
+    const auto overlay = controls.add(controls.root(), ui::Panel{});
+    ASSERT_TRUE(overlay);
+    ASSERT_TRUE(controls.arrange(*overlay, Second));
+    EXPECT_FALSE(send(Window{Window::Type::Focused}).handled);
+    const auto covered = controls.accessibility(view);
+    ASSERT_TRUE(covered);
+    ASSERT_EQ(std::size(*covered), 2UZ);
+    EXPECT_FALSE(controls.interaction().focused);
+    tab(*redo);
+    exitTab(ui::TabExit::Forward);
+    ASSERT_TRUE(controls.remove(*overlay));
+    tab(*save);
+}
+
 UNIT_TEST_F(ControlsInput, MovingAndNestingGuardsReleasesRoutingOnlyAfterTheLastOwner)
 {
     const auto button = controls.add(controls.root(), ui::Button{.text = "Save"});

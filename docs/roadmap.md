@@ -1,10 +1,8 @@
 # fungl development roadmap
 
-**Current priority** — Verify [UI and layout](#2-ui-and-layout) on desktop
-and in the browser. [Instrument Panel](../example/README.md#instrument-panel)
-and [Pixel Painter](../example/README.md#pixel-painter) now use
-[`fungl.ui`](ui-controls.md). Native and browser accessibility bridges
-and screen reader walkthroughs are still pending.
+**Current priority** — Finish [game readiness](#3-game-readiness) on the
+remaining devices and graphics backends. The [macOS and Chrome checks](#repeat-the-game-checks)
+cover the game loop, audio, keyboard focus, simulated controllers and touch.
 
 **Hardware checks** — Move the paused panel between displays with different
 pixel densities. Check the [restored layout](../example/README.md#reopen-a-saved-layout)
@@ -16,8 +14,8 @@ and [candidate placement](#text-composition-and-caret-placement) with a real IME
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
-| [2. UI and layout](#2-ui-and-layout) | Platform accessibility and input verification | Instrument Panel and Pixel Painter |
-| [3. Game readiness](#3-game-readiness) | Rendering, hardware and browser checks | Instrument Panel, Push to Talk, Meteor Courier, Pixel Painter and Scene Editor |
+| [2. UI and layout](#2-ui-and-layout) | Complete on macOS and Chrome | Instrument Panel and Pixel Painter |
+| [3. Game readiness](#3-game-readiness) | Mixed-density displays, Direct3D 12 and Vulkan text, physical controls and audio devices | Instrument Panel, Push to Talk, Meteor Courier and Scene Editor |
 | [4. Application readiness](#4-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
 | [5. Ecosystem and release](#5-ecosystem-and-release) | Integration, packaging, API docs and platform validation | Standalone consumers |
 
@@ -156,20 +154,60 @@ radar data and saved layout format in the example.
    Tests cover [overlap and focus loss](../test/PanelInput.test.cpp),
    [clipped scene picks](../test/Scene.test.cpp) and
    [focus and press feedback](../test/InstrumentPanelRendering.test.cpp).
-4. [ ] **Verify shared controls.** The [public API](ui-controls.md#public-api)
+4. [x] **Verify shared controls.** The [public API](ui-controls.md#public-api)
    supports [scoped scene and UI updates](scene-graph.md#scoped-updates),
    layout, styling, input routing and accessibility snapshots.
    [Instrument Panel](../example/instrumentpanel/Dashboard.cpp) and
    [Pixel Painter](../example/pixelpainter/Toolbar.cpp) use these controls.
-   Finish the [prototype checks](ui-controls.md#prototype-checks), including
-   API review, native and browser focus transfer, accessibility adapters
-   and a screen reader walkthrough.
+   The [API review and walkthroughs](ui-controls.md#desktop-and-browser-verification)
+   covered focus transfer, activation and overlapping portals with the
+   AppKit and browser adapters. VoiceOver read Pixel Painter's controls
+   and announced each failed export once on both platforms.
 
 Add scrolling, text fields, menus and dialogs as examples need them.
 Use the [existing rendering and input checks](#instrument-rendering-and-layout)
 to catch changes in the panel's appearance or behavior.
 
 ## 3. Game readiness
+
+### Repeat the game checks
+
+The local run used Apple silicon, macOS 26.5.1, Metal and Chrome
+159.0.8154.113 with hardware WebGPU. All 521 native unit tests, 329
+distinct native GPU suite checks, 455 Node tests and 59 webview cases
+passed. The Chrome game checks passed in three fresh profiles.
+Run from the repository root after
+[setting up the toolchains](#resume-on-another-machine). Reconfigure both
+presets to pick up changes to the pinned SDL overlay.
+
+```sh
+cmake --preset arm64-macos-clang-debug
+cmake --build --preset arm64-macos-clang-debug --target examples fungl-tests fungl-allocation-tests
+ctest --preset arm64-macos-clang-debug-unit --output-on-failure
+SDL_GPU_DRIVER=metal ctest --preset arm64-macos-clang-debug-gpu --output-on-failure
+
+source ./emsdk/emsdk_env.sh
+cmake --preset arm64-macos-emcc-release
+cmake --build --preset arm64-macos-emcc-release --target meteorcourier sceneeditor pushtotalk \
+  instrumentpanel pixelpainter fungl-tests fungl-unit-tests
+ctest --preset arm64-macos-emcc-release-unit --output-on-failure
+ctest --preset arm64-macos-emcc-release-gpu --output-on-failure -V
+node test/browser/game.mjs build/arm64-macos-emcc-release/example \
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+```
+
+The [browser runner](../test/browser/chrome.mjs) uses Node built-ins, a
+loopback server and a temporary Chrome profile. It mutes playback, uses a
+fake microphone and opens a fresh tab for each [game check](../test/browser/game.mjs).
+It checks Web Audio samples before muting and measures rendered pixels in
+memory. Retained labels must match a fresh same-backend render exactly.
+The paused game must give identical screenshots. The editor allows three
+pixels of variation in selection position and size after a gesture.
+No stored golden images are needed.
+
+The speaker, built-in microphone and simulated default output switch
+below were separate local runs. The automated checks require no personal
+files, audio devices, controllers or touchscreens.
 
 ### Instrument rendering and layout
 
@@ -228,12 +266,18 @@ features needed for [UI and layout](#2-ui-and-layout).
      of [text layout](#text-layout-and-editing). Compare [rendered labels](../test/TextScaleRendering.test.cpp)
      with fonts drawn directly at 1.25×, 1.5×, 2× and back at 1× on Metal
      and WebGPU. Move retained text across a circular radar mask.
-   - [ ] Move a window between displays, refresh retained labels after a
-     density change and check small digits, bearings and the degree symbol
-     during resizing. Check Direct3D 12 and Vulkan as well.
-   - [ ] If labels need continuous zoom or rotation, compare multi-channel
-     signed distance fields (MSDF) with coverage masks. Check sharp corners,
-     small numerals, atlas memory and the cost of changing labels.
+   - [x] [Resize a retained flight readout](../test/TextScaleRendering.test.cpp)
+     at 1×, 1.25×, 1.5×, 2× and back at 1× on Metal and WebGPU. The
+     flight number, changing bearings and degree mark matched a fresh font
+     at each physical size. The logical extent stayed at 120 × 16.
+   - [ ] Run that comparison on Direct3D 12 and Vulkan. Move the paused
+     panel between real displays of different densities and inspect the
+     small labels during resize and after restoring a layout.
+   - **Conditional** — The [radar](../example/instrumentpanel/Radar.cpp)
+     keeps labels upright at a fixed size during range changes. If they
+     need continuous zoom or rotation, compare multi-channel signed distance
+     fields (MSDF) with coverage masks for sharp corners, small numerals,
+     atlas memory and update cost.
 6. [x] **[Instrument Panel example](../example/README.md#instrument-panel).**
    The radar and primary flight display sit side by side or stack vertically.
    Each has a [viewport, camera and smooth edges](../example/instrumentpanel/PanelLayout.cpp).
@@ -269,17 +313,24 @@ features needed for [UI and layout](#2-ui-and-layout).
   without audio hardware.
 - [x] Play [Meteor Courier's effects](../example/meteorcourier/Effects.cpp)
   once per pickup or damaging collision. Stop them on pause and restart.
-- [ ] Check two rapid pickups, pause, focus loss and restart on speakers
-  or headphones. Check browser playback after the first user interaction.
+- [x] Exercise two rapid pickups, pause, focus loss and restart on the
+  Mac's built-in speakers. A separate SDL disk output check matched both
+  overlapping pickups against the generated samples at double gain.
+  In [Chrome](../test/browser/gamepad.mjs), the first Space press enabled
+  Web Audio. The first crystal produced a pickup sound without rumble.
 - [x] [Stream](https://github.com/funnansoftware/fungl/pull/27) longer [WAV tracks](../README.md#streaming-music) with bounded
   buffering, looping, pause, resume and separate music and effects volume.
   [Test](../test/Music.test.cpp) loop boundaries, resampling, recovery after
   a missed refill, end of stream, replacement and shutdown.
 - [x] Start music on launch in [Meteor Courier](../example/meteorcourier/Effects.cpp).
   Pause on focus loss, resume from the same position and restart on a new flight.
-- [ ] Switch the default output while streaming and check continuity on
-  speakers and headphones. In a browser, select a WAV with **B**, launch,
-  then check looping, pause, resume and independent **M** and **F** levels.
+- [x] In [Chrome](../test/browser/audio.mjs), select a WAV with **B** and
+  launch. The loop paused, resumed and changed volume independently of
+  effects with **M** and **F**. [Native tests](../test/Effects.test.cpp)
+  keep the same track across focus loss and both levels across a restart.
+- [ ] Switch between speakers and headphones while streaming. A process-local
+  SDL test switched between two file outputs without dropping or repeating
+  a sample. Physical output changes still need a listening check.
 
 #### Microphone capture
 
@@ -294,10 +345,16 @@ features needed for [UI and layout](#2-ui-and-layout).
   and [cancellation](../test/PushToTalk.test.cpp) with synthetic input.
 - [x] Document [sample ownership and voice chat integration](../README.md#microphone-capture).
   Keep encoding, transport and echo cancellation in the communications library.
-- [ ] Check permission prompts, refusal, latency and device changes with a
-  real microphone on desktop, Android and in a browser. Verify that playback
-  continues after denial or unplugging. In a browser, release **Space**
-  before granting access and confirm the microphone indicator turns off.
+- [x] Capture and replay through the Mac's built-in microphone and speakers.
+  With permission already granted, the first samples arrived after 77 ms
+  in one run. Push to Talk closed the input and replayed 0.94 seconds locally.
+- [x] Check [Chrome with a simulated microphone](../test/browser/audio.mjs).
+  Releasing **Space** before the grant reached SDL stopped the late track.
+  Playback worked after denial and a simulated disconnect. Reopening,
+  canceling and replaying also passed.
+- [ ] Check real permission prompts, refusal, input switching and unplugging
+  on desktop, Android and in a browser. Check the browser microphone indicator
+  after a late grant and measure real capture latency on Android and the web.
 
 ### Controls and animation
 
@@ -309,6 +366,10 @@ features needed for [UI and layout](#2-ui-and-layout).
   Keep persistence and player assignment in the application.
   [Tests](../test/Controls.test.cpp) cover simultaneous inputs, opposite
   directions, quick taps, drift, handoffs, remapping, focus and disconnects.
+- [x] Fly with two SDL virtual gamepads on macOS and [simulated pads in Chrome](../test/browser/gamepad.mjs).
+  The second pad paused and changed volume without taking over steering.
+  Both hosts reported names, controls, rumble support and disconnection.
+  Keyboard steering worked after disconnecting the pilot.
 - [ ] Check flight controls and volume with physical gamepads on desktop
   and in a browser. Verify that a second pad can pause without taking over
   steering, then unplug the steering pad while moving.
@@ -323,6 +384,10 @@ features needed for [UI and layout](#2-ui-and-layout).
   on a damaging collision. [Virtual gamepad tests](../test/EventGamepad.test.cpp)
   cover replacement, stopping, invalid requests, unsupported feedback, retry,
   stale IDs and unplugging during an effect.
+- [x] In Chrome, a damaging hit with effects at zero sent the simulated
+  pilot one pulse followed by a stop. The native example kept flying after
+  the virtual pilot disconnected during feedback and the second pad took
+  over without rumble support.
 - [ ] Check physical controllers on desktop and in a browser. Where the
   connection report shows rumble support, turn off audio and verify one
   pulse per lost heart on the steering pad. Pickups and shielded collisions
@@ -337,6 +402,11 @@ features needed for [UI and layout](#2-ui-and-layout).
   device overrides, remapping and windows that poll at different times.
   The focus tests passed on Direct3D 12 and Vulkan. Meteor Courier also
   built for WebAssembly and the unit tests passed in Node.js.
+- [x] Check focus changes with [AppKit key events](../test/EventKeyboardMac.test.mm)
+  and [Chrome tab switches](../test/browser/audio.mjs). Both required a
+  fresh keyboard direction. Held virtual D-pad input returned. A held
+  launch button or a [repeat after focus loss](../cmake/ports/sdl3/fix-key-repeat-after-focus.patch)
+  left the flight paused. Releasing while away kept steering neutral.
 - [ ] Try the [focus switch](../example/README.md#meteor-courier) with a
   physical gamepad and keyboard on desktop and in a browser. Check a
   direction held throughout, a release while away and a held launch button.
@@ -349,6 +419,9 @@ features needed for [UI and layout](#2-ui-and-layout).
   turn matched the reference frame pixel for pixel on Direct3D 12 and
   Vulkan. On WebGPU, the board stayed unchanged when a finger took over
   or the gesture was canceled.
+- [x] In [Chrome on WebGPU](../test/browser/scene.mjs), pick through a
+  transparent corner and drag off center. Emulated touches pinched 1.5×,
+  turned 90°, continued with one finger and stopped on focus loss.
 - [ ] Try the gestures on a physical touchscreen. Check that lifting one
   finger lets the other keep dragging and that switching away ends the gesture.
 - [x] **[Sprite animation](https://github.com/funnansoftware/fungl/pull/34).** [SpriteAnimation](../src/SpriteAnimation.ixx)
@@ -357,7 +430,9 @@ features needed for [UI and layout](#2-ui-and-layout).
   cover speed changes, large steps, looping, pause, completion and restart.
   [Meteor Courier](../example/meteorcourier/Ship.cpp) switches exhaust frames
   every 80 ms of simulation time. A [GPU test](../test/Ship.test.cpp) checks
-  the flame colors at the switch, at a repeated timestamp and at the loop boundary.
+  the flame colors at the switch, at a repeated timestamp and at the loop
+  boundary on Metal and WebGPU. After a tab switch the paused Chrome
+  frame stayed identical for 210 ms. Both exhaust colors returned on resume.
 
 ### Asset loading
 
@@ -370,6 +445,9 @@ features needed for [UI and layout](#2-ui-and-layout).
   The main thread [replaces the hull](../example/meteorcourier/Ship.cpp)
   only after decoding, validation and upload succeed. [Rendering tests](../test/Ship.test.cpp)
   check that the previous hull and exhaust survive a failed replacement.
+- [x] [Launch while the browser reads a ship](../test/browser/audio.mjs).
+  A short Space press now survives the read. The flight starts with the
+  chosen hull. [Focus loss](../test/Simulation.test.cpp) cancels the request.
 - [x] **[Caching and reload](https://github.com/funnansoftware/fungl/pull/45).**
   [`fungl.assets`](../src/assets/Cache.ixx) shares images by path,
   textures by sampling options and fonts by point size. [Cache tests](../test/Cache.test.cpp)
@@ -415,8 +493,8 @@ features needed for [UI and layout](#2-ui-and-layout).
   A [pixel comparison](../test/SceneRendering.test.cpp) checks picks
   against overlapping sprites rendered through nested views. It passed
   on Direct3D 12 and Vulkan. Scene Editor built with static and shared
-  Windows libraries and for WebAssembly. Check pointer interaction in
-  a WebGPU browser alongside the [other examples](../example/README.md#webassembly).
+  Windows libraries and for WebAssembly. The [browser pointer and touch
+  checks](../test/browser/scene.mjs) passed in Chrome.
 - [x] **[Multi-view scene benchmark](multi-view-scene-benchmark.md).**
   Metal, Direct3D 12 and Vulkan reused geometry on unchanged frames and
   camera moves. The original renderer uploaded changed vertices twice for
@@ -635,11 +713,12 @@ text exactly once. Canceling leaves the document unchanged.
   two rows where the upload splits.
 - [ ] Run the examples in a browser.
   Check idle waits, clipboard, file selection, touch and controller behavior.
-  Confirm that Pixel Painter's artwork and preview downloads reach disk.
-  Falling Sand and Meteor Courier built for WebAssembly with the fixed-step
-  clock. Meteor Courier also built with sprite animation and the Release unit
-  suite passed in Node.js. Check that the exhaust freezes and resumes in
-  phase after switching tabs, including a launch while a local file is loading.
+  The [Chrome check](../test/accessibility/browser.mjs) verified focus
+  in a paused Instrument Panel and confirmed that Pixel Painter's artwork
+  and preview downloads reached disk at 16 × 16 and 192 × 192 respectively.
+  [Game checks](#repeat-the-game-checks) covered file selection, launching
+  during a read, switching tabs, simulated controllers and touch in Chrome.
+  Falling Sand built for WebAssembly with the fixed-step clock.
 - [ ] Package an Android sample and run it on a device. Check startup,
   rotation, safe areas, touch, the software keyboard and background/resume.
   [Android CI](../.github/workflows/android.yml) cross-compiles and checks

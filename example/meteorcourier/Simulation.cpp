@@ -68,8 +68,16 @@ auto Simulation::advance(std::chrono::nanoseconds elapsed, const Actions& action
     auto next = clock_;
     const auto frame = next.advance(elapsed);
 
-    // Keep animating the title while the browser stages a file. Hold any earlier launch.
-    if (!loading)
+    // Keep animating the title while the browser stages a file. Remember one
+    // launch request, even if the key is released before the read finishes.
+    if (loading)
+    {
+        if (actions.start && !std::ranges::contains(pending_, Command::Start))
+        {
+            pending_.push_back(Command::Start);
+        }
+    }
+    else
     {
         applyCommands(actions, frame.steps > 0);
     }

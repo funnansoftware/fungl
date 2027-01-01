@@ -33,9 +33,10 @@ struct Toolbar
     [[nodiscard]] auto route(fungl::ui::Controls& controls, Painter& painter, const fungl::Event& event, const fungl::ui::View& view)
         -> std::expected<fungl::ui::Reply, fungl::Error>;
 
+    auto apply(const fungl::ui::Reply& reply, Painter& painter) const -> void;
+
 private:
     auto setMetrics(fungl::ui::Update& widgets, int unit) const -> void;
-    auto apply(const fungl::ui::Reply& reply, Painter& painter) const -> void;
     auto endStroke(Painter& painter) -> void;
     auto mouse(fungl::ui::Controls& controls, Painter& painter, const fungl::EventMouse& event) -> void;
     auto touch(fungl::ui::Controls& controls, Painter& painter, const fungl::EventTouch& event) -> void;

@@ -41,6 +41,8 @@ namespace
     }
 }
 
+#ifndef __EMSCRIPTEN__
+// Texture upload counts use the private native test bridge.
 GPU_TEST(ControlsRendering, SharesIdenticalScaledCaptionsAcrossColorsAndResize)
 {
     constexpr float base = 32;
@@ -86,6 +88,7 @@ GPU_TEST(ControlsRendering, SharesIdenticalScaledCaptionsAcrossColorsAndResize)
     EXPECT_TRUE(std::ranges::equal(before->pixels(), restored->pixels()));
     EXPECT_EQ(test::LastRenderStats(*target).textTextures, 0UZ);
 }
+#endif
 
 GPU_TEST(ControlsRendering, DrawsFocusOutsideTheButtonWithoutChangingItsHitArea)
 {

@@ -432,6 +432,11 @@ namespace panel
         return frame == panes_.front().frame ? Portal::Radar : Portal::Flight;
     }
 
+    auto Dashboard::controls() -> ui::Controls&
+    {
+        return controls_;
+    }
+
     auto Dashboard::interaction() const -> ui::Interaction
     {
         return controls_.interaction();
