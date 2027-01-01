@@ -104,23 +104,17 @@ extern "C++" namespace fungl::ui
             return interactive() || (panel != nullptr && panel->solid);
         }
 
-        [[nodiscard]] auto flags(Target target) const -> EnumFlags<ControlFlags>
-        {
-            auto result = data.effectiveFlags;
-
-            if (target.item)
-            {
-                result.set(choices()->items[*target.item].flags);
-            }
-
-            return result;
-        }
-
+        // Keep Target::item access out of this partition. GCC 16 cannot reliably
+        // import the inline optional operations in flags, part and matches.
+        [[nodiscard]] auto flags(Target target) const -> EnumFlags<ControlFlags>;
         [[nodiscard]] auto text(Target target) const -> std::string_view;
         [[nodiscard]] auto name(Target target) const -> std::string_view;
         [[nodiscard]] auto checked(Target target) const -> bool;
         [[nodiscard]] auto colors(Target target) const -> ResolvedPalette;
     };
+
+    // Instantiate the special members here so GCC 16 imports their exception specifications.
+    static_assert(std::default_initializable<Record> && std::movable<Record>);
 
     struct Sequence
     {
@@ -157,12 +151,7 @@ extern "C++" namespace fungl::ui
         View view;
         Interaction input;
 
-        [[nodiscard]] auto matches(detail::SceneVersion revision, const View& current, const Interaction& state) const -> bool
-        {
-            return scene == revision && view.size == current.size && view.pixelDensity == current.pixelDensity && view.scale == current.scale
-                   && input.hovered == state.hovered && input.focused == state.focused && input.pressed == state.pressed && input.armed == state.armed
-                   && view.mapping == current.mapping;
-        }
+        [[nodiscard]] auto matches(detail::SceneVersion revision, const View& current, const Interaction& state) const -> bool;
     };
 
     struct Registry
@@ -227,11 +216,7 @@ extern "C++" namespace fungl::ui
             return records[id.slot_];
         }
 
-        [[nodiscard]] auto part(Target target) -> Part&
-        {
-            return at(target.id).parts[target.item.value_or(0)];
-        }
-
+        [[nodiscard]] auto part(Target target) -> Part&;
         [[nodiscard]] auto contains(ControlId id) const -> bool;
         [[nodiscard]] auto live(const Record& record) const -> bool;
         auto acceptMembership(detail::SceneVersion prior) noexcept -> void;

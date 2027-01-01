@@ -22,13 +22,14 @@ namespace
                              [&](ui::Update& widgets)
                              {
                                  constexpr int depth = 24;
+                                 constexpr float cornerRadius = 3;
                                  auto parent = controls.root();
 
                                  for (int i = 0; i < depth; ++i)
                                  {
                                      const auto group = widgets.add(parent, ui::Group{});
                                      std::ignore = widgets.add(parent, ui::Label{});
-                                     widgets.setStyle(group, {.cornerRadius = 3.0F});
+                                     widgets.setStyle(group, {.cornerRadius = cornerRadius});
                                      parent = group;
                                  }
 

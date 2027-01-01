@@ -291,6 +291,13 @@ extern "C++" namespace fungl::ui
         return {};
     }
 
+    auto PaintPass::matches(detail::SceneVersion revision, const View& current, const Interaction& state) const -> bool
+    {
+        return scene == revision && view.size == current.size && view.pixelDensity == current.pixelDensity && view.scale == current.scale
+               && input.hovered == state.hovered && input.focused == state.focused && input.pressed == state.pressed && input.armed == state.armed
+               && view.mapping == current.mapping;
+    }
+
     auto Registry::paint(const View& view) -> std::expected<SyncReport, Error>
     {
         SyncReport report{.failures = {}, .unplaced = unplaced};

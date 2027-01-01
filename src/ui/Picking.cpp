@@ -7,6 +7,23 @@ import :registry;
 
 extern "C++" namespace fungl::ui
 {
+    auto Record::flags(Target target) const -> EnumFlags<ControlFlags>
+    {
+        auto result = data.effectiveFlags;
+
+        if (target.item)
+        {
+            result.set(choices()->items[*target.item].flags);
+        }
+
+        return result;
+    }
+
+    auto Registry::part(Target target) -> Part&
+    {
+        return at(target.id).parts[target.item.value_or(0)];
+    }
+
     namespace
     {
         auto Include(Bounds& box, Bounds other) -> void
