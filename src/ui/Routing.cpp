@@ -93,12 +93,18 @@ extern "C++" namespace fungl::ui
         if (auto* toggle = std::get_if<Toggle>(&value))
         {
             toggle->checked = !toggle->checked;
+            paintPending = true;
             reply.action = Toggled{.id = target.id, .checked = toggle->checked};
         }
         else if (auto* choices = std::get_if<ChoiceGroup>(&value); choices != nullptr && target.item)
         {
             reply.action = Chosen{.id = target.id, .previous = choices->selected, .selected = *target.item};
-            choices->selected = target.item;
+
+            if (choices->selected != target.item)
+            {
+                choices->selected = target.item;
+                paintPending = true;
+            }
         }
         else if (std::holds_alternative<Button>(value))
         {

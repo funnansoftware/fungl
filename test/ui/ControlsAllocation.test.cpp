@@ -127,3 +127,40 @@ UNIT_TEST(ControlsAllocation, PropagatesCommittedThemeChangesWithoutAllocatingDu
     EXPECT_EQ(style->fontSize, fontSize);
     EXPECT_EQ(palette->foreground, (fungl::Color{.r = 1}));
 }
+
+UNIT_TEST(ControlsAllocation, UnchangedSyncSkipsMappingDrawingsThroughNestedCameras)
+{
+    if (test::NewContainersAllocate())
+    {
+        GTEST_SKIP() << "Containers allocate in noexcept constructors";
+    }
+
+    fungl::scene::Scene scene;
+    ui::Controls controls{scene};
+    constexpr fungl::Size size{.width = 200, .height = 140};
+    constexpr fungl::Bounds box{.right = 100, .bottom = 40};
+    const ui::View view{.size = size, .mapping = fungl::ViewMapping{size}};
+    const auto toggle = fungl::update(scene, controls,
+                                      [&](fungl::scene::Update& nodes, ui::Update& widgets)
+                                      {
+                                          const auto outer = nodes.addGroup(scene.root());
+                                          const auto inner = nodes.addGroup(outer);
+                                          nodes.setCamera(outer, fungl::Camera{.zoom = 2});
+                                          nodes.setCamera(inner, fungl::Camera{.zoom = 3});
+                                          const auto id = widgets.add(inner, ui::Toggle{.text = "Pause"});
+                                          widgets.arrange(id, box);
+                                          return id;
+                                      });
+    ASSERT_TRUE(toggle);
+    ASSERT_TRUE(controls.sync(view));
+    bool ok{};
+    // Recomputing the mapping would allocate the nested camera path.
+    const auto count = test::CountAllocations(
+        [&]
+        {
+            ok = controls.setText(*toggle, "Pause") && controls.setEnabled(*toggle, true) && controls.setChecked(*toggle, false)
+                 && controls.setPalette(*toggle, {}) && controls.arrange(*toggle, box) && controls.sync(view);
+        });
+    EXPECT_TRUE(ok);
+    EXPECT_EQ(count, 0UZ);
+}

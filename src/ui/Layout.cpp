@@ -827,6 +827,7 @@ extern "C++" namespace fungl::ui
         }
 
         layoutReady = false;
+        paintPending = true;
 
         if (scene.contains(base.branch) && scale != view.scale)
         {

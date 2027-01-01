@@ -756,3 +756,137 @@ UNIT_TEST_F(UiControls, DoesNotReuseVerifiedMembershipAcrossTemporarySceneReplac
     ASSERT_TRUE(controls.layout(view));
     EXPECT_EQ(controls.children(controls.root()), std::vector<ui::ControlId>{});
 }
+
+UNIT_TEST_F(UiControls, RechecksAnEarlierDrawingWhenALaterPainterChangesItsHost)
+{
+    const auto host = scene.addGroup(scene.root());
+    ASSERT_TRUE(host);
+    const auto first = controls.add(*host, ui::Button{.text = "First"});
+    const auto second = controls.add(controls.root(), ui::Button{.text = "Second"});
+    ASSERT_TRUE(first && second);
+    ASSERT_TRUE(controls.arrange(*first, Box));
+    ASSERT_TRUE(controls.arrange(*second, {240, 10, 340, 50}));
+    std::vector<float> scales;
+    ASSERT_TRUE(controls.setPainter(*first, [&](auto&, const auto& context) { scales.push_back(context.rasterScale); }));
+    ASSERT_TRUE(controls.setPainter(*second, [&](auto&, const auto&) { EXPECT_TRUE(scene.setTransform(*host, fungl::Transform2D::scaling(2, 2))); }));
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_EQ(scales, std::vector{1.0F});
+    ASSERT_TRUE(controls.sync(view));
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_EQ(scales, (std::vector{1.0F, 2.0F}));
+}
+
+UNIT_TEST_F(UiControls, PreservesUnplacedReportsAndDeferredPaintAcrossVisibilityAndProjectionChanges)
+{
+    const auto host = scene.addGroup(scene.root());
+    ASSERT_TRUE(host);
+    const auto visible = controls.add(*host, ui::Label{.text = "Ready"});
+    const auto missing = controls.add(controls.root(), ui::Button{.text = "Place me"});
+    ASSERT_TRUE(visible && missing);
+    ASSERT_TRUE(controls.arrange(*visible, Box));
+    std::vector<float> scales;
+    ASSERT_TRUE(controls.setPainter(*visible, [&](auto&, const auto& context) { scales.push_back(context.rasterScale); }));
+    const auto sync = [&]
+    {
+        const auto result = controls.sync(view);
+        ASSERT_TRUE(result);
+        EXPECT_EQ(result->unplaced, std::vector{*missing});
+        EXPECT_TRUE(std::empty(result->failures));
+    };
+    sync();
+    sync();
+    ASSERT_TRUE(scene.setVisible(*host, false));
+    ASSERT_TRUE(controls.invalidate(*visible));
+    sync();
+    sync();
+    EXPECT_EQ(scales, std::vector{1.0F});
+    ASSERT_TRUE(scene.setVisible(*host, true));
+    sync();
+    ASSERT_TRUE(scene.setCamera(*host, fungl::Camera{.zoom = 2}));
+    sync();
+    view.pixelDensity = 2;
+    sync();
+    view.mapping = view.mapping.nested({.transform = fungl::Transform2D::scaling(2, 2)});
+    sync();
+    EXPECT_EQ(scales, (std::vector{1.0F, 1.0F, 2.0F, 4.0F, 8.0F}));
+    ASSERT_TRUE(controls.arrange(*missing, {120, 10, 220, 50}));
+    const auto result = controls.sync(view);
+    ASSERT_TRUE(result);
+    EXPECT_TRUE(std::empty(result->unplaced));
+}
+
+UNIT_TEST_F(UiControls, RefreshesProgrammaticValuesAndInteractionsWithoutAnyLayoutEdits)
+{
+    const auto toggle = controls.add(controls.root(), ui::Toggle{.text = "Pause"});
+    ASSERT_TRUE(toggle);
+    ASSERT_TRUE(controls.arrange(*toggle, Box));
+    fungl::EnumFlags<ui::ControlState> state;
+    int captures{};
+    ASSERT_TRUE(controls.setPainter(*toggle,
+                                    [&](auto&, const auto& context)
+                                    {
+                                        state = context.state;
+                                        ++captures;
+                                    }));
+    using enum ui::ControlState;
+    ASSERT_TRUE(controls.sync(view));
+    ASSERT_TRUE(controls.setChecked(*toggle, true));
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_TRUE(state.test(Checked));
+    ASSERT_TRUE(controls.setChecked(*toggle, true));
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_EQ(captures, 2);
+    ASSERT_TRUE(controls.activate(*toggle, view));
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_FALSE(state.test(Checked));
+    ASSERT_TRUE(controls.focus(*toggle, view));
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_TRUE(state.test(Focused));
+    ASSERT_TRUE(controls.route(Press, view));
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_TRUE(state.test(Pressed));
+    EXPECT_TRUE(state.test(Hovered));
+    controls.cancel();
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_FALSE(state.test(Pressed));
+    EXPECT_FALSE(state.test(Focused));
+}
+
+UNIT_TEST_F(UiControls, RefreshesChoiceItemsWithoutMovingTheirBoxes)
+{
+    const auto group = controls.add(controls.root(), ui::ChoiceGroup{.name = "Tools", .items = {{.text = "Pen"}, {.text = "Fill"}}});
+    ASSERT_TRUE(group);
+    const ui::Target first{.id = *group, .item = 0};
+    const ui::Target second{.id = *group, .item = 1};
+    ASSERT_TRUE(controls.arrange(*group, Box));
+    Color accent;
+    fungl::EnumFlags<ui::ControlState> state;
+    ASSERT_TRUE(controls.setPainter(*group,
+                                    [&](auto&, const auto& context)
+                                    {
+                                        if (context.target == second)
+                                        {
+                                            state = context.state;
+                                            accent = context.palette.accent;
+                                        }
+                                    }));
+    using enum ui::ControlState;
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_FALSE(state.test(Checked));
+    ASSERT_TRUE(controls.setSelected(*group, 1));
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_TRUE(state.test(Checked));
+    ASSERT_TRUE(controls.activate(first, view));
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_FALSE(state.test(Checked));
+    constexpr Color red{.r = 1};
+    ASSERT_TRUE(controls.setPalette(second, {.accent = red}));
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_EQ(accent, red);
+    ASSERT_TRUE(controls.setEnabled(second, false));
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_TRUE(state.test(Disabled));
+    ASSERT_TRUE(controls.setItem(*group, 1, {.text = "Fill"}));
+    ASSERT_TRUE(controls.sync(view));
+    EXPECT_FALSE(state.test(Disabled));
+}

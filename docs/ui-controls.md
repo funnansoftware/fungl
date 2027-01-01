@@ -2060,10 +2060,12 @@ There is no need to rewrite each descendant's layout box.
   `surface` can repaint a panel while all of its buttons stay clean.
   A custom painter can inspect the entire resolved context. Treat any
   change to that context as a paint dependency.
-- Keep separate work lists for dirty layout roots and drawing targets.
-  Merge overlapping branches, discard stale IDs and process each pending
-  result only as needed. Repeated unchanged setters enqueue nothing.
-  Avoid traversing the whole registry just to discover pending work.
+- After a successful paint pass, `sync` can skip the entire paint loop
+  when the scene revision, view and interaction still match and no edit
+  requires work. This also covers repeated setters that leave values
+  unchanged. A changed input triggers per-target comparisons. Failed
+  draws remain eligible for retry. The registry still checks input
+  eligibility and reports unplaced controls on an idle frame.
 - Scene placement and picking have their own dependencies. Changes to
   transforms, visibility, stacking, a viewport, mapping or application
   hit predicate can change hover, focus, capture and accessible bounds

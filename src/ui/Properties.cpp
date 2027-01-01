@@ -236,6 +236,7 @@ extern "C++" namespace fungl::ui
 
     auto Registry::resolve(ControlId id) -> void
     {
+        paintPending = true;
         themeWork.push_back(id);
 
         while (!std::empty(themeWork))
@@ -282,6 +283,10 @@ extern "C++" namespace fungl::ui
         if (!target.item)
         {
             resolve(target.id);
+        }
+        else
+        {
+            paintPending = true;
         }
 
         if (flag == ControlFlags::Hidden)
@@ -444,6 +449,7 @@ extern "C++" namespace fungl::ui
         }
 
         prior = std::move(item);
+        state_->paintPending = true;
         state_->cancelUnavailable();
         return {};
     }
@@ -462,7 +468,12 @@ extern "C++" namespace fungl::ui
             return Invalid("setChecked", "requires a toggle");
         }
 
-        toggle->checked = checked;
+        if (toggle->checked != checked)
+        {
+            toggle->checked = checked;
+            state_->paintPending = true;
+        }
+
         return {};
     }
 
@@ -483,6 +494,7 @@ extern "C++" namespace fungl::ui
         if (group->selected != index)
         {
             group->selected = index;
+            state_->paintPending = true;
 
             if (group->mode == ChoiceMode::Radio && state_->input.focused && state_->input.focused->id == id)
             {
@@ -562,7 +574,13 @@ extern "C++" namespace fungl::ui
 
         if (target.item)
         {
-            data.itemPalettes[*target.item] = palette;
+            auto& prior = data.itemPalettes[*target.item];
+
+            if (prior != palette)
+            {
+                prior = palette;
+                state_->paintPending = true;
+            }
         }
         else if (data.palette != palette)
         {
@@ -634,6 +652,7 @@ extern "C++" namespace fungl::ui
             leaf.dirty = true;
         }
 
+        state_->paintPending = true;
         return {};
     }
 }

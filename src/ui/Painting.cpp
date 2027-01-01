@@ -29,7 +29,15 @@ extern "C++" namespace fungl::ui
             }
 
             const CallbackGuard guard{registry};
+            const auto before = detail::SceneQueries::picking(registry.scene);
             painter(list, context);
+
+            // The capture itself updates the scene after this callback. A scene edit
+            // inside it can also change the mapping of a target we already painted.
+            if (detail::SceneQueries::picking(registry.scene) != before)
+            {
+                registry.paintPending = true;
+            }
 
             if (registry.callbackError)
             {
@@ -286,6 +294,18 @@ extern "C++" namespace fungl::ui
     auto Registry::paint(const View& view) -> std::expected<SyncReport, Error>
     {
         SyncReport report{.failures = {}, .unplaced = unplaced};
+
+        // Layout and input revalidation still run on every sync. Only bypass the
+        // per-target mapping and paint comparisons after a complete, stable pass.
+        if (!paintPending && lastPaint && lastPaint->matches(detail::SceneQueries::picking(scene), view, input))
+        {
+            return report;
+        }
+
+        // Leave no reusable result on an early return or exception. Edits during
+        // capture can mark the next pass pending independently of the current one.
+        lastPaint.reset();
+        paintPending = false;
         bool revalidate = false;
 
         for (auto id : order)
@@ -338,6 +358,10 @@ extern "C++" namespace fungl::ui
             {
                 return std::unexpected{std::move(result.error())};
             }
+        }
+        else if (!paintPending && !pending && std::empty(report.failures))
+        {
+            lastPaint = PaintPass{.scene = detail::SceneQueries::picking(scene), .view = view, .input = input};
         }
 
         return report;

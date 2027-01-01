@@ -151,6 +151,20 @@ extern "C++" namespace fungl::ui
         std::optional<Target> target;
     };
 
+    struct PaintPass
+    {
+        detail::SceneVersion scene;
+        View view;
+        Interaction input;
+
+        [[nodiscard]] auto matches(detail::SceneVersion revision, const View& current, const Interaction& state) const -> bool
+        {
+            return scene == revision && view.size == current.size && view.pixelDensity == current.pixelDensity && view.scale == current.scale
+                   && input.hovered == state.hovered && input.focused == state.focused && input.pressed == state.pressed && input.armed == state.armed
+                   && view.mapping == current.mapping;
+        }
+    };
+
     struct Registry
     {
         explicit Registry(scene::Scene& owner, const Font* font);
@@ -193,6 +207,8 @@ extern "C++" namespace fungl::ui
         bool structure{true};
         bool pending{true};
         bool layoutReady{};
+        bool paintPending{};
+        std::optional<PaintPass> lastPaint;
         std::vector<ControlId> unplaced;
         float scale{};
 
