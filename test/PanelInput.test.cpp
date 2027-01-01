@@ -47,6 +47,28 @@ namespace
         EXPECT_FALSE(instruments.automatic());
         EXPECT_FALSE(instruments.paused());
     }
+
+    auto ExpectShortcutCancelsPress(Key key, const fungl::Event& press, const fungl::Event& release) -> void
+    {
+        SCOPED_TRACE(static_cast<int>(key));
+        SCOPED_TRACE(press.index());
+        panel::InstrumentPanel instruments;
+        const auto tiled = instruments.settings().placements;
+        ExpectSuccess(instruments.input(Grab, Wide));
+        ExpectSuccess(instruments.input(Mouse{.type = Mouse::Type::ButtonReleased, .position = Drop, .button = Mouse::Button::Left}, Wide));
+        ASSERT_NE(instruments.settings().placements, tiled);
+        ExpectSuccess(instruments.input(Keyboard{.key = Key::Tab}, Wide));
+        ExpectSuccess(instruments.input(Keyboard{.key = Key::Tab}, Wide));
+        ExpectSuccess(instruments.input(press, Wide));
+        ASSERT_TRUE(instruments.state(Control::Pause).pressed);
+
+        ExpectSuccess(instruments.input(Keyboard{.key = key}, Wide));
+        EXPECT_EQ(instruments.settings().placements, tiled);
+        EXPECT_FALSE(instruments.state(Control::Pause).pressed);
+        EXPECT_EQ(instruments.focused(), Control::None);
+        ExpectSuccess(instruments.input(release, Wide));
+        EXPECT_FALSE(instruments.paused());
+    }
 }
 
 UNIT_TEST(PanelInput, MouseCaptureUsesTheInitiatingButtonAndDeviceAndIncludesTheReleasePosition)
@@ -220,6 +242,29 @@ UNIT_TEST(PanelInput, EscapeCancelsThePendingKeyAndRestoresTheSpaceShortcut)
     ExpectSuccess(instruments.input(Keyboard{.type = Keyboard::Type::Released, .key = Key::Enter}, Wide));
     EXPECT_TRUE(instruments.automatic());
     ExpectSuccess(instruments.input(Keyboard{.key = Key::Space}, Wide));
+    EXPECT_TRUE(instruments.paused());
+}
+
+UNIT_TEST(PanelInput, HomeAndResetCancelAHeldButtonAndRunTheShortcut)
+{
+    constexpr Keyboard pressKey{.key = Key::Enter};
+    constexpr Keyboard releaseKey{.type = Keyboard::Type::Released, .key = Key::Enter};
+
+    for (const auto key : {Key::Home, Key::R})
+    {
+        ExpectShortcutCancelsPress(key, PressPause, ReleasePause);
+        ExpectShortcutCancelsPress(key, pressKey, releaseKey);
+    }
+}
+
+UNIT_TEST(PanelInput, RepeatedAndModifiedShortcutsLeaveAHeldButtonAlone)
+{
+    panel::InstrumentPanel instruments;
+    ExpectSuccess(instruments.input(PressPause, Wide));
+    ExpectSuccess(instruments.input(Keyboard{.key = Key::Home, .repeat = true}, Wide));
+    ExpectSuccess(instruments.input(Keyboard{.key = Key::R, .modifiers = Keyboard::Modifiers::Control}, Wide));
+    EXPECT_TRUE(instruments.state(Control::Pause).pressed);
+    ExpectSuccess(instruments.input(ReleasePause, Wide));
     EXPECT_TRUE(instruments.paused());
 }
 

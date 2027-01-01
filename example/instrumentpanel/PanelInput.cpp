@@ -149,6 +149,15 @@ namespace panel
             return {};
         }
 
+        const auto* keyboard = std::get_if<Keyboard>(&event);
+        const bool shortcut = keyboard != nullptr && Shortcut(*keyboard);
+
+        // A held button takes every key it is routed. Release it first.
+        if (shortcut && (keyboard->key == Key::Home || keyboard->key == Key::R))
+        {
+            cancel();
+        }
+
         auto reply = dashboard_.route(event, size, *this);
 
         if (!reply)
@@ -165,13 +174,8 @@ namespace panel
         {
             apply(*reply);
         }
-        else if (const auto* keyboard = std::get_if<Keyboard>(&event); keyboard != nullptr && Shortcut(*keyboard))
+        else if (shortcut)
         {
-            if (keyboard->key == Key::Home || keyboard->key == Key::R)
-            {
-                cancel();
-            }
-
             if (dashboard_.interaction().pressed)
             {
                 return {};
