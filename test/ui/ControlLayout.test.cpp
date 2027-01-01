@@ -55,6 +55,27 @@ UNIT_TEST_F(ControlLayout, KeepsSelectorEdgesLocalWhenMovingAnAncestor)
     EXPECT_EQ(controls.bounds(fill), (Bounds{.left = 62, .top = 34, .right = 162, .bottom = 74}));
 }
 
+UNIT_TEST_F(ControlLayout, CollapsesZeroMaximumGridCellsToAnEmptyBox)
+{
+    // Half the remaining span rounds differently from each edge of this cell.
+    constexpr float padding = 8.4F;
+    auto grid = controls.add(controls.root(), ui::Group{.layout = ui::Grid{.columns = 1, .padding = padding}});
+    ASSERT_TRUE(grid);
+    auto narrow = controls.add(*grid, ui::Group{});
+    ASSERT_TRUE(narrow);
+    ASSERT_TRUE(controls.arrange(*grid, {.right = 200, .bottom = 200}));
+
+    for (const auto& policy : {ui::SizePolicy{.width = ui::fixed(0)}, ui::SizePolicy{.height = ui::fixed(0)}})
+    {
+        ASSERT_TRUE(controls.setSizePolicy(*narrow, policy));
+        const auto placed = controls.layout(view);
+        ASSERT_TRUE(placed) << placed.error().message;
+        const auto box = controls.bounds(*narrow);
+        ASSERT_TRUE(box) << box.error().message;
+        EXPECT_TRUE(box->empty());
+    }
+}
+
 UNIT_TEST_F(ControlLayout, InvalidatesOnlyTheAffectedLayoutBranchUntilPlacementSucceeds)
 {
     auto board = controls.add(controls.root(), ui::Group{.layout = ui::Row{}});

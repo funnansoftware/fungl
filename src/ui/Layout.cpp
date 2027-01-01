@@ -778,7 +778,11 @@ extern "C++" namespace fungl::ui
                           const auto span = Extent(cell);
                           const float dx = std::max(0.0F, span.x - policy.width.maximum.value_or(Unlimited)) / 2;
                           const float dy = std::max(0.0F, span.y - policy.height.maximum.value_or(Unlimited)) / 2;
-                          Assign(child, {.left = cell.left + dx, .top = cell.top + dy, .right = cell.right - dx, .bottom = cell.bottom - dy});
+                          const float left = cell.left + dx;
+                          const float top = cell.top + dy;
+                          // Rounding can carry the far edges of a collapsed child past the near ones.
+                          Assign(child,
+                                 {.left = left, .top = top, .right = std::max(left, cell.right - dx), .bottom = std::max(top, cell.bottom - dy)});
                       });
             }
             else
