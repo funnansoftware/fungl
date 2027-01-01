@@ -9,7 +9,7 @@ import :transform_edit;
 
 // Shared with the UI module. The root generation distinguishes replacement
 // scenes, including move assignment and reuse of a scene's address.
-export namespace fungl::detail
+export extern "C++" namespace fungl::detail
 {
     struct SceneVersion
     {

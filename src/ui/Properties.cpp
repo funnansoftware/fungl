@@ -133,8 +133,10 @@ extern "C++" namespace fungl::ui
                 {
                     return item.text;
                 }
-
-                return {};
+                else
+                {
+                    return {};
+                }
             },
             data.value);
     }

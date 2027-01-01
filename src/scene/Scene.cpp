@@ -1335,7 +1335,7 @@ namespace fungl::scene
     }
 }
 
-namespace fungl::detail
+extern "C++" namespace fungl::detail
 {
     namespace
     {

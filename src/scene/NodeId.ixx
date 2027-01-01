@@ -26,7 +26,7 @@ export extern "C++" namespace fungl::scene
     };
 }
 
-export template <>
+template <>
 struct std::hash<fungl::scene::NodeId>
 {
     [[nodiscard]] auto operator()(fungl::scene::NodeId id) const noexcept -> std::size_t

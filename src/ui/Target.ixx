@@ -19,7 +19,7 @@ export extern "C++" namespace fungl::ui
     }
 }
 
-export template <>
+template <>
 struct std::hash<fungl::ui::Target>
 {
     [[nodiscard]] auto operator()(fungl::ui::Target target) const noexcept -> std::size_t
