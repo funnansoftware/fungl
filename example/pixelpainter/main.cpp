@@ -77,6 +77,34 @@ namespace
 
         return {};
     }
+
+    [[nodiscard]] auto SyncToolbar(const Toolbar& toolbar, ui::Controls& controls, const Painter& painter, const ui::View& view)
+        -> std::expected<void, fungl::Error>
+    {
+        if (auto refreshed = toolbar.refresh(controls, painter); !refreshed)
+        {
+            return refreshed;
+        }
+
+        const auto frame = controls.sync(view);
+
+        if (!frame)
+        {
+            return std::unexpected{frame.error()};
+        }
+
+        if (!std::empty(frame->unplaced))
+        {
+            return std::unexpected{fungl::Error{.code = fungl::ErrorCode::InvalidOperation, .message = "A toolbar control needs a box."}};
+        }
+
+        for (const auto& failure : frame->failures)
+        {
+            std::cerr << failure.name << " failed to paint. " << failure.error.message << '\n';
+        }
+
+        return {};
+    }
 }
 
 auto main() -> int
@@ -139,38 +167,23 @@ try
 
         const bool showingStatus = std::chrono::steady_clock::now() < painter.statusUntil;
 
-        if (auto refreshed = toolbar->refresh(controls, painter); !refreshed)
+        // A window without an area has no surface to present. Wait for the next resize.
+        if (Toolbar::hasArea(*view))
         {
-            std::cerr << refreshed.error().message << '\n';
-            return 1;
-        }
+            if (auto synced = SyncToolbar(*toolbar, controls, painter, *view); !synced)
+            {
+                std::cerr << synced.error().message << '\n';
+                return 1;
+            }
 
-        const auto frame = controls.sync(*view);
+            artwork.draw(*window, toolbar->layout, painter, *uploaded);
+            window->draw(scene);
 
-        if (!frame)
-        {
-            std::cerr << frame.error().message << '\n';
-            return 1;
-        }
-
-        if (!std::empty(frame->unplaced))
-        {
-            std::cerr << "A toolbar control needs a box.\n";
-            return 1;
-        }
-
-        for (const auto& failure : frame->failures)
-        {
-            std::cerr << failure.name << " failed to paint. " << failure.error.message << '\n';
-        }
-
-        artwork.draw(*window, toolbar->layout, painter, *uploaded);
-        window->draw(scene);
-
-        if (auto presented = window->display(); !presented)
-        {
-            std::cerr << presented.error().message << '\n';
-            return 1;
+            if (auto presented = window->display(); !presented)
+            {
+                std::cerr << presented.error().message << '\n';
+                return 1;
+            }
         }
 
         // A message that expired during display() needs an immediate redraw.

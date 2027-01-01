@@ -10,6 +10,13 @@ namespace
     using Touch = fungl::EventTouch;
     using WindowEvent = fungl::EventWindow::Type;
 
+    [[nodiscard]] auto Synthetic(const fungl::Event& event) -> bool
+    {
+        const auto* pointer = std::get_if<Mouse>(&event);
+        const auto* finger = std::get_if<Touch>(&event);
+        return (pointer != nullptr && pointer->synthetic) || (finger != nullptr && finger->synthetic);
+    }
+
     auto Shortcut(Painter& painter, Keyboard::Key key) -> void
     {
         switch (key)
@@ -121,6 +128,12 @@ auto Toolbar::touch(ui::Controls& controls, Painter& painter, const Touch& event
 auto Toolbar::route(ui::Controls& controls, Painter& painter, const fungl::Event& event, const ui::View& view)
     -> std::expected<ui::Reply, fungl::Error>
 {
+    // Window events still cancel presses and restore focus without an area.
+    if (!hasArea(view) && !std::holds_alternative<fungl::EventWindow>(event))
+    {
+        return ui::Reply{};
+    }
+
     auto reply = controls.route(event, view);
 
     if (!reply)
@@ -142,13 +155,13 @@ auto Toolbar::route(ui::Controls& controls, Painter& painter, const fungl::Event
         return reply;
     }
 
-    const auto* pointer = std::get_if<Mouse>(&event);
-    const auto* finger = std::get_if<Touch>(&event);
-
-    if (((pointer != nullptr) && pointer->synthetic) || ((finger != nullptr) && finger->synthetic))
+    if (Synthetic(event))
     {
         return reply;
     }
+
+    const auto* pointer = std::get_if<Mouse>(&event);
+    const auto* finger = std::get_if<Touch>(&event);
 
     if (reply->action)
     {

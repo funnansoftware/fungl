@@ -89,6 +89,13 @@ namespace
             return route(Mouse{.type = Mouse::Type::ButtonReleased, .position = point, .button = Mouse::Button::Left});
         }
 
+        auto expectIgnored(const fungl::Event& event) -> void
+        {
+            EXPECT_FALSE(route(event).handled);
+            EXPECT_FALSE(toolbar->stroke);
+            EXPECT_FALSE(model->erasing);
+        }
+
         auto expectExportColor(fungl::Color color) -> void
         {
             ASSERT_TRUE(toolbar->refresh(controls, *model));
@@ -388,6 +395,42 @@ UNIT_TEST_F(PainterInput, MouseStrokeKeepsItsButtonAndReleasesTheGuardOnResize)
     resize(Portrait);
     EXPECT_TRUE(click(toolbar->undo).activated(toolbar->undo));
     EXPECT_EQ(model->image.getPixel(0, 0), Transparent);
+}
+
+UNIT_TEST_F(PainterInput, AWindowWithoutAreaIgnoresInputUntilTheNextResize)
+{
+    const auto origin = toolbar->layout.canvas.position;
+
+    for (const auto size : {fungl::Size{}, fungl::Size{.height = WindowSize.height}, fungl::Size{.width = WindowSize.width}})
+    {
+        SCOPED_TRACE(std::format("{} x {}", size.width, size.height));
+        std::ignore = route(fungl::EventWindow{.type = fungl::EventWindow::Type::Resized});
+        resize(size);
+        expectIgnored(Mouse{.type = Mouse::Type::ButtonPressed, .position = origin, .button = Mouse::Button::Left});
+        expectIgnored(Touch{.type = Touch::Type::Pressed, .position = origin});
+        expectIgnored(Keyboard{.key = Key::E});
+        resize(WindowSize);
+        EXPECT_EQ(toolbar->layout.canvas.position, origin);
+        EXPECT_TRUE(click(toolbar->clear).activated(toolbar->clear));
+    }
+}
+
+UNIT_TEST_F(PainterInput, AToolbarCreatedWithoutAWindowAreaIsPlacedByTheFirstResize)
+{
+    fungl::scene::Scene emptyScene;
+    ui::Controls fresh{emptyScene};
+    auto created = Toolbar::create(fresh, *model);
+    ASSERT_TRUE(created) << created.error().message;
+    const auto waiting = created->arrange(fresh, *model, {.size = {}, .mapping = fungl::ViewMapping{fungl::Size{}}});
+    ASSERT_TRUE(waiting) << waiting.error().message;
+    ASSERT_TRUE(created->refresh(fresh, *model));
+
+    const auto placed = created->arrange(fresh, *model, view);
+    ASSERT_TRUE(placed) << placed.error().message;
+    EXPECT_EQ(created->layout.canvas.position, toolbar->layout.canvas.position);
+    const auto frame = fresh.sync(view);
+    ASSERT_TRUE(frame) << frame.error().message;
+    EXPECT_TRUE(std::empty(frame->unplaced));
 }
 
 UNIT_TEST_F(PainterInput, SaveFailureAnnouncementsDoNotRepeatOnRefreshOrExpiry)

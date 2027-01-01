@@ -23,7 +23,10 @@ struct Toolbar
     bool metricsApplied{};
     std::optional<Stroke> stroke;
 
+    // A minimized window or collapsed canvas has no area to lay out or draw.
+    [[nodiscard]] static auto hasArea(const fungl::ui::View& view) -> bool;
     [[nodiscard]] static auto create(fungl::ui::Controls& controls, const Painter& painter) -> std::expected<Toolbar, fungl::Error>;
+    // Keep the last placement while the view has no area.
     [[nodiscard]] auto arrange(fungl::ui::Controls& controls, const Painter& painter, const fungl::ui::View& view)
         -> std::expected<void, fungl::Error>;
     [[nodiscard]] auto refresh(fungl::ui::Controls& controls, const Painter& painter) const -> std::expected<void, fungl::Error>;

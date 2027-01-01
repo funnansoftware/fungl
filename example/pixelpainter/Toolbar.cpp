@@ -62,6 +62,11 @@ namespace
     }
 }
 
+auto Toolbar::hasArea(const ui::View& view) -> bool
+{
+    return view.size.width > 0 && view.size.height > 0;
+}
+
 auto Toolbar::create(ui::Controls& controls, const Painter& painter) -> std::expected<Toolbar, fungl::Error>
 {
     return fungl::update(
@@ -175,6 +180,11 @@ auto Toolbar::setMetrics(ui::Update& widgets, int unit) const -> void
 
 auto Toolbar::arrange(ui::Controls& controls, const Painter& painter, const ui::View& view) -> std::expected<void, fungl::Error>
 {
+    if (!hasArea(view))
+    {
+        return {};
+    }
+
     constexpr int width = 109;
     constexpr int height = 74;
     constexpr int margin = 3;
