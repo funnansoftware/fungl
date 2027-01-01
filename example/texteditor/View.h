@@ -13,6 +13,9 @@ public:
     auto compose(const Document& document, const fungl::EventTextEditing& update) -> void;
     [[nodiscard]] auto composing() const -> bool;
     [[nodiscard]] auto caretArea(const Document& document) const -> std::optional<fungl::Viewport>;
+    // Sample the blink once when drawing. Subtract presentation time before waiting.
+    [[nodiscard]] auto caretForFrame(const Document& document, std::chrono::steady_clock::time_point now) -> std::optional<fungl::Viewport>;
+    [[nodiscard]] auto waitTimeout(std::chrono::steady_clock::time_point now) const -> std::optional<std::chrono::milliseconds>;
     auto focus(bool focused) -> void;
     auto invalidateTextInputArea() -> void;
     [[nodiscard]] auto resize(const fungl::Window& window, const Document& document) -> std::expected<void, fungl::Error>;
@@ -68,7 +71,8 @@ private:
     fungl::Text rate_;
     fungl::Text position_;
     fungl::Text timing_;
-    std::chrono::steady_clock::time_point blink_;
+    std::optional<std::chrono::steady_clock::time_point> nextBlink_;
+    bool caretLit_{};
     std::chrono::steady_clock::time_point sampleStart_;
     int frames_{};
     int fps_{};

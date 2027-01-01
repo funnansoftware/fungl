@@ -60,6 +60,37 @@ GPU_TEST_F(EditorInput, UpdatesVisibleRowsBeforePollingWithoutConsumingQueuedTex
     ASSERT_TRUE(window().processEvents());
 }
 
+GPU_TEST_F(EditorInput, WaitingWithAnOffscreenCaretDispatchesQueuedEditsRedrawAndClose)
+{
+    using Type = fungl::EventWindow::Type;
+    constexpr auto lines = 100UZ;
+    Document document{std::string(lines, '\n')};
+    View view{"sample"};
+    Input input;
+    ASSERT_TRUE(input.start(window(), [&] { return view.redraw(window(), document); }));
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(view.resize(window(), document));
+    std::ignore = Input::apply(document, view, input.take(window()), {});
+    view.scroll(document, 1);
+    ASSERT_TRUE(view.redraw(window(), document));
+    const auto timeout = view.waitTimeout(std::chrono::steady_clock::now());
+    ASSERT_FALSE(timeout);
+
+    window().sendEvent(fungl::EventWindow{.type = Type::Focused});
+    window().sendEvent(fungl::EventText{.text = "ab"});
+    window().sendEvent(fungl::EventWindow{.type = Type::RedrawRequested});
+    window().sendEvent(fungl::EventText{.text = "c"});
+    ASSERT_EQ(window().waitEvents(timeout), true);
+    EXPECT_EQ(Input::apply(document, view, input.take(window()), {}), "Type");
+    EXPECT_EQ(document.line({}, std::string_view::npos), "abc");
+    ASSERT_TRUE(view.redraw(window(), document));
+    EXPECT_TRUE(view.waitTimeout(std::chrono::steady_clock::now()));
+
+    window().sendEvent(fungl::EventWindow{.type = Type::Closed});
+    ASSERT_TRUE(window().waitEvents(timeout));
+    EXPECT_FALSE(window().isOpen());
+}
+
 GPU_TEST_F(EditorInput, CompositionLeavesTheDocumentUntouchedUntilTheCommit)
 {
     using Key = fungl::EventKeyboard::Key;
@@ -141,38 +172,38 @@ GPU_TEST_F(EditorInput, CandidatePlacementFollowsTheVisibleCompositionAndFocus)
     const auto size = window().size();
     ASSERT_TRUE(size);
     const int width = ((size->width - origin - track) / cell) * cell;
-    const auto check = [&](SDL_Rect expected, int offset = 0)
+    const auto check = [&](SDL_Rect expected)
     {
         ASSERT_TRUE(window().processEvents());
         std::ignore = Input::apply(document, view, input.take(window()), {});
         ASSERT_TRUE(view.redraw(window(), document));
-        expectTextInputArea(expected, offset);
+        expectTextInputArea(expected);
     };
 
     // One committed cell and one multibyte character before the IME cursor.
     window().sendEvent(fungl::EventWindow{.type = Type::Focused});
     window().sendEvent(fungl::EventText{.text = "x"});
     window().sendEvent(fungl::EventTextEditing{.text = "\xC3\xA9!", .start = 1, .length = 1});
-    const SDL_Rect initial{.x = origin, .y = first + (row * pitch), .w = width, .h = pitch};
-    check(initial, 2 * cell);
+    const SDL_Rect initial{.x = origin + (2 * cell), .y = first + (row * pitch), .w = width - (2 * cell), .h = pitch};
+    check(initial);
 
     // A scale change invalidates placement even if the window dimensions stay the same.
     ASSERT_TRUE(window().setTextInputArea(std::nullopt));
     window().sendEvent(fungl::EventWindow{.type = Type::ScaleChanged});
-    check(initial, 2 * cell);
+    check(initial);
 
-    const SDL_Rect scrolled{.x = origin, .y = initial.y - (rowsPerStep * pitch), .w = width, .h = pitch};
+    const SDL_Rect scrolled{.x = initial.x, .y = initial.y - (rowsPerStep * pitch), .w = initial.w, .h = pitch};
     constexpr fungl::EventMouse down{.type = fungl::EventMouse::Type::WheelScrolled, .delta = {.y = -1}};
     window().sendEvent(down);
-    check(scrolled, 2 * cell);
+    check(scrolled);
     window().sendEvent(down);
     check({});
     window().sendEvent(fungl::EventMouse{.type = fungl::EventMouse::Type::WheelScrolled, .delta = {.y = 1}});
-    check(scrolled, 2 * cell);
+    check(scrolled);
     window().sendEvent(fungl::EventWindow{.type = Type::LostFocus});
     check({});
     window().sendEvent(fungl::EventWindow{.type = Type::Focused});
-    check(scrolled, cell);
+    check({.x = origin + cell, .y = scrolled.y, .w = width - cell, .h = pitch});
 }
 
 namespace

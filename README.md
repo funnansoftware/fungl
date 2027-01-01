@@ -730,9 +730,11 @@ It waits for activity, drains the shared queue and dispatches the calling
 window's events just like `processEvents()`. Both run on the main thread.
 
 Omit the timeout to wait indefinitely. Pass a `std::chrono::milliseconds`
-duration to limit the wait, for example until a caret should blink. Zero
-and negative durations poll immediately. [Pixel Painter](example/pixelpainter/main.cpp)
-waits until input arrives or its export message expires.
+duration to limit the wait. Zero and negative durations poll immediately.
+[Pixel Painter](example/pixelpainter/main.cpp) waits until input arrives or its
+export message expires. [Text Editor](example/texteditor/main.cpp) waits for
+the next caret blink and drops the timer when the caret is offscreen, the
+window loses focus or an input method is showing a steady caret.
 
 ```cpp
 const auto ready = window->waitEvents(std::chrono::milliseconds{500});

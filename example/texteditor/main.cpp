@@ -74,6 +74,18 @@ namespace
         return {std::begin(name), std::end(name)};
     }
 
+    [[nodiscard]] auto NextFrame(const View& view, bool benchmark, std::string_view operation) -> std::optional<std::chrono::milliseconds>
+    {
+        // The timing label is ready only after display. Present it once even
+        // when the caret is offscreen. Scripted frames always poll immediately.
+        if (benchmark || !std::empty(operation))
+        {
+            return std::chrono::milliseconds::zero();
+        }
+
+        return view.waitTimeout(Clock::now());
+    }
+
     struct Options
     {
         bool benchmark{};
@@ -181,9 +193,12 @@ try
         std::cout << std::format("Text Editor | {} initial lines | median / p95 per frame\n", document->lineCount());
     }
 
+    // Poll once to draw the initial frame and drain any startup input.
+    std::optional<std::chrono::milliseconds> timeout{std::chrono::milliseconds::zero()};
+
     while (window->isOpen())
     {
-        if (auto processed = window->processEvents(); !processed)
+        if (auto processed = window->waitEvents(timeout); !processed)
         {
             std::cerr << processed.error().message << '\n';
             return 1;
@@ -234,6 +249,7 @@ try
         }
 
         view.report(operation, cpu, elapsed);
+        timeout = NextFrame(view, benchmark, operation);
     }
 
     return 0;

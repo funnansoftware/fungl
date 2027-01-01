@@ -24,7 +24,12 @@
         window.addEventListener('paste', event => {
             event.preventDefault();
             const text = event.clipboardData.getData('text/plain');
-            if (text) Module.pastes.push(text);
+            if (!text) return;
+            Module.pastes.push(text);
+            // The first poll drains pastes queued before WebAssembly starts.
+            if (Module._WakeForPaste && !Module._WakeForPaste()) {
+                console.error('Could not wake Text Editor for paste');
+            }
         });
     </script>
     {{{ SCRIPT }}}

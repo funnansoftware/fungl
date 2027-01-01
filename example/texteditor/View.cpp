@@ -129,6 +129,7 @@ auto View::composing() const -> bool
 auto View::focus(bool focused) -> void
 {
     focused_ = focused;
+    nextBlink_.reset();
     invalidateTextInputArea();
 }
 
@@ -158,6 +159,45 @@ auto View::caretArea(const Document& document) const -> std::optional<fungl::Vie
     return fungl::Viewport{.position = Point(x, y), .size = {.width = 1, .height = Pitch}};
 }
 
+auto View::caretForFrame(const Document& document, std::chrono::steady_clock::time_point now) -> std::optional<fungl::Viewport>
+{
+    const auto caret = caretArea(document);
+
+    if (!caret || composing())
+    {
+        nextBlink_.reset();
+        return caret;
+    }
+
+    constexpr auto interval = std::chrono::milliseconds{550};
+
+    if (!nextBlink_)
+    {
+        caretLit_ = true;
+        nextBlink_ = now + interval;
+    }
+    else if (now >= *nextBlink_)
+    {
+        // A long frame can span several blinks. Keep the original cadence.
+        const auto changes = (now - *nextBlink_) / interval + 1;
+        caretLit_ = (changes % 2 == 0) ? caretLit_ : !caretLit_;
+        *nextBlink_ += interval * changes;
+    }
+
+    return caretLit_ ? caret : std::nullopt;
+}
+
+auto View::waitTimeout(std::chrono::steady_clock::time_point now) const -> std::optional<std::chrono::milliseconds>
+{
+    if (!nextBlink_)
+    {
+        return std::nullopt;
+    }
+
+    using std::chrono::milliseconds;
+    return std::max(milliseconds::zero(), std::chrono::ceil<milliseconds>(*nextBlink_ - now));
+}
+
 auto View::updateTextInputArea(fungl::Window& window, const std::optional<fungl::Viewport>& caret) -> std::expected<void, fungl::Error>
 {
     if (!areaDirty_ && caret == lastCaret_)
@@ -165,18 +205,17 @@ auto View::updateTextInputArea(fungl::Window& window, const std::optional<fungl:
         return {};
     }
 
-    // Give the input method room for the whole line, with the cursor at the drawn caret.
-    auto line = caret;
-    int offset{};
+    // Cocoa positions candidates at the rectangle's left edge. Start there
+    // and leave the rest of the visible line available for composition.
+    auto area = caret;
 
-    if (line)
+    if (area)
     {
-        offset = static_cast<int>(line->position.x) - Origin;
-        line->position.x = Origin;
-        line->size.width = static_cast<int>(columns_) * Cell;
+        const int offset = static_cast<int>(area->position.x) - Origin;
+        area->size.width = (static_cast<int>(columns_) * Cell) - offset;
     }
 
-    if (auto result = window.setTextInputArea(line, offset); !result)
+    if (auto result = window.setTextInputArea(area); !result)
     {
         return result;
     }
@@ -276,7 +315,7 @@ auto View::reveal(const Document& document) -> void
 
     top_ = std::min(follow(top_, page(), document.caret().row), lastTop(document));
     left_ = follow(left_, columns_, document.caret().column + cursor_);
-    blink_ = std::chrono::steady_clock::now();
+    nextBlink_.reset();
 }
 
 auto View::scroll(const Document& document, float lines) -> void
@@ -504,13 +543,13 @@ auto View::drawLine(fungl::Window& window, fungl::Text& line, int y) -> void
 
 auto View::draw(fungl::Window& window, const Document& document) -> std::expected<void, fungl::Error>
 {
-    const auto caret = caretArea(document);
-
-    if (auto placed = updateTextInputArea(window, caret); !placed)
+    // The input method needs the caret location even during the dark half of a blink.
+    if (auto placed = updateTextInputArea(window, caretArea(document)); !placed)
     {
         return placed;
     }
 
+    const auto caret = caretForFrame(document, std::chrono::steady_clock::now());
     window.clear(Paper);
     const int height = static_cast<int>(page()) * Pitch;
     Fill(window, Gutter, Header, 1, size_.height - Header - Footer, Rule);
@@ -555,9 +594,7 @@ auto View::draw(fungl::Window& window, const Document& document) -> std::expecte
 
         drawLine(window, line, y + TextInset);
 
-        constexpr auto blink = std::chrono::milliseconds{550};
-
-        if (active && caret && (composing() || ((std::chrono::steady_clock::now() - blink_) / blink) % 2 == 0))
+        if (active && caret)
         {
             const int x = static_cast<int>(caret->position.x);
             Fill(window, x - 2, y + 2, 2, Pitch - 4, Mint);

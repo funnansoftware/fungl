@@ -367,7 +367,13 @@ per non-ASCII cluster. The document keeps each cluster's original UTF-8 bytes.
 | Paste | Press Ctrl+V or Cmd+V for clipboard text. F2 inserts 1,000 generated lines at the caret. |
 | Scroll | Drag the scrollbar thumb, click the track, use the wheel, or press Page Up or Page Down. Ctrl+Home and Ctrl+End jump to the first and last lines. |
 
-The header shows FPS averaged over half a second. The footer shows timings
+The editor waits for events between caret blinks, 550 ms apart. Scroll
+the caret offscreen or switch windows and the blink timer stops. The
+caret stays steady during composition. A browser paste wakes the editor
+even when the browser handles the keyboard shortcut itself.
+
+The header shows the presentation rate sampled over at least half a second.
+This rate drops when idle. The footer shows timings
 for the last frame with input. **CPU** covers applying the edits, updating the
 visible text and recording draw commands. **Incl. display** also includes
 `window.display()`, which can wait for the display refresh. Both exclude
@@ -394,10 +400,25 @@ Windows system with MS Gothic installed, run
    clears the preview on focus loss and stops reporting the caret while
    it is offscreen.
 
+On macOS, try the Japanese – Romaji input source and Hiragino Sans.
+Type `kanji` before the final period on a line and use Space to cycle
+through candidates. Press Escape to cancel or Return to confirm the
+selection and finish conversion.
+
+Try zooming the window while the candidate list is open. On macOS,
+the list can [stay at its old screen position](../docs/roadmap.md#text-composition-and-caret-placement)
+even though the editor reports the new caret position.
+
+```sh
+./build/arm64-macos-clang-debug/example/texteditor --font "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"
+```
+
 The [example](texteditor/main.cpp) sets `SDL_HINT_IME_IMPLEMENTED_UI` to
 `"composition"` before creating the window. The OS handles the candidate
-list. Preview events and placement support depend on the platform and
-input method. The optional font draws each non-ASCII cluster inside one
+list. The input rectangle starts at the caret so systems that ignore
+the cursor offset still place candidates near the preview. Preview
+events and placement support depend on the platform and input method.
+The optional font draws each non-ASCII cluster inside one
 fixed-width cell. Complex text can look clipped or incomplete when it
 needs more space, shaping or a fallback font.
 
@@ -421,7 +442,8 @@ cmake --build --preset windows-release --target texteditor
 .\build\windows-release\example\texteditor.exe --benchmark ".\large-file.txt"
 ```
 
-`--benchmark` starts halfway through the document, warms up for ten frames,
+`--benchmark` polls continuously without waiting for the caret. It
+starts halfway through the document, warms up for ten frames,
 then runs 40 frames each of typing one character, Backspace, Delete, pasting
 1,000 lines and scrolling up three lines. The benchmark alternates two paste
 samples so the visible rows change. All operations run in sequence on the

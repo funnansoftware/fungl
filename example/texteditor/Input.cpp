@@ -1,5 +1,6 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten/em_js.h>
+#include <emscripten/em_macros.h>
 #endif
 
 #include "Input.h"
@@ -8,6 +9,19 @@
 #include "View.h"
 
 #ifdef __EMSCRIPTEN__
+// A DOM paste may be the only event while SDL is waiting indefinitely.
+extern "C" EMSCRIPTEN_KEEPALIVE auto WakeForPaste() noexcept -> bool
+{
+    try
+    {
+        return fungl::Window::wakeEventLoop().has_value();
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 // clang-format off
 EM_JS(char*, NextPaste, (), {
     const pastes = Module['pastes'];

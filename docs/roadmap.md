@@ -11,7 +11,7 @@ pixel densities. Check the [restored layout](../example/README.md#reopen-a-saved
 and [text at display scale](../README.md#text-at-display-scale). Try portal
 dragging and [Scene Editor gestures](#controls-and-animation) on a physical
 touchscreen. Check gamepad and audio behavior in [Meteor Courier](../example/README.md#meteor-courier)
-and [candidate placement](#text-composition-and-caret-placement) with a real IME.
+and [IME candidate placement](#text-composition-and-caret-placement) across displays.
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
@@ -453,6 +453,10 @@ features needed for [UI and layout](#2-ui-and-layout).
 
 ## 4. Application readiness
 
+Start with [Text Editor](../example/README.md#text-editor). Next, use a
+[single proportional layout](text-layout-plan.md#1-give-proportional-text-one-layout)
+for drawing, clicks, selection and the caret.
+
 ### Text composition and caret placement
 
 **First use case** — type with an input method editor (IME) in
@@ -477,8 +481,19 @@ text exactly once. Canceling leaves the document unchanged.
   text, repeated updates, cancellation, interleaved keys and two windows.
   Check [inline rendering and candidate placement](../test/Input.test.cpp)
   with injected events.
-- [ ] Verify the system candidate list with a real IME using the
-  [Text Editor walkthrough](../example/README.md#ime-composition).
+- [x] Verify the system candidate list with the [Text Editor walkthrough](../example/README.md#ime-composition).
+  On macOS with Japanese Romaji input and Hiragino Sans at 2× display
+  density, the candidate list opened four points to the right and seven
+  points below the caret's lower edge on lines 1 and 30. Changing and
+  canceling candidates left the document intact. After paging down,
+  accepting `漢字` committed it once without adding a newline.
+- [ ] Keep an open candidate list near the caret when zooming the macOS
+  window. With Japanese conversion active, Cocoa reported the new caret
+  position but the list stayed at its original screen position, even
+  after cycling candidates. Preserve the uncommitted preview while fixing it.
+- [ ] Repeat the live candidate check after moving between displays with
+  different densities. The automated placement checks cover scale
+  notifications without a physical display change.
 
 ### Text layout and editing
 
@@ -491,18 +506,22 @@ text exactly once. Canceling leaves the document unchanged.
   in Text Editor. [Test](../test/Document.test.cpp) combining marks, Indic
   conjuncts, flags and joined emoji. Keep [clicks and IME selections](../test/View.test.cpp)
   aligned with the editor grid.
-- [ ] Plan fallback fonts, shaping and bidirectional text with representative
-  scripts and fonts. See the [current text limitations](../README.md#measurement-and-errors).
+- [x] [Plan fallback fonts, shaping and bidirectional editing](text-layout-plan.md)
+  with sample fonts and checks for Latin, Japanese, Devanagari, Arabic
+  and Hebrew. Implementation remains future work. See the
+  [current text limitations](../README.md#measurement-and-errors).
 - [ ] Use a proportional font and exercise selection, undo, redo, open, save
   and unsaved changes in the example. Keep document history and editing
   commands in the application.
   Rerun the [large-document benchmark](../example/README.md#repeatable-benchmark)
   after these changes and compare it with the
   [100,000-line baseline](../example/README.md#large-document-baseline).
-- [ ] Let [Text Editor](../example/texteditor/main.cpp) sleep while idle using
-  [Pixel Painter's timed wait](../example/pixelpainter/main.cpp). Wake for
-  caret blinking, queued edits, redraw and close. Keep its benchmark mode
-  repeatable.
+- [x] Let [Text Editor](../example/texteditor/main.cpp) sleep between
+  [caret blinks](../test/View.test.cpp). [Input tests](../test/Input.test.cpp)
+  cover queued edits, redraw and close. On Chrome with WebGPU, the editor
+  drew no new frames for 1.3 seconds with the caret offscreen. A DOM paste
+  woke it without a keystroke. The [Release benchmark](../example/README.md#repeatable-benchmark)
+  ran all five groups of 40 samples on Metal without waiting for blinks.
 
 ### Files and storage
 
