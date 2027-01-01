@@ -27,6 +27,49 @@ namespace
         EXPECT_EQ(origin.x, left);
         EXPECT_EQ(origin.y, top);
     }
+
+    // Compare with the same caption drawn without a size limit.
+    auto ExpectWholeCaption(fungl::DrawList& list, const ui::PaintContext& context) -> void
+    {
+        fungl::DrawList expected;
+        auto blank = context;
+        blank.text = {};
+        blank.drawDefault(expected);
+        fungl::Text caption;
+        caption.text = context.text;
+        expected.draw(caption);
+        context.drawDefault(list);
+        EXPECT_EQ(std::size(list.triangles()), std::size(expected.triangles())) << context.text;
+    }
+
+    auto ExpectWholeCaptions(float font, ui::Align align, const ui::View& view) -> void
+    {
+        fungl::scene::Scene scene;
+        ui::Controls controls{scene};
+        constexpr std::array captions{"Save", "Reset", "Clear"};
+        int painted{};
+        const auto build = [&](ui::Update& widgets)
+        {
+            constexpr float gap = 8;
+            const auto root = controls.root();
+            widgets.setLayout(root, ui::Row{.spacing = gap, .main = align, .cross = align});
+            widgets.setStyle(root, {.fontSize = font});
+
+            for (const auto* caption : captions)
+            {
+                const auto button = widgets.add(root, ui::Button{.text = caption});
+                widgets.setPainter(button,
+                                   [&](fungl::DrawList& list, const ui::PaintContext& context)
+                                   {
+                                       ExpectWholeCaption(list, context);
+                                       ++painted;
+                                   });
+            }
+        };
+        ASSERT_TRUE(fungl::update(controls, build));
+        ASSERT_TRUE(controls.sync(view));
+        EXPECT_EQ(painted, std::ssize(captions));
+    }
 }
 
 UNIT_TEST(PaintContext, HonorsCustomCaptionAlignmentAndInsetsOnlyTheDefaultDrawing)
@@ -150,6 +193,25 @@ UNIT_TEST(PaintContext, FitsFractionalPreferredMetricsBeforeRoundingTheCanvas)
     ASSERT_TRUE(report);
     EXPECT_TRUE(std::empty(report->failures));
     EXPECT_EQ(paints, 1);
+}
+
+UNIT_TEST(PaintContext, KeepsWholeCaptionsInContentSizedButtonsDespiteRounding)
+{
+    // At size 13 the preferred extent is inexact. At size 16 and a display scale
+    // of 1.5 the centered row puts the buttons at inexact positions.
+    constexpr float oddFont = 13;
+    constexpr float zoomed = 1.5F;
+    constexpr int narrowest = 330;
+    constexpr int widest = 350;
+
+    for (const int width : std::views::iota(narrowest, widest))
+    {
+        SCOPED_TRACE(width);
+        const fungl::Size window{.width = width, .height = width * 3 / 4};
+        const fungl::ViewMapping mapping{window};
+        ExpectWholeCaptions(oddFont, ui::Align::Start, {.size = window, .mapping = mapping});
+        ExpectWholeCaptions(NormalFont, ui::Align::Center, {.size = window, .mapping = mapping, .scale = zoomed});
+    }
 }
 
 UNIT_TEST(PaintContext, RetainsTheOriginalTypefaceAndOnlyPreparesTheFittedCaption)

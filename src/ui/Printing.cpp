@@ -157,6 +157,10 @@ extern "C++" namespace fungl::ui
         // candidate prefix would make shortening a long caption prohibitively expensive.
         [[nodiscard]] auto Fit(Text& label, std::string_view source, Point space, float ratio) -> std::expected<Size, Error>
         {
+            // The space is rebuilt from window edges, so a box sized for its caption
+            // can come out a rounding step short. Allow an invisible overhang.
+            constexpr float slack = 1.0F / 64;
+            space = space + Point{.x = slack, .y = slack};
             auto full = label.measure(source);
 
             if (!full)
