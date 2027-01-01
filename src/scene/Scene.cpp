@@ -61,6 +61,19 @@ namespace fungl::scene
             result.bottom = std::max(result.bottom, box.bottom);
         }
 
+        [[nodiscard]] auto Outside(Point low, Point high, const Transform2D& inverse, Bounds box) -> bool
+        {
+            // Use the same inverse as the exact test. Projecting a leaf's box forward can
+            // miss an edge after rounding or cancellation. Each coordinate of the inverse
+            // is monotone in each input, so its two extrema lie at these corners.
+            const Point xMin{.x = inverse.xx < 0 ? high.x : low.x, .y = inverse.xy < 0 ? high.y : low.y};
+            const Point xMax{.x = inverse.xx < 0 ? low.x : high.x, .y = inverse.xy < 0 ? low.y : high.y};
+            const Point yMin{.x = inverse.yx < 0 ? high.x : low.x, .y = inverse.yy < 0 ? high.y : low.y};
+            const Point yMax{.x = inverse.yx < 0 ? low.x : high.x, .y = inverse.yy < 0 ? low.y : high.y};
+            return inverse.apply(xMin).x >= box.right || inverse.apply(xMax).x < box.left || inverse.apply(yMin).y >= box.bottom
+                   || inverse.apply(yMax).y < box.top;
+        }
+
         // During commit the scene owns every entry, all matrices are validated
         // and there are no callbacks. A rejected list edit is an internal bug.
         auto CheckEntry(const std::expected<void, Error>& result) noexcept -> void
@@ -111,6 +124,149 @@ namespace fungl::scene
             bool effective;
         };
 
+        // One run of leaves in the same view, in front-to-back order. Each cell
+        // stores one bit per leaf, even for large or densely overlapping objects.
+        struct PickGrid
+        {
+            static constexpr auto Coarse = 4UZ;
+            static constexpr auto Side = Coarse * Coarse;
+            static constexpr auto Bits = std::numeric_limits<std::uint64_t>::digits;
+            using Edges = std::array<float, Side + 1>;
+            using Block = std::array<std::uint64_t, Side * Side>;
+
+            ViewMapping mapping;
+            Edges x{};
+            Edges y{};
+            std::vector<std::size_t> leaves;
+            std::vector<Block> blocks;
+
+            explicit PickGrid(ViewMapping view) : mapping{std::move(view)}
+            {
+            }
+
+            // These edges only choose the search region. A point outside the estimated
+            // extent always falls back to the ordinary walk.
+            [[nodiscard]] auto initialize(Size size) -> bool
+            {
+                const auto inverse = mapping.windowTransform(size).inverse();
+
+                if (!inverse)
+                {
+                    return false;
+                }
+
+                const auto width = static_cast<float>(size.width);
+                const auto height = static_cast<float>(size.height);
+                const std::array corners{inverse->apply({}), inverse->apply({.x = width}), inverse->apply({.y = height}),
+                                         inverse->apply({.x = width, .y = height})};
+
+                if (!std::ranges::all_of(corners, [](Point p) { return std::isfinite(p.x) && std::isfinite(p.y); }))
+                {
+                    return false;
+                }
+
+                const auto [left, right] = std::ranges::minmax(corners, {}, &Point::x);
+                const auto [top, bottom] = std::ranges::minmax(corners, {}, &Point::y);
+
+                for (auto i : std::views::iota(0UZ, Side + 1))
+                {
+                    const auto t = static_cast<float>(i) / static_cast<float>(Side);
+                    x[i] = std::lerp(left.x, right.x, t);
+                    y[i] = std::lerp(top.y, bottom.y, t);
+                }
+
+                return x.front() < x.back() && y.front() < y.back();
+            }
+
+            auto add(std::size_t index, const Transform2D& inverse, Bounds box) -> void
+            {
+                const auto bit = std::size(leaves) % Bits;
+
+                if (bit == 0)
+                {
+                    blocks.emplace_back();
+                }
+
+                leaves.push_back(index);
+                const auto mask = std::uint64_t{1} << bit;
+                const auto overlaps = [&](std::size_t column, std::size_t row, std::size_t span)
+                { return !Outside({.x = x[column], .y = y[row]}, {.x = x[column + span], .y = y[row + span]}, inverse, box); };
+
+                // First reject whole 4x4 regions, then test only their constituent cells.
+                for (auto region : std::views::iota(0UZ, Side))
+                {
+                    const auto left = (region % Coarse) * Coarse;
+                    const auto top = (region / Coarse) * Coarse;
+
+                    if (!overlaps(left, top, Coarse))
+                    {
+                        continue;
+                    }
+
+                    for (auto cell : std::views::iota(0UZ, Side))
+                    {
+                        const auto col = left + (cell % Coarse);
+                        const auto row = top + (cell / Coarse);
+
+                        if (overlaps(col, row, 1))
+                        {
+                            blocks.back()[(row * Side) + col] |= mask;
+                        }
+                    }
+                }
+            }
+
+            [[nodiscard]] auto visit(Point point, const auto& test) const -> bool
+            {
+                if (point.x < x.front() || point.x >= x.back() || point.y < y.front() || point.y >= y.back())
+                {
+                    return false;
+                }
+
+                const auto col = static_cast<std::size_t>(std::ranges::upper_bound(x, point.x) - std::begin(x) - 1);
+                const auto row = static_cast<std::size_t>(std::ranges::upper_bound(y, point.y) - std::begin(y) - 1);
+                const auto cell = (row * Side) + col;
+
+                for (auto&& [start, block] : std::views::zip(std::views::iota(0UZ), blocks))
+                {
+                    auto bits = block[cell];
+
+                    while (bits != 0)
+                    {
+                        test(leaves[(start * Bits) + static_cast<std::size_t>(std::countr_zero(bits))], mapping);
+                        bits &= bits - 1;
+                    }
+                }
+
+                return true;
+            }
+        };
+
+        struct PickIndex
+        {
+            static constexpr auto InitialDelay = 8UZ;
+            std::uint64_t revision;
+            Size windowSize;
+            ViewMapping view;
+            std::vector<PickGrid> grids;
+            std::size_t delay;
+            std::size_t queries{};
+
+            [[nodiscard]] auto nextDelay() const noexcept -> std::size_t
+            {
+                // Keep waiting through edits that arrive before a build. If an index
+                // survived only a few lookups, back off until the scene settles.
+                if (queries <= delay)
+                {
+                    return delay;
+                }
+
+                constexpr auto maxDelay = 16 * InitialDelay;
+                return queries - delay < 2 * InitialDelay ? std::min(2 * delay, maxDelay) : InitialDelay;
+            }
+        };
+
+        mutable std::optional<PickIndex> pickIndex;
         std::vector<Node> nodes;
         std::vector<Change> changes;
         std::vector<std::size_t> pending; // Slot to final edit in the current batch.
@@ -396,6 +552,106 @@ namespace fungl::scene
 
                 current = nodes[current].previous;
             }
+        }
+
+        [[nodiscard]] auto buildIndex(const RenderList& items, PickIndex& cache) const -> bool
+        {
+            std::vector<PickGrid> grids;
+            std::optional<std::size_t> boundary;
+            bool complete = true;
+            const auto add = [&](std::size_t index, RenderId entry, const ViewMapping& mapping)
+            {
+                const auto& node = nodes[index];
+                const auto inverse = node.world.inverse();
+
+                if (!inverse)
+                {
+                    return false;
+                }
+
+                const auto box = leafBounds(items, index, entry);
+
+                if (box.empty())
+                {
+                    return false;
+                }
+
+                if (boundary != node.viewParent)
+                {
+                    // Avoid allocating a separate grid for every leaf in highly fragmented scenes.
+                    if (std::size(grids) > count / PickGrid::Bits || !grids.emplace_back(mapping).initialize(cache.windowSize))
+                    {
+                        complete = false;
+                        return true;
+                    }
+
+                    boundary = node.viewParent;
+                }
+
+                grids.back().add(index, *inverse, box);
+                return false;
+            };
+            visitLeaves(Root, cache.view, add);
+
+            if (complete)
+            {
+                cache.grids = std::move(grids);
+            }
+
+            return complete;
+        }
+
+        // Do not rebuild an index every frame for an animated scene. Repeated filtered
+        // queries without intervening geometry edits amortize the initial traversal.
+        [[nodiscard]] auto useIndex(const RenderList& list, Point position, Size size, const ViewMapping& view, const auto& test) const -> bool
+        {
+            if (count < PickGrid::Bits)
+            {
+                return false;
+            }
+
+            if (!pickIndex || pickIndex->revision != pickRevision || pickIndex->windowSize != size || pickIndex->view != view)
+            {
+                const auto delay = pickIndex ? pickIndex->nextDelay() : PickIndex::InitialDelay;
+                pickIndex.emplace(PickIndex{.revision = pickRevision, .windowSize = size, .view = view, .grids = {}, .delay = delay});
+            }
+
+            auto& cache = *pickIndex;
+
+            ++cache.queries;
+
+            if (cache.queries <= cache.delay)
+            {
+                return false;
+            }
+
+            if (cache.queries == cache.delay + 1)
+            {
+                try
+                {
+                    if (!buildIndex(list, cache))
+                    {
+                        return false;
+                    }
+                }
+                catch (const std::bad_alloc&)
+                {
+                    // The spatial index is optional. No predicate has run and no partial index was published.
+                    return false;
+                }
+            }
+
+            if (std::empty(cache.grids))
+            {
+                return false;
+            }
+
+            return std::ranges::all_of(cache.grids,
+                                       [&](const PickGrid& grid)
+                                       {
+                                           const auto point = grid.mapping.toLocal(position, size);
+                                           return !point || grid.visit(*point, test);
+                                       });
         }
 
         auto link(std::size_t index, std::size_t parent, std::size_t before) noexcept -> void
@@ -823,7 +1079,17 @@ namespace fungl::scene
 
         if (result)
         {
-            state_->nodes[id.slot_].cachedBounds.reset();
+            auto& node = state_->nodes[id.slot_];
+            const auto previous = std::exchange(node.cachedBounds, {});
+            auto& cache = state_->pickIndex;
+
+            // A repaint can change the capture while preserving the same picking geometry.
+            if (cache && cache->revision == state_->pickRevision && previous && node.entry
+                && state_->leafBounds(items_, id.slot_, *node.entry) == *previous)
+            {
+                ++cache->revision;
+            }
+
             ++state_->pickRevision;
         }
 
@@ -1159,6 +1425,7 @@ namespace fungl::scene
             state_->changes.clear();
             state_->free = State::End;
             state_->count = 0;
+            state_->pickIndex.reset();
             state_->viewCount = 0;
             state_->optimizedCount = 0;
             ++state_->membershipRevision;
@@ -1300,7 +1567,15 @@ namespace fungl::scene
             result = hit;
             return true;
         };
-        state_->visitLeaves(State::Root, view, testLeaf);
+        const auto indexed = [&](std::size_t index, const ViewMapping& mapping)
+        { std::ignore = testLeaf(index, *state_->nodes[index].entry, mapping); };
+
+        if (!accepts || !state_->useIndex(items_, position, windowSize, view, indexed))
+        {
+            candidates.clear();
+            boundary.reset();
+            state_->visitLeaves(State::Root, view, testLeaf);
+        }
 
         // Run application code outside the traversal so edits cannot invalidate links or references.
         for (const auto& candidate : candidates)
@@ -1356,15 +1631,7 @@ extern "C++" namespace fungl::detail
 
             [[nodiscard]] auto outside(const Transform2D& inverse, Bounds box) const -> bool
             {
-                // Use the same inverse as the exact test. Projecting a leaf's box forward can
-                // miss an edge after rounding or cancellation. Each coordinate of the inverse
-                // is monotone in each input, so its two extrema lie at these corners.
-                const Point xMin{.x = inverse.xx < 0 ? high.x : low.x, .y = inverse.xy < 0 ? high.y : low.y};
-                const Point xMax{.x = inverse.xx < 0 ? low.x : high.x, .y = inverse.xy < 0 ? low.y : high.y};
-                const Point yMin{.x = inverse.yx < 0 ? high.x : low.x, .y = inverse.yy < 0 ? high.y : low.y};
-                const Point yMax{.x = inverse.yx < 0 ? low.x : high.x, .y = inverse.yy < 0 ? low.y : high.y};
-                return inverse.apply(xMin).x >= box.right || inverse.apply(xMax).x < box.left || inverse.apply(yMin).y >= box.bottom
-                       || inverse.apply(yMax).y < box.top;
+                return scene::Outside(low, high, inverse, box);
             }
         };
 

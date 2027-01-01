@@ -1391,3 +1391,163 @@ GPU_TEST(Scene, RetainsViewsAndRevisionsAcrossWindowsAfterSceneDestruction)
     ASSERT_TRUE(first->display());
 }
 #endif
+
+namespace
+{
+    constexpr auto Repeats = 40;
+    constexpr auto LayerSize = 75;
+    constexpr Point Probe{.x = 4, .y = 3};
+    constexpr fungl::Rectangle Distant{.position = {.x = 72, .y = 64}, .size = Box.size};
+
+    auto AddLayer(Scene& scene, NodeId group, const fungl::Rectangle& box) -> void
+    {
+        for (int i = 0; i < LayerSize; ++i)
+        {
+            ASSERT_TRUE(scene.add(group, box));
+        }
+    }
+
+    auto RepeatedPick(const Scene& scene, Point point, const ViewMapping& view, fungl::Size size = Canvas) -> std::optional<fungl::scene::Pick>
+    {
+        const auto accept = [](NodeId, Point) { return true; };
+        std::optional<fungl::scene::Pick> hit;
+
+        for (int i = 0; i < Repeats; ++i)
+        {
+            hit = scene.pick(point, size, view, accept);
+        }
+
+        return hit;
+    }
+
+    auto AllHits(const Scene& scene, Point point, const ViewMapping& view) -> std::vector<std::pair<NodeId, Point>>
+    {
+        std::vector<std::pair<NodeId, Point>> hits;
+        std::ignore = scene.pick(point, Canvas, view,
+                                 [&](NodeId id, Point local)
+                                 {
+                                     hits.emplace_back(id, local);
+                                     return false;
+                                 });
+        return hits;
+    }
+}
+
+UNIT_TEST(Scene, RepeatedFilteredPicksPreserveEveryCandidateAcrossViewRuns)
+{
+    Scene scene;
+    const ViewMapping view{Canvas};
+    const auto root = scene.root();
+    AddLayer(scene, root, Box);
+    const auto pane = scene.addGroup(root);
+    ASSERT_TRUE(pane);
+    const Viewport viewport{.position = {.x = 1, .y = 1}, .size = Canvas, .mask = CircleMask{.center = {.x = 10, .y = 10}, .radius = 8}};
+    ASSERT_TRUE(scene.setViewport(*pane, viewport));
+    AddLayer(scene, *pane, Box);
+    const auto tilted = scene.add(*pane, Box);
+    ASSERT_TRUE(tilted);
+    ASSERT_TRUE(scene.setTransform(*tilted, Transform2D::rotation(28)));
+    AddLayer(scene, root, Box);
+
+    constexpr Point middle{.x = 8, .y = 7};
+    constexpr float edge = Box.bounds().right;
+    const Point inside{.x = std::nextafter(edge, 0.0F), .y = Probe.y};
+    const Point outside{.x = edge, .y = Probe.y};
+    const std::array probes{middle, Probe, inside, outside, Point{}};
+    std::vector<std::vector<std::pair<NodeId, Point>>> expected;
+    expected.reserve(std::size(probes));
+
+    for (const auto point : probes)
+    {
+        expected.push_back(AllHits(scene, point, view));
+    }
+
+    std::ignore = RepeatedPick(scene, middle, view);
+
+    for (const auto& [point, hits] : std::views::zip(probes, expected))
+    {
+        EXPECT_EQ(AllHits(scene, point, view), hits);
+    }
+}
+
+UNIT_TEST(Scene, RepeatedFilteredPicksTrackRepaintsMovementAndChangingViews)
+{
+    Scene scene;
+    const auto root = scene.root();
+    const ViewMapping view{Canvas};
+    AddLayer(scene, root, Distant);
+    const auto target = scene.add(root, Box);
+    ASSERT_TRUE(target);
+    ExpectPick(RepeatedPick(scene, Probe, view), *target, Probe);
+    auto tint = Box;
+    tint.color.r = 0;
+    ASSERT_TRUE(scene.update(*target, tint));
+    ExpectPick(RepeatedPick(scene, Probe, view), *target, Probe);
+    ASSERT_TRUE(scene.update(*target, Distant));
+    EXPECT_FALSE(RepeatedPick(scene, Probe, view));
+    ExpectPick(RepeatedPick(scene, Distant.position, view), *target, Distant.position);
+    ASSERT_TRUE(scene.setTransform(*target, Transform2D::translation(Probe - Distant.position)));
+    ExpectPick(RepeatedPick(scene, Probe, view), *target, Distant.position);
+
+    constexpr fungl::Size large{.width = 200, .height = 160};
+    const ViewMapping fitted{large, Canvas};
+    constexpr Point doubled{.x = Probe.x * 2, .y = Probe.y * 2};
+    ExpectPick(RepeatedPick(scene, doubled, fitted, large), *target, Distant.position);
+    EXPECT_FALSE(RepeatedPick(scene, Probe, fitted, large));
+}
+
+UNIT_TEST(Scene, FilteredPicksSurviveReplacementAndReentrantQueriesAfterWarmup)
+{
+    Scene scene;
+    const ViewMapping view{Canvas};
+    const auto root = scene.root();
+    AddLayer(scene, root, Distant);
+    const auto back = scene.add(root, Box);
+    const auto middle = scene.add(root, Box);
+    const auto front = scene.add(root, Box);
+    ASSERT_TRUE(back && middle && front);
+    ExpectPick(RepeatedPick(scene, Probe, view), *front, Probe);
+    std::vector<NodeId> visited;
+    const auto predicate = [&](NodeId id, Point)
+    {
+        visited.push_back(id);
+
+        if (id == *front)
+        {
+            EXPECT_TRUE(scene.remove(*front));
+            EXPECT_TRUE(scene.remove(*middle));
+            const auto replacement = scene.add(root, Box);
+            EXPECT_TRUE(replacement);
+
+            if (replacement)
+            {
+                ExpectPick(RepeatedPick(scene, Probe, view), *replacement, Probe);
+            }
+        }
+
+        return true;
+    };
+    ExpectPick(scene.pick(Probe, Canvas, view, predicate), *back, Probe);
+    EXPECT_EQ(visited, (std::vector{*front, *back}));
+}
+
+UNIT_TEST(Scene, FilteredPicksMatchExactTestsAtTranslatedAndSingularEdges)
+{
+    Scene scene;
+    const ViewMapping view{Canvas};
+    const auto root = scene.root();
+    AddLayer(scene, root, Distant);
+    const auto leaf = scene.add(root, Box);
+    ASSERT_TRUE(leaf);
+    const Transform2D tiny{.xx = 1e-24F, .yy = 1e-24F, .tx = Probe.x, .ty = Probe.y};
+    const Transform2D huge{.xx = 1e24F, .yy = 1e24F, .tx = -1e24F, .ty = -1e24F};
+    const Transform2D flipped{.xx = -1, .xy = .25F, .yx = .5F, .yy = 1, .tx = 16};
+
+    for (const auto transform : {tiny, huge, flipped, Transform2D::scaling(0, 1)})
+    {
+        ASSERT_TRUE(scene.setTransform(*leaf, transform));
+        const auto expected = AllHits(scene, Probe, view);
+        std::ignore = RepeatedPick(scene, Probe, view);
+        EXPECT_EQ(AllHits(scene, Probe, view), expected);
+    }
+}

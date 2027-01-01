@@ -646,6 +646,14 @@ the application's frame predicate once with `controls.setHitTest`.
 The registry tests its own targets and applies the same occlusion
 rules when checking keyboard focus and accessibility.
 
+For repeated picks with a predicate, the scene can group leaves in a
+spatial grid for each run of leaves sharing a view. A grid cell narrows
+the search. The scene still tests the exact local boxes in reverse
+painter order and gathers candidates before calling the predicate.
+Repainting a leaf with the same local bounds can reuse the grid.
+Changes to placement, bounds, visibility, order or the view invalidate
+it. Small or frequently changing scenes use the ordinary traversal.
+
 Use `scene.localBounds(leaf)` for the box enclosing the captured vertices
 even if the leaf is hidden. A sprite's own origin and rotation are already
 part of the capture. Use a node transform for rotation when the local box
