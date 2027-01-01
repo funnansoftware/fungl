@@ -21,6 +21,13 @@ for their descendants. Siblings draw in painter order by default. A group
 can [opt into fewer state changes](#opt-in-render-ordering) when drawing
 its leaves in a different order preserves the result.
 
+**Proposed API for review.** [`fungl::update`](#scoped-updates) lets
+a caller check several scene operations once. It can also
+[update a scene and controls together](#updating-a-scene-and-controls-together),
+even when the controls draw in a separate scene.
+The existing [`Scene` methods](#the-optional-scene-module) remain available.
+The scoped API and examples marked as proposals are not implemented yet.
+
 ## Decisions
 
 | Topic | Decision | Basis |
@@ -33,6 +40,7 @@ its leaves in a different order preserves the result.
 | Root | Give the root a real ID. Use one explicit-parent signature for each creation operation. The root survives `clear()`, resets its placement and follows the tree on a move. `size()` excludes it. | Design |
 | Node kinds | Groups and leaves are fixed kinds. Only groups have children. | Design. One ordering rule covers every case. |
 | Edits | Edit by ID. Reparenting keeps local transforms. | Design. It needs no matrix inverse and stays defined under a zero scale. |
+| Scoped updates (proposed) | Use `fungl::update` for several immediate operations with one checked result. Keep `Scene::update` for recapturing one leaf. | [Shared failure handling](#scoped-updates) preserves successful work and the atomic guarantee of [`setTransforms`](#batched-transforms). |
 | Math | Add translation, scaling, clockwise rotation and parent-times-local composition to core. | Design. Every application would otherwise write the same helper. |
 | Paint order | Keep one contiguous interval per subtree. Use a later group for overlays and separate submissions for frequently changing content. | [Edits on one list](#edits-on-one-list): one structural edit costs about one immediate frame. |
 | Propagation | Resolve each command eagerly. Use [`setTransforms`](#batched-transforms) to apply a pose with overlapping subtrees in one command. | [Transform propagation](#transform-propagation): equal for one moving level, 15.39 against 2.85 ms for 20-deep chains. |
@@ -231,6 +239,268 @@ camera when it belongs in the world. Those items cannot inherit a group transfor
 group as you create it if the input allows. Filling pre-created groups from first
 to last can take [quadratic time](#constructing-sibling-groups).
 
+### Scoped updates
+
+**Proposal.** The free function `fungl::update` calls a lambda once,
+synchronously. For a single operation, the existing checked call such as
+`scene.setVisible(id, false)` is still the shortest path. For several
+related operations, use the supplied `scene::Update&` and check the
+result of the whole call.
+
+| Call | Callback parameters, in order | Exported by |
+| --- | --- | --- |
+| `fungl::update(scene, callback)` | `scene::Update& nodes` | `fungl.scene` |
+| [`fungl::update(controls, callback)`](ui-controls.md#scoped-updates) | `ui::Update& widgets` | `fungl.ui` |
+| [`fungl::update(scene, controls, callback)`](#updating-a-scene-and-controls-together) | `scene::Update& nodes`, `ui::Update& widgets` | `fungl.ui` |
+
+#### Building a ship
+
+This is the scoped alternative to the three checked additions in
+[the moving ship example](#example-moving-a-ship). The group ID is
+usable immediately. Add the flame first so the hull draws over its base.
+
+```cpp
+import std;
+import fungl;
+import fungl.scene;
+
+struct ShipNodes
+{
+    fungl::scene::NodeId ship;
+    fungl::scene::NodeId flame;
+    fungl::scene::NodeId hull;
+};
+
+[[nodiscard]] auto AddShip(fungl::scene::Scene& scene, const fungl::Sprite& exhaust,
+                           const fungl::Sprite& hull) -> std::expected<ShipNodes, fungl::Error>
+{
+    return fungl::update(scene, [&](fungl::scene::Update& nodes)
+    {
+        ShipNodes ids;
+        ids.ship = nodes.addGroup(scene.root());
+        ids.flame = nodes.add(ids.ship, exhaust);
+        ids.hull = nodes.add(ids.ship, hull);
+        return ids;
+    });
+}
+
+[[nodiscard]] auto UpdateShip(fungl::scene::Scene& scene, ShipNodes ids, fungl::Transform2D pose,
+                              const fungl::Sprite& nextExhaust) -> std::expected<void, fungl::Error>
+{
+    return fungl::update(scene, [&](auto& nodes)
+    {
+        nodes.setTransform(ids.ship, pose);
+        nodes.update(ids.flame, nextExhaust);
+    });
+}
+```
+
+Check `AddShip` before using the IDs. Call `UpdateShip` when both the pose
+and the flame image change. `nodes.update` performs the same single-leaf
+capture as `Scene::update`. When only the pose changes, call
+`scene.setTransform(ids.ship, pose)` directly to reuse both drawings.
+
+#### What one result covers
+
+An update remembers the first failure of an operation through the
+supplied `Update` objects. On normal return that error takes precedence
+over the callback's result. Otherwise the result follows this table.
+
+| Callback returns | Caller receives |
+| --- | --- |
+| An owned value `T`, such as `ShipNodes` | `std::expected<T, fungl::Error>` containing that value |
+| `void` | A successful `std::expected<void, fungl::Error>` |
+| `std::expected<T, fungl::Error>`, including `T = void` | The callback's own success or error in that same type |
+
+Return a checked result to propagate an application error. For example,
+a callback can end with `return UpdateShip(scene, ids, pose, nextExhaust);`.
+The caller still checks a single `std::expected<void, fungl::Error>`.
+A bare `return;` in a `void` callback reports only scoped failures.
+
+- **Scoped calls.** Each operation runs immediately with the usual
+  validation. Keep the first error code and diagnostic and add the
+  scoped call's file and line. Then `nodes.failed()` returns true and
+  later calls through the same scope skip validation and work. A failed
+  or skipped addition returns an invalid ID. Skipped calls never capture
+  a drawable.
+- **Direct calls and nested updates.** A call on `scene` or a new
+  `fungl::update` has its own result, even on the same scene. It still
+  runs after a scoped failure. Check it or return it to the caller.
+  Check `nodes.failed()` before calling `UpdateShip` if it should run
+  only on success. Pass the existing `Update&` to a helper to share the
+  outer result. See [an example of a checked helper](ui-controls.md#scoped-updates).
+- **Callback code.** The lambda continues to run after a scoped failure.
+  Argument expressions and assignments can still have side effects.
+  Keep IDs local until the result succeeds. Removal can invalidate an ID
+  at any point.
+- **Earlier changes stand.** If the flame capture fails in `UpdateShip`,
+  the new pose remains and the previous flame drawing survives. For
+  cleanup in a shared scene, create a parent group with a checked call
+  before the scope and remove that subtree on failure. Check the removal.
+- `nodes.setTransforms` keeps the [atomic batch](#batched-transforms)
+  guarantee for that call alone. Repeated `setTransform` calls still
+  propagate individually. The scope introduces no command queue, deferred
+  validation, implicit drawing or rollback.
+- The usual [capture rules](#callbacks-during-capture) apply. A text
+  error deferred by `add` can still surface at `display()`. Exceptions
+  escaping the callback, including drawable and allocation exceptions,
+  propagate after scope cleanup. Even if a call recorded an error first,
+  an escaping exception prevents a normal return.
+
+#### Scene update interface
+
+The proposed `fungl.scene` module exports `scene::Update` and the scene
+overload below. The callback borrows the update object for the duration
+of the call. Pass it by reference to helpers, as in
+[Pixel Painter](ui-controls.md#arrange-on-startup-and-resize).
+Use the original scene for queries and `clear()`. Keep the scene and
+any participating registry alive at stable addresses throughout the call.
+
+This sketch includes the common callback constraint from core. The
+function templates deduce their return types in their definitions,
+omitted here.
+
+```cpp
+namespace fungl::scene
+{
+    class Update
+    {
+    public:
+        Update(const Update&) = delete;
+        Update(Update&&) = delete;
+        auto operator=(const Update&) -> Update& = delete;
+        auto operator=(Update&&) -> Update& = delete;
+
+        [[nodiscard]] auto failed() const noexcept -> bool;
+        [[nodiscard]] auto addGroup(NodeId parent, std::source_location where = std::source_location::current()) -> NodeId;
+        [[nodiscard]] auto add(NodeId parent, const Drawable auto& object,
+                               std::source_location where = std::source_location::current()) -> NodeId;
+        auto update(NodeId id, const Drawable auto& object, std::source_location where = std::source_location::current()) -> void;
+
+        auto setTransform(NodeId id, Transform2D local, std::source_location where = std::source_location::current()) -> void;
+        auto setTransforms(std::span<const TransformEdit> edits,
+                           std::source_location where = std::source_location::current()) -> void;
+        auto setViewport(NodeId group, std::optional<Viewport> viewport,
+                         std::source_location where = std::source_location::current()) -> void;
+        auto setCamera(NodeId group, std::optional<Camera> camera,
+                       std::source_location where = std::source_location::current()) -> void;
+        auto setShader(NodeId id, std::optional<ShaderBinding> shader,
+                       std::source_location where = std::source_location::current()) -> void;
+        auto setBlend(NodeId id, std::optional<BlendMode> blend,
+                      std::source_location where = std::source_location::current()) -> void;
+        auto setRenderOrder(NodeId group, RenderOrder order, std::source_location where = std::source_location::current()) -> void;
+        auto setVisible(NodeId id, bool visible, std::source_location where = std::source_location::current()) -> void;
+        auto moveBefore(NodeId id, std::optional<NodeId> before,
+                        std::source_location where = std::source_location::current()) -> void;
+        auto reparent(NodeId id, NodeId parent, std::source_location where = std::source_location::current()) -> void;
+        auto remove(NodeId id, std::source_location where = std::source_location::current()) -> void;
+    };
+}
+
+namespace fungl::detail
+{
+    template <typename T>
+    inline constexpr bool UpdateValue = std::is_void_v<T> ||
+        (std::is_object_v<T> && !std::is_array_v<T> && !std::same_as<T, std::in_place_t> && !std::same_as<T, std::unexpect_t>);
+
+    template <typename E>
+    inline constexpr bool UpdateValue<std::unexpected<E>> = false;
+
+    template <typename T, typename E>
+    inline constexpr bool UpdateValue<std::expected<T, E>> = std::same_as<E, Error>;
+
+    template <typename F, typename... Args>
+    concept UpdateCallback = std::invocable<F, Args...> && UpdateValue<std::remove_cv_t<std::invoke_result_t<F, Args...>>>;
+}
+
+namespace fungl
+{
+    template <typename Owner, typename F>
+        requires std::same_as<Owner, scene::Scene> && detail::UpdateCallback<F, scene::Update&>
+    [[nodiscard]] auto update(Owner& scene, F&& callback);
+}
+```
+
+Check the owner type **before** testing the callback. With both modules
+imported, this lets an `auto&` lambda call `nodes.setTransform` without
+the compiler also instantiating its body with a `ui::Update&`. Keep
+`invoke_result_t` out of the trailing return type for the same reason.
+The constraint excludes reference results and `std::expected` with a
+different error type. To return an error directly, give the lambda an
+explicit `std::expected<T, fungl::Error>` return type.
+
+Share the constraint, callback invocation and first-error handling in
+core. An internal factory constructs both kinds of `Update` with private
+constructors and the same error record for one call. Keep the overloads
+with their optional modules so `fungl` can build alone and `fungl.scene`
+can build without `fungl.ui`. The [UI overloads](ui-controls.md#update-overloads)
+follow the same contract. For Windows DLLs, give `scene::Update` the
+same `export extern "C++"` linkage as [`NodeId`](../src/scene/NodeId.ixx).
+
+### Updating a scene and controls together
+
+**Proposal with `fungl.ui`.** The [radar toolbar example](ui-controls.md#updating-a-scene-and-controls-together)
+builds the artwork and attaches a Reset button to its scene group.
+Later, the application can move that group and enable or disable Reset
+with a single checked call. The button follows the group automatically.
+
+```cpp
+import std;
+import fungl;
+import fungl.scene;
+import fungl.ui;
+
+[[nodiscard]] auto SetRadarState(fungl::scene::Scene& scene, fungl::ui::Controls& controls,
+                                 fungl::scene::NodeId radar, fungl::ui::ControlId reset,
+                                 fungl::Transform2D pose, bool canReset) -> std::expected<void, fungl::Error>
+{
+    return fungl::update(scene, controls, [&](auto& nodes, auto& widgets)
+    {
+        nodes.setTransform(radar, pose);
+        widgets.setEnabled(reset, canReset);
+    });
+}
+```
+
+`nodes` and `widgets` share one error record. An invalid pose skips
+`widgets.setEnabled` and both `failed()` queries become true. A stale
+button ID leaves a successful move in place. Check the result before
+proceeding with [input and drawing](ui-controls.md#arrange-and-draw).
+The scope never calls `route`, `sync` or `display` on its own.
+
+Direct edits, nested updates and explicit `layout` calls return their
+own results. Wait for the outermost update on the registry to finish
+before calling `route`, `focus`, `activate`, `accessibility` or `sync`.
+Calling one early returns `InvalidOperation` to that caller and leaves
+the scope's error record unchanged.
+
+The scene and registry can be independent. For example, a map in one
+scene can move while a toolbar in another scene changes state. Each
+operation validates IDs against its own owner. Passing a map node to
+`widgets.add` for a toolbar backed by another scene fails at that call
+with `InvalidNodeId`.
+
+When they share a scene, choose the relationship that fits the content.
+
+| Goal | Scoped call | Ownership and placement |
+| --- | --- | --- |
+| Put a control in an application group | `widgets.add(radar, ui::Panel{})` | The panel follows the group and inherits UI properties from the control root. |
+| Put scene nodes inside a control | `nodes.add(widgets.contentNode(panel), terrain)` | The registry owns the [content group](ui-controls.md#content-nodes). Its descendants draw above the panel background and below ordinary child controls. Removing the panel removes the subtree. |
+| Draw a child control in a separate overlay | `widgets.attach(menu, overlay)` | The menu keeps its UI parent. Its box uses the overlay's coordinates. Use `widgets.attach(menu, std::nullopt)` to restore ordinary placement. |
+
+Use the [control-parent overload](ui-controls.md#attaching-to-a-scene)
+of `add` for ordinary child controls. A content node belongs to the
+registry's scene. Edit the application's descendants through that scene
+and leave the group itself under UI control. The group adds no clip.
+An application [viewport](#inherited-cameras-and-viewports) inside it
+still resets inherited placement and camera.
+
+Scene capture keeps the [usual rules](#callbacks-during-capture) for
+independent edits and ID revalidation. During a UI painter or hit-test
+callback, keep the participating scene and registry read-only. The
+[UI callback restrictions](ui-controls.md#ownership-and-errors) also
+apply to nested updates.
+
 ### Batched transforms
 
 Use `setTransform` to move one node. When a parent and child both move in the
@@ -320,6 +590,13 @@ layout. Apply a draw's extra state with `view.nested(state)`. Pass the
 current window size to the query so logical fitting and letterboxing
 follow a resize. Rebuild the mapping if the layout or camera changes.
 
+**With the proposed [UI view](ui-controls.md#identity-and-layout)**,
+pass the original pointer in window units. The UI root carries its
+layout scale. A control attached to a scene group uses the group's
+placement. A proposed `ViewMapping::logicalSize()` query exposes the
+stored optional logical size so `ui::View::fromWindow` can recognize
+a fixed fit even when the logical and window extents coincide.
+
 `scene.pick(pointer, size, view)` returns the first visible leaf in
 reverse painter order whose local box contains the pointer. The result
 is a [Pick](../src/scene/Pick.ixx) with the leaf's `id` and the point
@@ -363,6 +640,11 @@ predicate to accept buttons and the solid part of each portal frame. Labels,
 instrument artwork and shadows let the query continue. This keeps an exposed
 button clickable under a shadow while a frame covering the button blocks it.
 Raising a portal group changes which control wins the next pick.
+
+For the [proposed controls](ui-controls.md#routing-one-event), install
+the application's frame predicate once with `controls.setHitTest`.
+The registry tests its own targets and applies the same occlusion
+rules when checking keyboard focus and accessibility.
 
 Use `scene.localBounds(leaf)` for the box enclosing the captured vertices
 even if the leaf is hidden. A sprite's own origin and rotation are already
@@ -634,7 +916,8 @@ together can also reduce draws. See the [measurements](push-state-plan.md#group-
 
 ### Scene failures
 
-An edit returning an error makes no change of its own.
+An individual operation returning an error makes no change of its own.
+A [scoped update](#scoped-updates) preserves earlier successful operations.
 
 | Failure | Result |
 | --- | --- |
@@ -1204,6 +1487,22 @@ renderer internals.
    100,000 leaves. Time edits, draw and display separately for a stationary scene,
    sparse leaf edits, moving groups, repeated edits to the same group, hiding and
    reordering.
+5. **Scoped updates (proposed).** Compare direct and scoped additions,
+   leaf changes and transforms. Check value, `void` and checked results,
+   including `std::expected<void, Error>`. Fail a scoped edit, verify its
+   code, file and line, and return a different error from the callback.
+   The first error wins. Check `failed()`, skipped captures, invalid IDs,
+   preserved earlier edits and an invalid atomic pose. Run direct calls
+   and a nested update on the same scene after failure. Check their
+   independent results and propagation via the callback's return. Exercise
+   capture edits, a throwing drawable, cleanup and retry.
+6. **Module boundaries (proposed).** Compile the ship example alone
+   and again with `fungl.ui` imported on MSVC, GCC, Clang and Emscripten.
+   Use generic lambdas with all three overloads. Check that reference
+   results and foreign error types are rejected. Link a Windows DLL
+   consumer. Exercise [combined updates](ui-controls.md#new-behavior-to-verify)
+   in shared and separate scenes, including invalid foreign nodes,
+   control removal with content and an overlay.
 
 ## Local experiment map
 
