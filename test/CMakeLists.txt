@@ -97,6 +97,12 @@ else()
     endif()
     target_link_libraries(fungl-tests PRIVATE SDL3::SDL3)
 
+    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        target_sources(fungl-tests PRIVATE CocoaTextInput.test.mm)
+        set_source_files_properties(CocoaTextInput.test.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+        target_link_libraries(fungl-tests PRIVATE "-framework AppKit")
+    endif()
+
     if(NOT ANDROID)
         target_sources(fungl-tests PRIVATE PackagedAssets.test.cpp)
         set(packaged_assets "${test_font}" "${CMAKE_CURRENT_SOURCE_DIR}/assets/FourPixels.png")

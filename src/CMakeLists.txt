@@ -42,6 +42,11 @@ target_sources(${PROJECT_NAME}
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    target_sources(fungl PRIVATE CocoaTextInput.mm)
+    target_link_libraries(fungl PRIVATE "-framework AppKit")
+endif()
+
 if(BUILD_ENABLE_TESTS AND NOT BUILD_SHARED_LIBS)
     target_compile_definitions(fungl PRIVATE FUNGL_RENDER_STATS)
 endif()

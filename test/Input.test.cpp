@@ -310,6 +310,51 @@ GPU_TEST(EditorComposition, SelectingTheCombiningAccentHighlightsTheWholeCluster
     CheckPreview(test::FontPath(), {.text = accent, .start = 1, .length = 1}, accent);
 }
 
+GPU_TEST(EditorHeader, UsesTheLoadedFontAndClipsLongNamesWithoutCountingUtf8Bytes)
+{
+    // The filename has 264 pixels. At size 16 the test font fits 22 glyphs.
+    constexpr fungl::Size bounds{.width = 638, .height = 240};
+    auto window = fungl::Window::create({.size = bounds, .logicalSize = bounds, .enableScreenshots = true});
+    ASSERT_TRUE(window) << window.error().message;
+    const Document document{"sample"};
+    View view{"sample"};
+    view.focus(false);
+    const auto frame = [&](std::string name)
+    {
+        view.setName(std::move(name));
+        view.resize(bounds, document);
+        return view.draw(*window, document).and_then([&] { return window->display(); }).and_then([&] { return window->capture(); });
+    };
+
+    // Change the 21st glyph after a prefix of 20 glyphs but 22 bytes.
+    constexpr auto asciiLength = 18UZ;
+    const std::string ascii(asciiLength, 'A');
+    const auto prefix = ascii + "\xC3\xA9\xC3\xA9";
+    const auto acute = prefix + "\xC3\xA9VAAB";
+    const auto omega = prefix + "\xCE\xA9VAAB";
+    const auto placeholders = frame(ascii + "???VAAB");
+    ASSERT_TRUE(placeholders) << placeholders.error().message;
+    ASSERT_TRUE(view.loadFont(test::FontPath()));
+    const auto first = frame(acute);
+    const auto second = frame(omega);
+    // Linear filtering can sample the first hidden glyph at the clip edge.
+    // Leave it unchanged and swap the next two glyphs.
+    const auto clipped = frame(prefix + "\xCE\xA9VABA");
+    ASSERT_TRUE(first) << first.error().message;
+    ASSERT_TRUE(second) << second.error().message;
+    ASSERT_TRUE(clipped) << clipped.error().message;
+    ASSERT_EQ(first->size(), second->size());
+    ASSERT_EQ(second->size(), clipped->size());
+    EXPECT_FALSE(std::ranges::equal(first->pixels(), second->pixels()));
+    EXPECT_TRUE(std::ranges::equal(second->pixels(), clipped->pixels()));
+
+    ASSERT_TRUE(view.loadFont({}));
+    const auto fallback = frame(omega);
+    ASSERT_TRUE(fallback) << fallback.error().message;
+    ASSERT_EQ(fallback->size(), placeholders->size());
+    EXPECT_TRUE(std::ranges::equal(fallback->pixels(), placeholders->pixels()));
+}
+
 UNIT_TEST(EditorInput, SelectionAndHistoryUseCharactersWithoutConsumingAltGrOrRepeat)
 {
     using enum fungl::EventKeyboard::Modifiers;

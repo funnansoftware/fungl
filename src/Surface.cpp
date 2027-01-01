@@ -1,6 +1,9 @@
 module;
 
 #include <SDL3/SDL.h>
+#ifdef SDL_PLATFORM_MACOS
+#include "CocoaTextInput.h"
+#endif
 
 module fungl:surface;
 
@@ -65,6 +68,9 @@ namespace fungl
         static constexpr int SynchronousRedraw = 1;
 
         detail::ClaimedWindow window;
+#ifdef SDL_PLATFORM_MACOS
+        detail::CocoaTextInput textInput;
+#endif
         std::optional<detail::WindowFrames> screenshots;
         const SDL_WindowID id{SDL_GetWindowID(window.get())};
         std::weak_ptr<Surface> watchTarget;

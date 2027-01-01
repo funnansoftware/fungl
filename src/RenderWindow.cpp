@@ -1,6 +1,9 @@
 module;
 
 #include <SDL3/SDL.h>
+#ifdef SDL_PLATFORM_MACOS
+#include "CocoaTextInput.h"
+#endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten/em_js.h>
 #endif
@@ -507,11 +510,16 @@ namespace fungl
             rect = {.x = static_cast<int>(x), .y = static_cast<int>(y), .w = width, .h = height};
         }
 
-        if (!SDL_SetTextInputArea(windowSurface()->window.get(), area ? &rect : nullptr, area ? cursor : 0))
+        auto* const window = windowSurface()->window.get();
+
+        if (!SDL_SetTextInputArea(window, area ? &rect : nullptr, area ? cursor : 0))
         {
             return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetTextInputArea");
         }
 
+#ifdef SDL_PLATFORM_MACOS
+        windowSurface()->textInput.update(area && SDL_TextInputActive(window) ? window : nullptr);
+#endif
         return {};
     }
 

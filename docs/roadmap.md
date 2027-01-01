@@ -23,8 +23,8 @@ and [IME candidate placement](#text-composition-and-caret-placement) across disp
 
 **Application readiness** — The [Windows checks](#windows-application-checks)
 covered the editors, file pickers and display scaling. The [remaining checks](#4-application-readiness)
-include IME placement during macOS zoom, display changes and device
-suspension. The [game readiness PR](https://github.com/funnansoftware/fungl/pull/82)
+include Windows retests for filenames and window placement, display
+changes and device suspension. The [game readiness PR](https://github.com/funnansoftware/fungl/pull/82)
 tracks the desktop and browser accessibility checks separately.
 
 These are proposed milestones. They can proceed independently. As work
@@ -509,6 +509,13 @@ In [Pixel Painter](../example/README.md#pixel-painter) on Vulkan, saving
 pixels, including transparency. Canceling Open kept a one-pixel edit.
 Undo after opening the original restored that same edit.
 
+- [ ] Reopen `東京 sample.txt` with [MS Gothic](../example/README.md#ime-composition)
+  on Windows. Verify that the header shows `東京` before and after an edit.
+  The [header](../example/texteditor/View.cpp) now uses the loaded font.
+  Hiragino Sans showed the filename correctly on macOS. The
+  [GPU_EditorHeader test](../test/Input.test.cpp) checks multibyte names,
+  clipping and the bitmap fallback.
+
 ### Text composition and caret placement
 
 **First use case** — type with an input method editor (IME) in
@@ -539,12 +546,14 @@ text exactly once. Canceling leaves the document unchanged.
   points below the caret's lower edge on lines 1 and 30. Changing and
   canceling candidates left the document intact. After paging down,
   accepting `漢字` committed it once without adding a newline.
-- [ ] Keep an open candidate list near the caret when zooming the macOS
-  window. With Japanese conversion active, Cocoa reported the new caret
-  position but the list stayed at its original screen position, even
-  after cycling candidates. With Hiragino Sans at 2×, the reported caret
-  moved from (664, 204) to (569, 177) in screen points. The list stayed
-  at (666, 211). Preserve the uncommitted preview while fixing it.
+- [x] Keep an open candidate list near the caret when zooming the macOS
+  window. With Japanese Romaji input and Hiragino Sans at 2×, the caret
+  moved from (664, 204) to (569, 177) in screen points. The open list
+  followed from (666, 211) to (571, 184) and back. Cycling and canceling
+  preserved the document. A second conversion committed `かんじ` once
+  after zoom. The [Cocoa workaround](../src/CocoaTextInput.mm) only moves
+  a single matching panel beside the old caret. [Tests](../test/CocoaTextInput.test.mm)
+  cover ambiguous matches, animated moves and panels AppKit already moved.
 - [ ] Repeat the live candidate check after moving between displays with
   different densities. The automated placement checks cover scale
   notifications without a physical display change.
@@ -627,6 +636,12 @@ text exactly once. Canceling leaves the document unchanged.
   On the first move to 1.5×, the client origin landed 3 units right and
   14 down from the request. The move back to 1× had the opposite offset.
   Repeating `setPosition()` on the destination display matched the request.
+- [ ] Verify the [first move across Windows display scales](../test/WindowManagement.test.cpp)
+  on Direct3D 12 and Vulkan. Run
+  `GPU_WindowOptions.PlacesTheClientOriginOnTheFirstMoveAcrossWindowsDisplayScales`
+  with differently scaled displays attached. Check hidden and visible
+  windows in both directions. [Window positioning](../src/WindowManagement.cpp)
+  now retries once when the change in frame borders exactly explains the offset.
 - [ ] Repeat with a change in pixel density. Unplug a display and reopen
   a window on a remaining display. Check the client area fits and both
   the scale and the display list update.

@@ -96,6 +96,47 @@ GPU_TEST(WindowOptions, RestoresPlacementFromADisplaySnapshotTakenBeforeOpeningA
     EXPECT_FALSE(restored->isVisible());
 }
 
+#ifdef _WIN32
+GPU_TEST(WindowOptions, PlacesTheClientOriginOnTheFirstMoveAcrossWindowsDisplayScales)
+{
+    const auto displays = fungl::Window::displays();
+    ASSERT_TRUE(displays) << displays.error().message;
+    ASSERT_FALSE(std::empty(*displays));
+    const auto& primary = displays->front();
+    const auto other = std::ranges::find_if(*displays, [&](const fungl::Display& display) { return display.contentScale != primary.contentScale; });
+
+    if (other == std::end(*displays))
+    {
+        GTEST_SKIP() << "Requires Windows displays with different scaling";
+    }
+
+    // Leave room for the window frame on both displays.
+    constexpr fungl::Point inset{.x = 96, .y = 96};
+    const auto first = primary.workArea.position + inset;
+    const auto second = other->workArea.position + inset;
+    using enum fungl::WindowFlags;
+    auto window = fungl::Window::create({.size = {.width = 640, .height = 360}, .flags = {Resizable, Hidden}, .position = second});
+    ASSERT_TRUE(window) << window.error().message;
+    EXPECT_EQ(window->position(), second);
+
+    for (const bool visible : {false, true})
+    {
+        if (visible)
+        {
+            ASSERT_TRUE(window->show());
+        }
+
+        for (const auto position : {first, second})
+        {
+            ASSERT_TRUE(window->setPosition(position));
+            ASSERT_TRUE(window->processEvents());
+            EXPECT_EQ(window->position(), position);
+            EXPECT_EQ(window->isVisible(), visible);
+        }
+    }
+}
+#endif
+
 GPU_TEST_F(WindowManagement, ReportsObservedStateEvenIfRequestsAreDelayedOrClamped)
 {
     auto* const native = SDL_GetWindowFromID(windowId());

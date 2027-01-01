@@ -72,6 +72,7 @@ auto View::loadFont(const std::filesystem::path& path) -> std::expected<void, fu
     if (path.empty())
     {
         font_.reset();
+        file_ = {};
         lines_.clear();
         return {};
     }
@@ -85,6 +86,7 @@ auto View::loadFont(const std::filesystem::path& path) -> std::expected<void, fu
     }
 
     font_ = *std::move(font);
+    file_ = fungl::Text{*font_};
     lines_.clear();
     return {};
 }
@@ -507,9 +509,25 @@ auto View::drawBars(fungl::Window& window, const Document& document) -> void
 
     if (fileSpace > Cell)
     {
-        file_.text = std::format("{}{}   {} lines", document.dirty() ? "* " : "", name_, document.lineCount());
-        file_.text.resize(std::min(std::size(file_.text), static_cast<std::size_t>(fileSpace / Cell)));
-        Label(window, file_, fileX, titleY, Muted);
+        auto caption = std::format("{}{}   {} lines", document.dirty() ? "* " : "", name_, document.lineCount());
+
+        if (font_)
+        {
+            // Clip in pixels to keep the filename's UTF-8 intact.
+            std::ranges::replace_if(caption, [](unsigned char byte) { return byte < ' '; }, ' ');
+            file_.text = std::move(caption);
+            file_.position = Point(0, 1);
+            file_.color = Muted;
+            const fungl::Viewport clip{.position = Point(fileX, (Header - Pitch) / 2), .size = {.width = fileSpace, .height = Pitch}};
+            window.draw(file_, {.viewport = clip});
+        }
+        else
+        {
+            file_.text.clear();
+            appendCells(file_, caption);
+            file_.text.resize(std::min(std::size(file_.text), static_cast<std::size_t>(fileSpace / Cell)));
+            Label(window, file_, fileX, titleY, Muted);
+        }
     }
 
     if (size_.width >= wide)

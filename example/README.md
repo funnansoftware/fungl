@@ -372,6 +372,8 @@ points that a reader usually sees as one character. For example, paste
 letter and the emoji. Backspace removes the letter with its accent, and
 Delete removes the whole emoji. The built-in bitmap font shows one `?`
 per non-ASCII cluster. The document keeps each cluster's original UTF-8 bytes.
+With `--font`, the document and the filename in the header use the same
+font. Long names clip at the edge of the available header space.
 
 | Action | Controls |
 | --- | --- |
@@ -428,9 +430,9 @@ Type `kanji` before the final period on a line and use Space to cycle
 through candidates. Press Escape to cancel or Return to confirm the
 selection and finish conversion.
 
-Try zooming the window while the candidate list is open. On macOS,
-the list can [stay at its old screen position](../docs/roadmap.md#text-composition-and-caret-placement)
-even though the editor reports the new caret position.
+On macOS, zoom the window while the candidate list is open, cycle to
+another candidate and restore the window. The [list should follow the caret](../docs/roadmap.md#text-composition-and-caret-placement)
+and the preview should stay underlined until you cancel or finish conversion.
 
 ```sh
 ./build/arm64-macos-clang-debug/example/texteditor --font "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"

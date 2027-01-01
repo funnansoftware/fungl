@@ -41,6 +41,44 @@ namespace fungl
 
             return coordinate;
         }
+
+        [[nodiscard]] auto SetClientPosition(SDL_Window* window, int x, int y) -> bool
+        {
+#ifdef _WIN32
+            // SDL computes the outer frame position using the source monitor's DPI.
+            constexpr auto excluded = SDL_WINDOW_BORDERLESS | SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED;
+            SDL_Point before{};
+            const bool framed =
+                (SDL_GetWindowFlags(window) & excluded) == 0 && SDL_GetWindowBordersSize(window, &before.y, &before.x, nullptr, nullptr);
+
+            if (!SDL_SetWindowPosition(window, x, y))
+            {
+                return false;
+            }
+
+            // Win32 reports the new client origin synchronously.
+            SDL_Point actual{};
+
+            if (!framed || !SDL_GetWindowPosition(window, &actual.x, &actual.y) || (actual.x == x && actual.y == y))
+            {
+                return true;
+            }
+
+            // Retry once at the destination DPI only if the frame change accounts for
+            // the entire offset. Leave other window manager adjustments alone.
+            SDL_Point after{};
+
+            if (SDL_GetWindowBordersSize(window, &after.y, &after.x, nullptr, nullptr)
+                && std::int64_t{actual.x} - x == std::int64_t{after.x} - before.x && std::int64_t{actual.y} - y == std::int64_t{after.y} - before.y)
+            {
+                return SDL_SetWindowPosition(window, x, y);
+            }
+
+            return true;
+#else
+            return SDL_SetWindowPosition(window, x, y);
+#endif
+        }
     }
 
     auto RenderWindow::configure(const WindowOptions& options) -> std::expected<void, Error>
@@ -162,7 +200,7 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::InvalidOperation, .message = "Invalid desktop position"}};
         }
 
-        return Request(SDL_SetWindowPosition(windowSurface()->window.get(), *x, *y), "SDL_SetWindowPosition");
+        return Request(SetClientPosition(windowSurface()->window.get(), *x, *y), "SDL_SetWindowPosition");
     }
 
     auto RenderWindow::setSize(Size size) -> std::expected<void, Error>
