@@ -59,7 +59,12 @@ async function choose(host, name, filename, bytes) {
 async function outputAt({evaluate, expect}, level) {
     // Collect fresh callbacks so a previous volume cannot satisfy the check.
     await evaluate('peaks.length = 0');
-    await expect(`peaks.length >= 8 && peaks.slice(-8).every(p => Math.abs(p - ${level}) < 0.001)`, true);
+    try {
+        await expect(`peaks.length >= 8 && peaks.slice(-8).every(p => Math.abs(p - ${level}) < 0.001)`, true);
+    } catch (error) {
+        console.error('Playback state and recent peaks', await evaluate('[Module.SDL3.audioContext.state, peaks.slice(-8)]'));
+        throw error;
+    }
 }
 
 async function switchTabs({send, expect}, away) {
@@ -75,8 +80,11 @@ export async function courier(host) {
     const {send, key, press, evaluate, expect, openExample, screenshot} = host;
     await openExample('meteorcourier', 1280, 720);
     await observeOutput(evaluate);
+    // Zero also means no file has been chosen yet. Wait for the change
+    // event and the game to consume the WAV before delaying the PNG read.
+    await evaluate(`document.getElementById('music').addEventListener('change', () => window.wavChosen = true, {once: true})`);
     await choose(host, 'KeyB', 'test.wav', wav());
-    await expect('Module.musicSelection', 0);
+    await expect('window.wavChosen && Module.musicSelection === 0', true);
     // Delay only the file read. The browser picker, decoder, cache and draw
     // all run normally. A short Space press must survive the pending read.
     const ship = await evaluate(`(async () => {
