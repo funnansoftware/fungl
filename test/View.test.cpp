@@ -28,6 +28,56 @@ namespace
     }
 }
 
+UNIT_TEST(View, BlinkDeadlineFollowsTheDrawnFrameEvenWhenPresentationCrossesIt)
+{
+    using namespace std::chrono_literals;
+    constexpr std::chrono::steady_clock::time_point start{};
+    const Document document{"sample"};
+    View view{"sample"};
+    view.resize(WindowSize, document);
+
+    EXPECT_EQ(view.caretForFrame(document, start), CaretAt(0));
+    EXPECT_EQ(view.waitTimeout(start), 550ms);
+    EXPECT_EQ(view.caretForFrame(document, start + 400ms), CaretAt(0));
+    EXPECT_EQ(view.waitTimeout(start + 549ms + 1us), 1ms);
+    EXPECT_EQ(view.waitTimeout(start + 550ms), 0ms);
+    EXPECT_EQ(view.waitTimeout(start + 570ms), 0ms);
+
+    EXPECT_FALSE(view.caretForFrame(document, start + 570ms));
+    EXPECT_EQ(view.waitTimeout(start + 570ms), 530ms);
+    EXPECT_EQ(view.caretForFrame(document, start + 2200ms), CaretAt(0));
+    EXPECT_EQ(view.waitTimeout(start + 2200ms), 550ms);
+}
+
+UNIT_TEST(View, OnlyAFocusedVisibleCaretOutsideCompositionNeedsATimer)
+{
+    using namespace std::chrono_literals;
+    constexpr std::chrono::steady_clock::time_point start{};
+    const Document document{std::string(Lines, '\n')};
+    View view{"sample"};
+    view.resize(WindowSize, document);
+    EXPECT_TRUE(view.caretForFrame(document, start));
+    view.scroll(document, 1);
+    EXPECT_FALSE(view.caretForFrame(document, start + 100ms));
+    EXPECT_FALSE(view.waitTimeout(start + 100ms));
+
+    view.reveal(document);
+    EXPECT_TRUE(view.caretForFrame(document, start + 600ms));
+    view.compose(document, {.text = "ab"});
+    EXPECT_EQ(view.caretForFrame(document, start + 1200ms), CaretAt(2));
+    EXPECT_FALSE(view.waitTimeout(start + 1200ms));
+    view.compose(document, {});
+    EXPECT_TRUE(view.caretForFrame(document, start + 1300ms));
+    EXPECT_EQ(view.waitTimeout(start + 1300ms), 550ms);
+
+    view.focus(false);
+    EXPECT_FALSE(view.caretForFrame(document, start + 1400ms));
+    EXPECT_FALSE(view.waitTimeout(start + 1400ms));
+    view.focus(true);
+    EXPECT_TRUE(view.caretForFrame(document, start + 1900ms));
+    EXPECT_EQ(view.waitTimeout(start + 1900ms), 550ms);
+}
+
 UNIT_TEST(View, DragKeepsTheGrabPointAndLeavesTheCaretAlone)
 {
     Document document{std::string(Lines - 1, '\n')};
@@ -178,4 +228,23 @@ UNIT_TEST(View, UnfocusedEditorIgnoresLateCompositionAndOffscreenCancellationKee
     view.compose(document, {.text = "late"});
     EXPECT_FALSE(view.composing());
     EXPECT_FALSE(view.caretArea(document));
+}
+
+UNIT_TEST(View, DragSelectsWholeGraphemesAndReleasingStopsSelection)
+{
+    Document document{std::format("{}\nlast", SampleLine)};
+    View view{"sample"};
+    view.resize(WindowSize, document);
+    view.press(document, {.x = FirstCell.x + Cell, .y = FirstCell.y});
+    ASSERT_TRUE(view.select(document, {.x = FirstCell.x + (2 * Cell), .y = FirstCell.y}));
+    EXPECT_EQ(document.selectedText(), document.line({.column = 1}, 1));
+    constexpr float pitch = 22;
+    ASSERT_TRUE(view.select(document, {.x = FirstCell.x + Cell, .y = FirstCell.y + pitch}));
+    EXPECT_EQ(document.selectedText(), std::format("{}\nl", document.line({.column = 1}, std::string_view::npos)));
+    view.release();
+    EXPECT_FALSE(view.select(document, FirstCell));
+    document.insert("!");
+    EXPECT_EQ(document.text(), "e\xCC\x81!ast");
+    document.undo();
+    EXPECT_TRUE(document.selected());
 }

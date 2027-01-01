@@ -1,7 +1,7 @@
 # fungl development roadmap
 
-**Current priority** — Start [application readiness](#4-application-readiness)
-with text input, layout and editing in [Text Editor](../example/README.md#text-editor).
+**Current priority** — Finish the [application readiness](#4-application-readiness)
+checks for IME placement, display changes and device suspension.
 Continue the [game readiness](#3-game-readiness) checks as devices become available.
 
 The [macOS and Chrome checks](#repeat-the-game-checks)
@@ -14,15 +14,21 @@ pixel densities. Check the [restored layout](../example/README.md#reopen-a-saved
 and [text at display scale](../README.md#text-at-display-scale). Try portal
 dragging and [Scene Editor gestures](#controls-and-animation) on a physical
 touchscreen. Check gamepad and audio behavior in [Meteor Courier](../example/README.md#meteor-courier)
-and [candidate placement](#text-composition-and-caret-placement) with a real IME.
+and [IME candidate placement](#text-composition-and-caret-placement) across displays.
 
 | Milestone | What remains | Example to use |
 | --- | --- | --- |
 | [1. Core completeness](#1-core-completeness) | Complete | Pixel Painter, Falling Sand and Meteor Courier |
 | [2. UI and layout](#2-ui-and-layout) | Complete on macOS and Chrome | Instrument Panel and Pixel Painter |
 | [3. Game readiness](#3-game-readiness) | Mixed-density displays, physical controls and audio devices | Instrument Panel, Push to Talk, Meteor Courier and Scene Editor |
-| [4. Application readiness](#4-application-readiness) | Text editing, files, storage, window controls and lifecycle | Text Editor and Pixel Painter |
+| [4. Application readiness](#4-application-readiness) | IME across displays, display removal and device suspension | Text Editor and Pixel Painter |
 | [5. Ecosystem and release](#5-ecosystem-and-release) | Integration, packaging, API docs and platform validation | Standalone consumers |
+
+**Application readiness** — The [Windows checks](#windows-application-checks)
+covered the editors, file pickers, UTF-8 filenames and window placement
+at 100% and 150% scaling. [PR #82](https://github.com/funnansoftware/fungl/pull/82)
+added accessibility support for Instrument Panel and Pixel Painter on
+macOS and in the browser.
 
 These are proposed milestones. They can proceed independently. As work
 lands, check off the item, link the merged PR and update the starting point.
@@ -70,10 +76,10 @@ the pinned `emsdk` submodule.
 
 | Area | Current behavior and starting files |
 | --- | --- |
-| Windows | [`RenderWindow`](../src/RenderWindow.ixx), also called `Window`, supports multiple windows, logical sizing, resizable and fullscreen flags, title changes, presentation modes, scale and safe-area queries, state notifications and live redraws. |
+| Windows | [`RenderWindow`](../src/RenderWindow.ixx), also called `Window`, supports multiple windows, [placement and size limits](../README.md#window-options), icons, visibility, fullscreen, display snapshots, logical sizing, presentation modes, scale and safe-area queries, state notifications and live redraws. |
 | Events | [Polling, timed or indefinite waits and thread-safe wakeups](../README.md#waiting-for-events) share one pump. [`NativeEvent`](../src/NativeEvent.ixx) lets a library inspect otherwise unrecognized events inside a fallback callback. |
 | Assets | [`AssetLoader`](../README.md#background-asset-loading) reads one file at a time. The optional [asset cache](../README.md#asset-caching-and-reload) shares images, textures and fonts and supports explicit reload. |
-| Input | [`InputState`](../src/InputState.ixx) provides single-control and list queries for held, pressed and released keys and buttons, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. |
+| Input | [`InputState`](../src/InputState.ixx) reports held, pressed and released controls, mouse position, motion and wheel deltas, active touches and per-frame contact snapshots. Applications can choose cursors, capture drags, label shortcuts and handle [file and text drops](../src/EventDrop.ixx). |
 | Gamepads | Device IDs, [names and capabilities](../src/GamepadInfo.ixx), [timed rumble](../README.md#gamepad-rumble), connection and remapping events, button state, individual axes, active and changed axis lists, radial stick and linear trigger [dead zones](../src/GamepadDeadZones.ixx) with window defaults and per-device overrides. |
 | Audio | Optional [sound effects](../README.md#sound-effects), [WAV streaming](../README.md#streaming-music), independent playback controls, offline stereo mixing and concurrent [microphone capture](../README.md#microphone-capture). |
 | Text and clipboard | Committed UTF-8 [text events](../src/EventText.ixx), [IME composition](../src/EventTextEditing.ixx), caret placement, text input toggling, clipboard text, built-in bitmap text, loadable fonts, editable multiline [labels](../src/Text.ixx) and [layout queries](../README.md#text-layout-and-hit-testing). |
@@ -277,7 +283,10 @@ same backend. The readout stayed at 120 × 16 logical units.
 The only failure in each suite was [`GPU_Window.RoundTripsClipboardText`](../test/Window.test.cpp).
 It failed again in isolation on both backends. SDL could not open the
 clipboard for the first write. A separate `OpenClipboard` check in the
-same session returned Windows error 5 (access denied).
+same session returned Windows error 5 (access denied). At `c904ad5`,
+the clipboard test passed three times in a row on each driver and
+all 528 static Release unit tests passed. The [Windows application checks](#windows-application-checks)
+also cover the effect of locking the desktop.
 
 ### Instrument rendering and layout
 
@@ -367,8 +376,8 @@ features needed for [UI and layout](#2-ui-and-layout).
    [Layout tests](../test/InstrumentPanel.test.cpp) cover focus, overlapping
    frames and changes in orientation. [Metal and WebGPU tests](../test/InstrumentPanelRendering.test.cpp)
    compare the pixels restored when a covered portal returns to the front.
-   [Capture beyond the window](#desktop-windows-and-application-input) remains
-   a separate windowing task.
+   Applications can now request [capture beyond the window](#desktop-windows-and-application-input)
+   for a drag.
 8. [x] **[Save portal layouts](https://github.com/funnansoftware/fungl/pull/75).**
    Restore dock assignments, relative positions, sizes and stacking order
    from [per-user storage](#files-and-storage). [Layout tests](../test/InstrumentPanel.test.cpp)
@@ -602,6 +611,65 @@ features needed for [UI and layout](#2-ui-and-layout).
 
 ## 4. Application readiness
 
+[Text Editor](../example/README.md#text-editor) now uses a
+[single proportional layout](text-layout-plan.md#1-give-proportional-text-one-layout)
+with a loaded font. The [Windows checks](#windows-application-checks)
+covered native pickers and moves across four displays.
+
+### Windows application checks
+
+The January 1, 2027 retest at `f2e0f94` ran on an unlocked Windows 11
+Pro 26H2 desktop (build 26300.10251) with MSVC 19.51.36257 and SDL 3.5.3.
+Both Release builds passed the [packaged asset check](asset-locations.md#verify-from-another-directory)
+from empty working directories.
+
+| CTest suite | Passed | Skipped | Failed |
+| --- | ---: | ---: | ---: |
+| `windows-release-unit` | 551 | 0 | 0 |
+| `windows-shared-release-unit` | 513 | 0 | 0 |
+| `windows-debug-unit` | 546 | 5 | 0 |
+| `windows-release-gpu` on Direct3D 12 | 348 | 0 | 0 |
+| `windows-release-gpu` on Vulkan | 348 | 0 | 0 |
+
+Five allocation tests skipped in Debug because the standard library
+allocated memory in `noexcept` container constructors. All five passed
+in the static Release build.
+
+With `SDL_GPU_DRIVER` set to `direct3d12` and then `vulkan`, SDL reported
+the Radeon RX 9070 XT with drivers 32.0.32031.5009 and AMD 26.12.1 (LLPC)
+respectively. Both full runs passed the
+[`GPU_Window.RoundTripsClipboardText` test](../test/Window.test.cpp).
+The new [filename](../test/Input.test.cpp) and [window placement](../test/WindowManagement.test.cpp)
+tests also passed on both drivers in shared Release and Debug.
+
+The earlier run at `56ad18c` (`4b14171` plus the [MSVC test fix](../test/Update.test.cpp))
+passed 345 of 346 GPU tests per driver with the desktop locked. SDL
+could not open the clipboard for the first write. After unlocking, the
+clipboard test passed three times in a row on each driver, and both
+drivers passed all 42 desktop tests.
+
+During that run, the Windows picker in [Text Editor](../example/README.md#text-editor)
+on Direct3D 12 reopened `東京 sample.txt` after an edit, undo, redo and
+save. All 49 bytes matched. MS Gothic displayed Japanese text in the
+document, but the bitmap header showed `??` for `東京`. The desktop had
+only US English input, so live Japanese candidate placement remains
+unverified on Windows.
+
+[Pixel Painter](../example/README.md#pixel-painter) on Vulkan saved
+`船.png` and reopened it through the Windows pickers at `56ad18c`. All
+256 pixels matched, including transparency. Canceling Open kept a
+one-pixel edit. Undo after opening the original restored that same edit.
+
+- [x] Reopen `東京 sample.txt` with [MS Gothic](../example/README.md#ime-composition)
+  on Windows. With `f2e0f94`, the [header](../example/texteditor/View.cpp)
+  showed `東京 sample.txt` on open, `* 東京 sample.txt` after typing and
+  `東京 sample.txt` again after saving on Direct3D 12 and Vulkan.
+  Both saved files matched all 49 expected bytes, including the UTF-8
+  byte order mark and mixed CRLF and LF endings.
+  The [GPU_EditorHeader test](../test/Input.test.cpp) passed
+  on both drivers for multibyte names, clipping and the bitmap fallback.
+  Hiragino Sans also showed the filename correctly on macOS.
+
 ### Text composition and caret placement
 
 **First use case** — type with an input method editor (IME) in
@@ -626,8 +694,23 @@ text exactly once. Canceling leaves the document unchanged.
   text, repeated updates, cancellation, interleaved keys and two windows.
   Check [inline rendering and candidate placement](../test/Input.test.cpp)
   with injected events.
-- [ ] Verify the system candidate list with a real IME using the
-  [Text Editor walkthrough](../example/README.md#ime-composition).
+- [x] Verify the system candidate list with the [Text Editor walkthrough](../example/README.md#ime-composition).
+  On macOS with Japanese Romaji input and Hiragino Sans at 2× display
+  density, the candidate list opened four points to the right and seven
+  points below the caret's lower edge on lines 1 and 30. Changing and
+  canceling candidates left the document intact. After paging down,
+  accepting `漢字` committed it once without adding a newline.
+- [x] Keep an open candidate list near the caret when zooming the macOS
+  window. With Japanese Romaji input and Hiragino Sans at 2×, the caret
+  moved from (664, 204) to (569, 177) in screen points. The open list
+  followed from (666, 211) to (571, 184) and back. Cycling and canceling
+  preserved the document. A second conversion committed `かんじ` once
+  after zoom. The [Cocoa workaround](../src/CocoaTextInput.mm) only moves
+  a single matching panel beside the old caret. [Tests](../test/CocoaTextInput.test.mm)
+  cover ambiguous matches, animated moves and panels AppKit already moved.
+- [ ] Repeat the live candidate check after moving between displays with
+  different densities. The automated placement checks cover scale
+  notifications without a physical display change.
 
 ### Text layout and editing
 
@@ -640,18 +723,28 @@ text exactly once. Canceling leaves the document unchanged.
   in Text Editor. [Test](../test/Document.test.cpp) combining marks, Indic
   conjuncts, flags and joined emoji. Keep [clicks and IME selections](../test/View.test.cpp)
   aligned with the editor grid.
-- [ ] Plan fallback fonts, shaping and bidirectional text with representative
-  scripts and fonts. See the [current text limitations](../README.md#measurement-and-errors).
-- [ ] Use a proportional font and exercise selection, undo, redo, open, save
-  and unsaved changes in the example. Keep document history and editing
-  commands in the application.
-  Rerun the [large-document benchmark](../example/README.md#repeatable-benchmark)
-  after these changes and compare it with the
-  [100,000-line baseline](../example/README.md#large-document-baseline).
-- [ ] Let [Text Editor](../example/texteditor/main.cpp) sleep while idle using
-  [Pixel Painter's timed wait](../example/pixelpainter/main.cpp). Wake for
-  caret blinking, queued edits, redraw and close. Keep its benchmark mode
-  repeatable.
+- [x] [Plan fallback fonts, shaping and bidirectional editing](text-layout-plan.md)
+  with sample fonts and checks for Latin, Japanese, Devanagari, Arabic
+  and Hebrew. Implementation remains future work. See the
+  [current text limitations](../README.md#measurement-and-errors).
+- [x] Use a proportional font for [selection and composition](../test/Input.test.cpp).
+  With Helvetica on macOS, the widths of W and i were 16 and 3 pixels.
+  Clicking and dragging respected those advances and whole graphemes.
+  [Document](../test/Document.test.cpp) owns history and the saved revision.
+  [File tests](../test/EditorFile.test.cpp) cover save failures, lines wider
+  than the GPU texture limit, control bytes, queued edits and close
+  confirmation. In Chrome, open, select, paste, undo, redo and
+  both discard choices worked. The downloaded bytes preserved the UTF-8
+  byte order mark and mixed line endings.
+- [x] Rerun the [100,000-line benchmark](../example/README.md#large-document-baseline)
+  with the bitmap font and Arial on [Metal](../example/README.md#macos-editing-costs)
+  and [Direct3D 12 and Vulkan](../example/README.md#windows-editing-costs).
+- [x] Let [Text Editor](../example/texteditor/main.cpp) sleep between
+  [caret blinks](../test/View.test.cpp). [Input tests](../test/Input.test.cpp)
+  cover queued edits, redraw and close. On Chrome with WebGPU, the editor
+  drew no new frames for 1.3 seconds with the caret offscreen. A DOM paste
+  woke it without a keystroke. The [Release benchmark](../example/README.md#repeatable-benchmark)
+  ran all five groups of 40 samples on Metal without waiting for blinks.
 
 ### Files and storage
 
@@ -661,44 +754,77 @@ text exactly once. Canceling leaves the document unchanged.
   writes. [Format tests](../test/LayoutSettings.test.cpp) reject invalid
   placements and unknown versions. Verified restart from a different working
   directory on macOS and page reloads in landscape and portrait on WebGPU.
-- [ ] **Asset and save locations.** Provide a recipe for finding packaged
-  assets and writable per-user settings outside the working directory.
-  Reuse byte-based [image](../src/Image.ixx) and [font](../src/Font.ixx) loading.
-  Check packaged asset loading when launched from a different directory.
-- [ ] **Open, save and paste.** Decide where native file dialogs and browser
-  adapters belong. Add open and save dialogs to Pixel Painter. Reuse
-  [PNG export](../example/pixelpainter/exportPng.cpp),
-  [file selection](../example/meteorcourier/main.cpp) and the
-  [editor paste queue](../example/texteditor/Input.cpp). Distinguish user
-  cancellation from failure. Test late results after the owner closes.
+- [x] **Asset and save locations.** Follow the [packaging recipe](asset-locations.md).
+  The [desktop test](../test/PackagedAssets.test.cpp) loaded a staged PNG
+  and font by bytes from an unrelated working directory and checked a
+  missing asset.
+- [x] **Open, save and paste.** Keep [desktop dialogs](../example/common/FileDialog.cpp)
+  and browser adapters in the examples. [Tests](../test/FileDialog.test.cpp)
+  cover cancellation, failure, retry and late callbacks after close.
+  [Pixel Painter](../test/PngDialog.test.cpp) saved and reopened a 16×16 PNG
+  using the macOS pickers. Canceling returned to the canvas. In Chrome,
+  simulated picker results exercised the WebGPU app, including cancellation,
+  retry and all 256 pixels. Text Editor queues browser paste with edits.
+  The [browser test](../test/accessibility/browser.mjs) tabs through
+  **Open PNG** and **Save PNG as** before **Clear** at both 390 × 844
+  and 260 × 180. It checks for 26 enabled buttons at the smaller size.
 
 ### Desktop windows and application input
 
-- [ ] **Window management.** Extend [window options](../src/WindowOptions.ixx)
-  and [window operations](../src/RenderWindow.cpp) with window icons,
-  runtime size and position, minimum and maximum size, show, hide, raise,
-  minimize, maximize and restore. Add queries for current focus, visibility
-  and fullscreen state. Test
-  closed windows and requests the window manager delays or rejects.
-- [ ] **Displays.** Enumerate displays, work areas, scales and modes. Report
-  moves and display changes through [window events](../src/EventWindow.ixx).
-  Move a window between mixed-density screens and unplug one. Verify that
-  saved placement can be restored inside a usable work area.
-- [ ] **Pointer control.** Add standard cursor shapes, custom images with
-  hotspots, and drag capture beyond the window edge. Test release outside,
-  focus loss, relative mode and closing the capturing window. Keep cursor
-  visibility and capture semantics clear across windows.
-- [ ] **File and text drops.** Deliver ordered, owned payloads to the target
-  window. Test multiple files, non-ASCII paths, cancellation and a target
-  closed before dispatch. Demonstrate dropping a PNG onto
-  [Meteor Courier](../example/meteorcourier/main.cpp).
-- [ ] **Keyboard shortcuts.** Build layout-aware shortcut labels on top of
-  existing physical keys, characters and modifiers. Keep text entry separate.
-  Test non-US layouts, modifier changes, repeats and composition using
-  [keyboard events](../src/EventKeyboard.ixx).
-- [ ] **Application lifecycle.** Add background, suspend and resume handling
-  where supported. Check held input, simulation time, audio, pending saves
-  and rendering after a long suspension. Verify these on an actual device.
+- [x] **Window management.** [Window options](../src/WindowOptions.ixx) and
+  [runtime controls](../src/WindowManagement.cpp) cover icons, placement,
+  size limits, visibility, focus, fullscreen and window state changes.
+  [Tests](../test/WindowManagement.test.cpp) query the observed state after
+  requests and include invalid requests and closed windows.
+- [x] **Display enumeration and placement.** [Snapshot](../src/Display.ixx)
+  display bounds, work areas, scales and modes. Receive move and display
+  [notifications](../test/EventWindow.test.cpp). [Placement tests](../test/Display.test.cpp)
+  fit an oversized saved rectangle even with a negative desktop origin.
+- [x] Move between displays with different Windows scaling. On Direct3D 12
+  and Vulkan, a temporary test moved a 640 × 360 window across four
+  displays and back to the primary, first hidden and then visible.
+  The client area stayed inside each work area. `DisplayChanged` followed
+  each crossing. `ScaleChanged` tracked 1× → 1.5× → 1× while pixel density
+  stayed at 1. The display IDs changed between the initial query and
+  window creation. A fresh snapshot matched the window's display IDs.
+  At `56ad18c`, the first move to 1.5× landed 3 units right and
+  14 down from the request. The move back to 1× had the opposite offset.
+  Repeating `setPosition()` on the destination display matched the request.
+- [x] Verify the [first move across Windows display scales](../test/WindowManagement.test.cpp)
+  on Direct3D 12 and Vulkan. At `f2e0f94`,
+  `GPU_WindowOptions.PlacesTheClientOriginOnTheFirstMoveAcrossWindowsDisplayScales`
+  passed on both drivers with a resizable window. In the four-display
+  check with a fixed-size window, all 10 placement requests per driver
+  had zero offset after one `setPosition()` call. Hidden and visible
+  windows crossed between 1× and 1.5× in both directions. Pixel density
+  stayed at 1. [Window positioning](../src/WindowManagement.cpp) retries
+  internally once when the change in frame borders explains the entire offset.
+- [ ] Repeat with a change in pixel density. Unplug a display and reopen
+  a window on a remaining display. Check the client area fits and both
+  the scale and the display list update.
+- [x] **Pointer control.** [Cursor tests](../test/Cursor.test.cpp) cover
+  standard and custom cursors, hotspots, focus requirements and shared
+  state. [Capture tests](../test/CursorCapture.test.cpp) inject outside
+  releases, delayed focus loss, relative mode and close across windows.
+- [x] **File and text drops.** [Drop tests](../test/EventDrop.test.cpp) cover
+  payload ownership, multiple files, UTF-8 paths, cancellation and close.
+  Dropping `船.PnG` on [Meteor Courier](../example/meteorcourier/main.cpp)
+  in Chrome changed the rendered ship to the supplied color.
+- [x] **Keyboard shortcuts.** [Label tests](../test/ShortcutLabel.test.cpp)
+  use the character and modifiers captured at the time of the event,
+  including layout changes and repeats. [Composition](../test/Input.test.cpp)
+  keeps IME navigation separate from editor commands.
+- [x] **Application lifecycle.** [Window tests](../test/EventWindow.test.cpp)
+  inject ordered transitions across two windows and check held input and
+  rendering after resume. [Meteor Courier](../test/Simulation.test.cpp)
+  skips an hour of simulated suspension and [stops effects](../test/Effects.test.cpp)
+  using dummy audio. [Text Editor](../test/EditorFile.test.cpp) finishes a
+  pending save while drawing is paused. [Pixel Painter](../test/Painter.test.cpp)
+  keeps its dialog pending until the foreground returns.
+- [ ] Repeat the lifecycle checks on a device that suspends the process.
+  Start a save, hold input and background the app during playback. After
+  a long pause check the saved bytes, input, audio, first frame and clock.
+  A queued lifecycle callback may run only after the process wakes.
 
 ## 5. Ecosystem and release
 

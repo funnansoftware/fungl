@@ -65,6 +65,10 @@ namespace fungl
 
             switch (type)
             {
+                case SDL_EVENT_WINDOW_MOVED:
+                    return Moved;
+                case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+                    return DisplayChanged;
                 case SDL_EVENT_WINDOW_MINIMIZED:
                     return Minimized;
                 case SDL_EVENT_WINDOW_MAXIMIZED:
@@ -247,6 +251,83 @@ namespace fungl
         target->events.emplace_back(EventWindow{EventWindow::Type::Focused}, std::move(held));
     }
 
+    auto detail::Context::routeDrop(const SDL_DropEvent& event) const -> void
+    {
+        auto* target = findWindow(event.windowID);
+
+        if (target == nullptr)
+        {
+            return;
+        }
+
+        // SDL owns both strings only until the next poll. A drag that leaves
+        // the window before delivering any payload also ends with COMPLETE.
+        using enum EventDrop::Type;
+        EventDrop drop{.position = {.x = event.x, .y = event.y}, .path = {}, .text = {}};
+
+        switch (event.type)
+        {
+            case SDL_EVENT_DROP_BEGIN:
+                target->dropHasPayload = false;
+                drop.type = Began;
+                break;
+            case SDL_EVENT_DROP_POSITION:
+                drop.type = Moved;
+                break;
+            case SDL_EVENT_DROP_FILE:
+            {
+                if (event.data == nullptr || *event.data == '\0')
+                {
+                    return;
+                }
+
+                const std::string_view bytes{event.data};
+                drop.path = std::u8string{std::begin(bytes), std::end(bytes)};
+                drop.type = File;
+                target->dropHasPayload = true;
+                break;
+            }
+            case SDL_EVENT_DROP_TEXT:
+                if (event.data == nullptr)
+                {
+                    return;
+                }
+
+                drop.text = event.data;
+                drop.type = Text;
+                target->dropHasPayload = true;
+                break;
+            case SDL_EVENT_DROP_COMPLETE:
+                drop.type = std::exchange(target->dropHasPayload, false) ? Completed : Cancelled;
+                break;
+            default:
+                return;
+        }
+
+        target->events.emplace_back(std::move(drop));
+    }
+
+    auto detail::Context::routeLifecycle(const SDL_UserEvent& event) -> void
+    {
+        using enum EventWindow::Type;
+        auto* target = findWindow(event.windowID);
+
+        if (target == nullptr)
+        {
+            return;
+        }
+
+        constexpr std::array transitions{Backgrounding, Backgrounded, Resuming, Resumed};
+        const auto index = static_cast<std::size_t>(event.code) - SDL_EVENT_WILL_ENTER_BACKGROUND;
+
+        if (index < std::size(transitions))
+        {
+            const EventWindow change{transitions[index]};
+            gamepadInput.handleEvent(change);
+            target->enqueue(change);
+        }
+    }
+
     auto detail::Context::routeText(const SDL_TextInputEvent& event) const -> void
     {
         // SDL owns these bytes only for the duration of the event.
@@ -279,7 +360,7 @@ namespace fungl
 
     auto detail::Context::routeUnhandled(const SDL_Event& event) const -> std::expected<void, Error>
     {
-        if (!unhandledHandler || findWindow(unhandledOwner) == nullptr || Video::isWakeEvent(event))
+        if (!unhandledHandler || findWindow(unhandledOwner) == nullptr)
         {
             return {};
         }
@@ -308,12 +389,45 @@ namespace fungl
         {
             if (auto* target = findWindow(id))
             {
-                target->events.emplace_back(value);
+                target->enqueue(value);
             }
         };
 
+        if (Video::isWakeEvent(event))
+        {
+            if (event.user.windowID != 0)
+            {
+                routeLifecycle(event.user);
+            }
+
+            return {};
+        }
+
+        if (event.type >= SDL_EVENT_DISPLAY_FIRST && event.type <= SDL_EVENT_DISPLAY_LAST)
+        {
+            for (const auto id : windows | std::views::keys)
+            {
+                enqueue(id, EventWindow{EventWindow::Type::DisplaysChanged});
+            }
+
+            return {};
+        }
+
         switch (event.type)
         {
+            case SDL_EVENT_WILL_ENTER_BACKGROUND:
+            case SDL_EVENT_DID_ENTER_BACKGROUND:
+            case SDL_EVENT_WILL_ENTER_FOREGROUND:
+            case SDL_EVENT_DID_ENTER_FOREGROUND:
+                // SDL_PushEvent also queues the original after the watches run.
+                break;
+            case SDL_EVENT_DROP_BEGIN:
+            case SDL_EVENT_DROP_POSITION:
+            case SDL_EVENT_DROP_FILE:
+            case SDL_EVENT_DROP_TEXT:
+            case SDL_EVENT_DROP_COMPLETE:
+                routeDrop(event.drop);
+                break;
             case SDL_EVENT_QUIT:
                 requestQuit();
                 break;
@@ -410,6 +524,14 @@ namespace fungl
             if (auto result = connectExistingGamepads(); !result)
             {
                 return std::unexpected{std::move(result.error())};
+            }
+        }
+
+        for (auto* target : windows | std::views::values)
+        {
+            if (target->missedLifecycle.exchange(false))
+            {
+                return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = "Failed to queue a lifecycle event"}};
             }
         }
 

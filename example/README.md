@@ -32,7 +32,9 @@ the image repeats. Painting along an edge updates all nine tiles.
 | --- | --- |
 | Paint | Select a swatch, then click, tap or drag on the grid. Press **P** to return to the pencil. |
 | Erase | Choose **Eraser** or press **E**. Right-drag to erase temporarily. |
-| Undo | Choose **Undo** or press **Z**. A stroke or Clear counts as one step. The editor keeps up to 32 steps. |
+| Open a PNG | Choose **Open** or press **O**, **Ctrl+O** or **Cmd+O**. Pick a 16×16 PNG. |
+| Save as | Choose **Save** or press **Shift+S**, **Ctrl+S** or **Cmd+S** to choose a destination. Browsers without a save picker start a download. |
+| Undo | Choose **Undo** or press **Z**. A stroke, Clear or opening different artwork counts as one step. The editor keeps up to 32 steps. |
 | Toggle tiled preview | Press **T**, choose **Tile**, or click or tap the preview. |
 | Export artwork | Choose **Export PNG** or press **S** for the original 16×16 image, even in tiled mode. |
 | Export preview | Choose **PNG [V]** above the preview or press **V** for a 192×192 image of the single tile or the 3 × 3 pattern. |
@@ -55,6 +57,8 @@ Painting starts on press and keeps the same mouse button or finger until
 release. Crossing the toolbar during a stroke leaves its settings alone.
 
 Artwork and preview PNGs keep transparency and omit the grid and controls.
+Canceling a picker leaves the canvas and files unchanged. A failed open
+keeps the last artwork available. Use **S** for a quick export without a picker.
 On desktop, exports go to the working directory as `pixel-painter.png`,
 `pixel-painter-preview.png` or `pixel-painter-window.png`. Subsequent exports
 add a number to the filename. The terminal shows the path. In a browser,
@@ -233,6 +237,10 @@ The [macOS and Chrome checks](../docs/roadmap.md#repeat-the-game-checks)
 required a fresh keyboard direction. A held virtual D-pad kept steering
 after a fresh resume command.
 
+On systems that report background transitions, the game pauses the
+flight and its audio and waits without drawing. On return, the first
+frame skips the time spent away. Resume the flight with a fresh command.
+
 Listen for a rising chirp when you collect a crystal and a low thud when a
 meteor takes a heart. The game [generates both sounds](meteorcourier/Effects.cpp)
 when you launch. Effects can overlap and stop when you pause or restart.
@@ -328,6 +336,10 @@ and keeps your volume settings. A **WAV ERROR** leaves effects available.
    `pixel-painter.png` from the working directory in the background. In a
    browser, choose a local PNG and wait for **CUSTOM SHIP**.
 
+You can also drop a PNG on the launch screen on desktop or in a browser.
+The game tries the first PNG in a completed drop. The ship needs at
+least one visible pixel. On desktop, **L** reloads the dropped path.
+
 On desktop, press **L** again during **READING PNG** to cancel. Launching
 before the read completes cancels it and flies the current ship. If the file
 is missing or invalid, the built-in rocket or your last good ship stays
@@ -361,9 +373,10 @@ takes focus, return to the window and press **Space** again.
 
 ## [Text Editor](texteditor/main.cpp)
 
-Open a generated 100,000-line log and start typing. On desktop you can pass
-the path to a UTF-8 text file instead. Edits stay in memory and closing the
-window discards them.
+Start with a generated 100,000-line log or open a UTF-8 text file.
+On desktop you can also pass a path at launch. Use **Cmd** in place of
+**Ctrl** on macOS. Opening another document or closing the editor with
+unsaved changes asks for confirmation. Cancel to keep editing.
 
 Each editor column holds one **grapheme cluster**, a group of Unicode code
 points that a reader usually sees as one character. For example, paste
@@ -371,15 +384,33 @@ points that a reader usually sees as one character. For example, paste
 letter and the emoji. Backspace removes the letter with its accent, and
 Delete removes the whole emoji. The built-in bitmap font shows one `?`
 per non-ASCII cluster. The document keeps each cluster's original UTF-8 bytes.
+With `--font`, the document and the filename in the header use the same
+font. Long names clip at the edge of the available header space.
 
 | Action | Controls |
 | --- | --- |
 | Place the caret | Click a line or use the arrow keys. Home and End jump within the line. |
+| Select | Drag across text, hold Shift while navigating, or press Ctrl+A for the entire document. |
+| Undo and redo | Ctrl+Z undoes an edit. Ctrl+Shift+Z or Ctrl+Y redoes it. |
+| Open and save | F3 or Ctrl+O opens a file. F4 or Ctrl+S saves it. Ctrl+Shift+S chooses a new destination on desktop. |
 | Edit | Type, press Enter to split a line, or press Backspace or Delete to remove text and join lines. Tab inserts four spaces. |
+| Copy and cut | Ctrl+C copies the selection. Ctrl+X cuts it on desktop. |
 | Paste | Press Ctrl+V or Cmd+V for clipboard text. F2 inserts 1,000 generated lines at the caret. |
 | Scroll | Drag the scrollbar thumb, click the track, use the wheel, or press Page Up or Page Down. Ctrl+Home and Ctrl+End jump to the first and last lines. |
 
-The header shows FPS averaged over half a second. The footer shows timings
+On desktop the first save of the generated log prompts for a path. The
+editor preserves the UTF-8 byte order mark and existing line endings.
+In a browser, use F3 and F4 if the browser claims a shortcut. Saving
+downloads a copy. The editor keeps the unsaved marker because the page
+cannot confirm whether the download finished.
+
+The editor waits for events between caret blinks, 550 ms apart. Scroll
+the caret offscreen or switch windows and the blink timer stops. The
+caret stays steady during composition. A browser paste wakes the editor
+even when the browser handles the keyboard shortcut itself.
+
+The header shows the presentation rate sampled over at least half a second.
+This rate drops when idle. The footer shows timings
 for the last frame with input. **CPU** covers applying the edits, updating the
 visible text and recording draw commands. **Incl. display** also includes
 `window.display()`, which can wait for the display refresh. Both exclude
@@ -406,12 +437,28 @@ Windows system with MS Gothic installed, run
    clears the preview on focus loss and stops reporting the caret while
    it is offscreen.
 
+On macOS, try the Japanese – Romaji input source and Hiragino Sans.
+Type `kanji` before the final period on a line and use Space to cycle
+through candidates. Press Escape to cancel or Return to confirm the
+selection and finish conversion.
+
+On macOS, zoom the window while the candidate list is open, cycle to
+another candidate and restore the window. The [list should follow the caret](../docs/roadmap.md#text-composition-and-caret-placement)
+and the preview should stay underlined until you cancel or finish conversion.
+
+```sh
+./build/arm64-macos-clang-debug/example/texteditor --font "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"
+```
+
 The [example](texteditor/main.cpp) sets `SDL_HINT_IME_IMPLEMENTED_UI` to
 `"composition"` before creating the window. The OS handles the candidate
-list. Preview events and placement support depend on the platform and
-input method. The optional font draws each non-ASCII cluster inside one
-fixed-width cell. Complex text can look clipped or incomplete when it
-needs more space, shaping or a fallback font.
+list. The input rectangle starts at the caret so systems that ignore
+the cursor offset still place candidates near the preview. Preview
+events and placement support depend on the platform and input method.
+With `--font`, the editor measures complete lines using that font's glyph
+advances. Clicks, selection, composition and the caret use the same layout.
+Text that requires shaping, a second font or right-to-left layout can
+still appear incorrectly.
 
 The [editor view](texteditor/View.cpp) maps the IME's code-point offsets to
 grapheme boundaries. A cursor inside a cluster moves to its end, and a
@@ -433,7 +480,8 @@ cmake --build --preset windows-release --target texteditor
 .\build\windows-release\example\texteditor.exe --benchmark ".\large-file.txt"
 ```
 
-`--benchmark` starts halfway through the document, warms up for ten frames,
+`--benchmark` polls continuously without waiting for the caret. It
+starts halfway through the document, warms up for ten frames,
 then runs 40 frames each of typing one character, Backspace, Delete, pasting
 1,000 lines and scrolling up three lines. The benchmark alternates two paste
 samples so the visible rows change. All operations run in sequence on the
@@ -461,6 +509,71 @@ taking the median of each reported statistic across the three runs.
 | Delete | 0.053 / 0.060 | 4.152 / 4.289 | 0.059 / 0.063 | 4.152 / 4.335 |
 | Paste 1,000 lines | 0.340 / 0.569 | 4.160 / 4.320 | 0.470 / 0.579 | 4.146 / 4.330 |
 | Scroll up three lines | 0.083 / 0.112 | 4.153 / 4.317 | 0.106 / 0.112 | 4.155 / 4.305 |
+
+#### Windows editing costs
+
+The [Windows baseline](#large-document-baseline) was repeated at `56ad18c`
+with the built-in bitmap font and Arial on a Ryzen 9 9950X3D and
+Radeon RX 9070 XT. The static Release build used MSVC 19.51.36257.
+These measurements come from the unlocked desktop at 1280 × 720.
+Each round ran the bitmap font on Direct3D 12 and Vulkan, then Arial on
+the same two drivers. To select Arial, add `--font "$env:WINDIR\Fonts\arial.ttf"`
+after `--benchmark`.
+
+Each cell shows **median / p95 in milliseconds per frame** for 40 samples
+per operation, taking the median of each statistic across three runs.
+
+| Driver | Operation | Bitmap CPU | Bitmap incl. display | Arial CPU | Arial incl. display |
+| --- | --- | ---: | ---: | ---: | ---: |
+| D3D12 | Type | 0.057 / 0.107 | 4.154 / 4.332 | 0.067 / 0.120 | 4.141 / 4.906 |
+| D3D12 | Backspace | 0.053 / 0.105 | 4.157 / 4.295 | 0.061 / 0.093 | 4.154 / 4.343 |
+| D3D12 | Delete | 0.032 / 0.062 | 4.157 / 4.497 | 0.036 / 0.062 | 4.153 / 4.490 |
+| D3D12 | Paste 1,000 lines | 0.258 / 0.417 | 4.164 / 4.308 | 0.507 / 0.721 | 4.154 / 4.341 |
+| D3D12 | Scroll up three lines | 0.067 / 0.129 | 4.165 / 4.321 | 0.332 / 0.501 | 4.151 / 4.515 |
+| Vulkan | Type | 0.055 / 0.105 | 4.145 / 4.413 | 0.072 / 0.129 | 4.156 / 4.557 |
+| Vulkan | Backspace | 0.064 / 0.117 | 4.144 / 4.470 | 0.065 / 0.125 | 4.151 / 4.400 |
+| Vulkan | Delete | 0.039 / 0.067 | 4.149 / 4.442 | 0.039 / 0.073 | 4.135 / 4.481 |
+| Vulkan | Paste 1,000 lines | 0.316 / 0.493 | 4.177 / 4.395 | 0.573 / 0.895 | 4.164 / 4.504 |
+| Vulkan | Scroll up three lines | 0.079 / 0.134 | 4.160 / 4.405 | 0.365 / 0.652 | 4.160 / 4.464 |
+
+Pasting 1,000 lines still took the most CPU time on both drivers. With
+Arial, scrolling took about five times as much median CPU time as with
+the bitmap font. Median frame times including display stayed between
+4.135 and 4.177 ms across all operations.
+
+After the [filename header](texteditor/View.cpp) started using the loaded
+font at `f2e0f94`, the same three rounds gave median frame times including
+display of 4.141 to 4.174 ms. With Arial, median CPU time for typing was
+0.063 ms on Direct3D 12 and 0.084 ms on Vulkan. Pasting 1,000 lines
+remained the most expensive operation at 0.524 and 0.564 ms respectively.
+
+#### macOS editing costs
+
+On an Apple M4 with Metal, alternate the following commands three times
+in the same 1280 × 720 window. Each run opens the generated 100,000-line
+log and records 40 frames per operation. The table shows the median of
+the three reported medians and p95s, in milliseconds.
+
+```sh
+./build/arm64-macos-clang-release/example/texteditor --benchmark
+./build/arm64-macos-clang-release/example/texteditor --benchmark --font /System/Library/Fonts/Supplemental/Arial.ttf
+```
+
+| Operation | Bitmap CPU | Bitmap incl. display | Arial CPU | Arial incl. display |
+| --- | ---: | ---: | ---: | ---: |
+| Type | 0.066 / 0.102 | 16.532 / 16.950 | 0.065 / 0.190 | 16.571 / 17.105 |
+| Backspace | 0.096 / 0.112 | 16.592 / 16.945 | 0.155 / 0.183 | 16.577 / 16.871 |
+| Delete | 0.096 / 0.107 | 16.560 / 16.900 | 0.072 / 0.157 | 16.595 / 16.901 |
+| Paste 1,000 lines | 0.740 / 0.847 | 16.545 / 16.847 | 1.123 / 1.433 | 16.587 / 17.001 |
+| Scroll up three lines | 0.142 / 0.155 | 16.519 / 16.827 | 0.748 / 0.814 | 16.542 / 16.861 |
+
+As in the Windows baseline, pasting 1,000 lines took the most CPU time.
+An earlier single bitmap run on the same Mac at `1c95fe5` measured 0.727 ms
+for paste and 0.146 ms for scrolling. At `8d8f3ef`, bitmap paste and
+scrolling stayed within 0.02 ms of those measurements.
+Proportional layout added 0.61 ms to the median scroll. All five operations
+stayed near 16.6 ms including display. Compare CPU times on the same host
+because hardware and refresh rates differ.
 
 ## Build and run
 

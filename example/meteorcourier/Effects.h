@@ -21,6 +21,7 @@ struct Effects
     bool musicFailed{};
 
     [[nodiscard]] static auto create() -> std::expected<Effects, fungl::Error>;
+    auto suspend() -> void;
     auto transition(Flight::Phase before, Flight::Phase after, const std::filesystem::path& track) -> void;
     auto update(const Actions& actions) -> void;
     auto play(FlightEvents events) -> void;

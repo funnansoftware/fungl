@@ -312,3 +312,23 @@ UNIT_TEST(Controls, FocusPrefersTheLastSteeringPadOnlyWhileItStillSteers)
     EXPECT_EQ(player.read().move, (fungl::Point{.x = -1}));
     EXPECT_FALSE(player.read().start);
 }
+
+UNIT_TEST(Controls, OnlyAcceptsTheFirstPngOfACompletedDrop)
+{
+    using enum fungl::EventDrop::Type;
+    Controls controls;
+    controls.drop({.type = Began, .path = {}, .text = {}});
+    controls.drop({.type = Text, .path = {}, .text = "from-text.png"});
+    controls.drop({.type = File, .path = "unrelated.jpg", .text = {}});
+    controls.drop({.type = File, .path = u8"\u8239.PnG", .text = {}});
+    controls.drop({.type = File, .path = "extra.png", .text = {}});
+    EXPECT_FALSE(controls.takeShip());
+    controls.drop({.type = Completed, .path = {}, .text = {}});
+    EXPECT_EQ(controls.takeShip(), std::filesystem::path{u8"\u8239.PnG"});
+    EXPECT_FALSE(controls.takeShip());
+    controls.drop({.type = Began, .path = {}, .text = {}});
+    controls.drop({.type = File, .path = "discard.png", .text = {}});
+    controls.drop({.type = Cancelled, .path = {}, .text = {}});
+    controls.drop({.type = Completed, .path = {}, .text = {}});
+    EXPECT_FALSE(controls.takeShip());
+}

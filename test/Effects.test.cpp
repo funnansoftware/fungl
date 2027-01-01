@@ -25,6 +25,10 @@ UNIT_TEST(Effects, PauseStopsEffectsAndRelaunchKeepsTheVolume)
     const auto impact = effects->device.play(effects->impact);
     ASSERT_TRUE(impact) << impact.error().message;
     effects->transition(Flying, Wrecked, {});
+    const auto lastHit = effects->device.play(effects->impact);
+    ASSERT_TRUE(lastHit) << lastHit.error().message;
+    effects->suspend();
+    EXPECT_FALSE(lastHit->playing());
     effects->transition(Wrecked, Flying, {});
     EXPECT_FALSE(impact->playing());
     EXPECT_EQ(effects->effectsPercent, 75);

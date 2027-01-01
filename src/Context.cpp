@@ -21,9 +21,12 @@ namespace fungl::detail
         using Surface = RenderWindow::Surface;
         using Device = std::unique_ptr<SDL_GPUDevice, SDLDeleter<SDL_DestroyGPUDevice>>;
         using Gamepad = std::unique_ptr<SDL_Gamepad, SDLDeleter<SDL_CloseGamepad>>;
+        using Cursor = std::unique_ptr<SDL_Cursor, SDLDeleter<SDL_DestroyCursor>>;
 
         Video video;
         Device device;
+        Cursor cursor;
+        SDL_WindowID captureOwner{};
         std::unordered_map<SDL_WindowID, Surface*> windows;
         std::unordered_map<SDL_JoystickID, Gamepad> gamepads;
         // Follow SDL's event order even while no window receives controller input.
@@ -39,6 +42,8 @@ namespace fungl::detail
         [[nodiscard]] auto routeGamepad(EventGamepad event) -> std::expected<void, Error>;
         [[nodiscard]] auto routeResize(SDL_WindowID id) const -> std::expected<void, Error>;
         auto routeFocus(const SDL_WindowEvent& event) -> void;
+        auto routeDrop(const SDL_DropEvent& event) const -> void;
+        auto routeLifecycle(const SDL_UserEvent& event) -> void;
         auto routeText(const SDL_TextInputEvent& event) const -> void;
         auto routeTextEditing(const SDL_TextEditingEvent& event) const -> void;
         [[nodiscard]] auto routeUnhandled(const SDL_Event& event) const -> std::expected<void, Error>;

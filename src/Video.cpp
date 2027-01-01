@@ -68,6 +68,18 @@ namespace fungl::detail
             return {};
         }
 
+        // SDL sends mobile lifecycle changes only to event watches. Preserve their
+        // place among input events without calling user code on the posting thread.
+        [[nodiscard]] static auto postLifecycle(SDL_WindowID id, const SDL_Event& transition) noexcept -> bool
+        {
+            SDL_Event event{};
+            event.user.type = WakeType;
+            event.user.data1 = &WakeType;
+            event.user.windowID = id;
+            event.user.code = static_cast<Sint32>(transition.type);
+            return WakeType != 0 && SDL_PeepEvents(&event, 1, SDL_ADDEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST) == 1;
+        }
+
         // Match our own posts even when a host uses a bare SDL_EVENT_USER.
         [[nodiscard]] static auto isWakeEvent(const SDL_Event& event) noexcept -> bool
         {

@@ -50,7 +50,7 @@ GPU_TEST_F(EditorInput, UpdatesVisibleRowsBeforePollingWithoutConsumingQueuedTex
 
     checkResize(view, document);
 
-    const auto actions = input.take(window());
+    const auto actions = input.take();
     const auto queued = [](const Input::Action& action)
     {
         const auto* text = std::get_if<std::string>(&action);
@@ -58,6 +58,42 @@ GPU_TEST_F(EditorInput, UpdatesVisibleRowsBeforePollingWithoutConsumingQueuedTex
     };
     EXPECT_EQ(std::ranges::count_if(actions, queued), 1);
     ASSERT_TRUE(window().processEvents());
+}
+
+GPU_TEST_F(EditorInput, WaitingWithAnOffscreenCaretDispatchesQueuedEditsRedrawAndClose)
+{
+    using Type = fungl::EventWindow::Type;
+    constexpr auto lines = 100UZ;
+    Document document{std::string(lines, '\n')};
+    View view{"sample"};
+    Input input;
+    ASSERT_TRUE(input.start(window(), [&] { return view.redraw(window(), document); }));
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(view.resize(window(), document));
+    std::ignore = Input::apply(document, view, input.take(), {});
+    view.scroll(document, 1);
+    ASSERT_TRUE(view.redraw(window(), document));
+    const auto timeout = view.waitTimeout(std::chrono::steady_clock::now());
+    ASSERT_FALSE(timeout);
+
+    window().sendEvent(fungl::EventWindow{.type = Type::Focused});
+    window().sendEvent(fungl::EventText{.text = "ab"});
+    window().sendEvent(fungl::EventWindow{.type = Type::RedrawRequested});
+    window().sendEvent(fungl::EventText{.text = "c"});
+    ASSERT_EQ(window().waitEvents(timeout), true);
+    EXPECT_EQ(Input::apply(document, view, input.take(), {}), "Type");
+    EXPECT_EQ(document.line({}, std::string_view::npos), "abc");
+    ASSERT_TRUE(view.redraw(window(), document));
+    EXPECT_TRUE(view.waitTimeout(std::chrono::steady_clock::now()));
+
+    window().sendEvent(fungl::EventWindow{.type = Type::Closed});
+    ASSERT_TRUE(window().waitEvents(timeout));
+    ASSERT_TRUE(window().isOpen());
+    bool prompted{};
+    const auto confirm = [&](Input::Command command) { prompted = command == Input::Command::Close && document.dirty(); };
+    std::ignore = Input::apply(document, view, input.take(), {}, confirm);
+    EXPECT_TRUE(prompted);
+    EXPECT_TRUE(window().isOpen());
 }
 
 GPU_TEST_F(EditorInput, CompositionLeavesTheDocumentUntouchedUntilTheCommit)
@@ -78,7 +114,7 @@ GPU_TEST_F(EditorInput, CompositionLeavesTheDocumentUntouchedUntilTheCommit)
     window().sendEvent(
         fungl::EventMouse{.type = fungl::EventMouse::Type::ButtonPressed, .position = firstCell, .button = fungl::EventMouse::Button::Left});
     ASSERT_TRUE(window().processEvents());
-    std::ignore = Input::apply(document, view, input.take(window()), {});
+    std::ignore = Input::apply(document, view, input.take(), {});
     EXPECT_TRUE(view.composing());
     EXPECT_EQ(document.line({}, std::string_view::npos), "x!");
     EXPECT_EQ(document.caret().column, 1U);
@@ -88,7 +124,7 @@ GPU_TEST_F(EditorInput, CompositionLeavesTheDocumentUntouchedUntilTheCommit)
     window().sendEvent(fungl::EventText{.text = "\xE6\x84\x9B"});
     window().sendEvent(fungl::EventKeyboard{.key = Key::Delete});
     ASSERT_TRUE(window().processEvents());
-    std::ignore = Input::apply(document, view, input.take(window()), {});
+    std::ignore = Input::apply(document, view, input.take(), {});
     EXPECT_FALSE(view.composing());
     EXPECT_EQ(document.lineCount(), 1U);
     EXPECT_EQ(document.line({}, std::string_view::npos), "x\xE6\x84\x9B");
@@ -109,7 +145,7 @@ GPU_TEST_F(EditorInput, EmptyUpdateAndFocusLossDiscardOnlyProvisionalText)
     window().sendEvent(fungl::EventTextEditing{.text = "cancel"});
     window().sendEvent(fungl::EventWindow{.type = fungl::EventWindow::Type::LostFocus});
     ASSERT_TRUE(window().processEvents());
-    std::ignore = Input::apply(document, view, input.take(window()), {});
+    std::ignore = Input::apply(document, view, input.take(), {});
     EXPECT_FALSE(view.composing());
     EXPECT_EQ(document.line({}, std::string_view::npos), "original");
     EXPECT_EQ(document.caret().column, 1U);
@@ -117,7 +153,7 @@ GPU_TEST_F(EditorInput, EmptyUpdateAndFocusLossDiscardOnlyProvisionalText)
     window().sendEvent(fungl::EventWindow{.type = fungl::EventWindow::Type::Focused});
     window().sendEvent(fungl::EventText{.text = "X"});
     ASSERT_TRUE(window().processEvents());
-    std::ignore = Input::apply(document, view, input.take(window()), {});
+    std::ignore = Input::apply(document, view, input.take(), {});
     EXPECT_EQ(document.line({}, std::string_view::npos), "oXriginal");
 }
 
@@ -141,38 +177,41 @@ GPU_TEST_F(EditorInput, CandidatePlacementFollowsTheVisibleCompositionAndFocus)
     const auto size = window().size();
     ASSERT_TRUE(size);
     const int width = ((size->width - origin - track) / cell) * cell;
-    const auto check = [&](SDL_Rect expected, int offset = 0)
+    const auto check = [&](SDL_Rect expected)
     {
         ASSERT_TRUE(window().processEvents());
-        std::ignore = Input::apply(document, view, input.take(window()), {});
+        std::ignore = Input::apply(document, view, input.take(), {});
         ASSERT_TRUE(view.redraw(window(), document));
-        expectTextInputArea(expected, offset);
+        expectTextInputArea(expected);
     };
 
     // One committed cell and one multibyte character before the IME cursor.
     window().sendEvent(fungl::EventWindow{.type = Type::Focused});
     window().sendEvent(fungl::EventText{.text = "x"});
     window().sendEvent(fungl::EventTextEditing{.text = "\xC3\xA9!", .start = 1, .length = 1});
-    const SDL_Rect initial{.x = origin, .y = first + (row * pitch), .w = width, .h = pitch};
-    check(initial, 2 * cell);
+    const SDL_Rect initial{.x = origin + (2 * cell), .y = first + (row * pitch), .w = width - (2 * cell), .h = pitch};
+    check(initial);
 
-    // A scale change invalidates placement even if the window dimensions stay the same.
-    ASSERT_TRUE(window().setTextInputArea(std::nullopt));
-    window().sendEvent(fungl::EventWindow{.type = Type::ScaleChanged});
-    check(initial, 2 * cell);
+    // Movement can change the screen coordinates without changing the window size.
+    for (const auto event : {Type::ScaleChanged, Type::Moved, Type::DisplayChanged})
+    {
+        ASSERT_TRUE(window().setTextInputArea(std::nullopt));
+        window().sendEvent(fungl::EventWindow{.type = event});
+        check(initial);
+    }
 
-    const SDL_Rect scrolled{.x = origin, .y = initial.y - (rowsPerStep * pitch), .w = width, .h = pitch};
+    const SDL_Rect scrolled{.x = initial.x, .y = initial.y - (rowsPerStep * pitch), .w = initial.w, .h = pitch};
     constexpr fungl::EventMouse down{.type = fungl::EventMouse::Type::WheelScrolled, .delta = {.y = -1}};
     window().sendEvent(down);
-    check(scrolled, 2 * cell);
+    check(scrolled);
     window().sendEvent(down);
     check({});
     window().sendEvent(fungl::EventMouse{.type = fungl::EventMouse::Type::WheelScrolled, .delta = {.y = 1}});
-    check(scrolled, 2 * cell);
+    check(scrolled);
     window().sendEvent(fungl::EventWindow{.type = Type::LostFocus});
     check({});
     window().sendEvent(fungl::EventWindow{.type = Type::Focused});
-    check(scrolled, cell);
+    check({.x = origin + cell, .y = scrolled.y, .w = width - cell, .h = pitch});
 }
 
 namespace
@@ -181,20 +220,19 @@ namespace
     constexpr int Cell = 12;
     constexpr int AboveText = 70;
     constexpr int Underline = 89;
-    constexpr int Last = First + (3 * Cell);
     constexpr int Middle = First + Cell + (Cell / 2);
 
-    auto ExpectMatchingText(const fungl::Image& composing, const fungl::Image& committed, const auto& pixel) -> void
+    auto ExpectMatchingText(const fungl::Image& composing, const fungl::Image& committed, const auto& pixel, int caret) -> void
     {
         constexpr int inset = 72;
         constexpr int bottom = 86;
-        constexpr int caret = First + (2 * Cell);
+        const int last = caret + Cell;
 
         // Compare the glyph and displaced suffix, skipping the blinking caret.
         const auto matches = [&](int row)
         {
             const auto same = [&](int column) { return pixel(composing, column, row) == pixel(committed, column, row); };
-            return std::ranges::all_of(std::views::iota(First, caret - 2), same) && std::ranges::all_of(std::views::iota(caret, Last), same);
+            return std::ranges::all_of(std::views::iota(First, caret - 2), same) && std::ranges::all_of(std::views::iota(caret, last), same);
         };
         EXPECT_TRUE(std::ranges::all_of(std::views::iota(inset, bottom), matches));
         const auto background = pixel(composing, Middle, AboveText);
@@ -206,17 +244,20 @@ namespace
         EXPECT_TRUE(std::ranges::any_of(std::views::iota(inset, bottom), hasInk));
     }
 
-    auto ExpectPreview(const fungl::Image& composing, const fungl::Image& selected, const fungl::Image& committed, fungl::Size window) -> void
+    auto ExpectPreview(const fungl::Image& composing, const fungl::Image& selected, const fungl::Image& committed, fungl::Size window, int caret)
+        -> void
     {
-        ASSERT_TRUE(window.width >= Last && window.height > Underline);
+        ASSERT_GT(caret, Middle);
+        ASSERT_TRUE(window.width >= caret + Cell && window.height > Underline);
         const auto pixel = [&](const fungl::Image& image, int x, int y)
         { return image.getPixel(x * image.size().width / window.width, y * image.size().height / window.height).value(); };
 
-        ExpectMatchingText(composing, committed, pixel);
+        ExpectMatchingText(composing, committed, pixel, caret);
+        const int suffix = caret + (Cell / 2);
         EXPECT_NE(pixel(composing, Middle, Underline), pixel(committed, Middle, Underline));
         EXPECT_NE(pixel(selected, Middle, AboveText), pixel(composing, Middle, AboveText));
-        EXPECT_EQ(pixel(selected, Middle + Cell, AboveText), pixel(composing, Middle + Cell, AboveText));
-        EXPECT_EQ(pixel(composing, Middle + Cell, Underline), pixel(committed, Middle + Cell, Underline));
+        EXPECT_EQ(pixel(selected, suffix, AboveText), pixel(composing, suffix, AboveText));
+        EXPECT_EQ(pixel(composing, suffix, Underline), pixel(committed, suffix, Underline));
     }
 
     auto CheckPreview(const std::filesystem::path& font, const fungl::EventTextEditing& selection, std::string_view reference) -> void
@@ -234,13 +275,20 @@ namespace
         const auto selected = frame();
         view.compose(document, {.text = selection.text});
         const auto composing = frame();
+        const auto previewCaret = view.caretArea(document);
         EXPECT_EQ(document.line({}, std::string_view::npos), "AZ");
         view.compose(document, {});
         document.insert(reference);
         view.reveal(document);
         const auto committed = frame();
         ASSERT_TRUE(selected && composing && committed);
-        ExpectPreview(*composing, *selected, *committed, *size);
+
+        if (!previewCaret || view.caretArea(document) != previewCaret)
+        {
+            FAIL() << "Expected a visible caret at the same position before and after commit";
+        }
+
+        ExpectPreview(*composing, *selected, *committed, *size, static_cast<int>(previewCaret->position.x));
     }
 }
 
@@ -256,8 +304,124 @@ GPU_TEST(EditorComposition, SelectingOnlyTheJoinerHighlightsOneBitmapCellForTheW
     CheckPreview({}, {.text = emoji, .start = 1, .length = 1}, "?");
 }
 
-GPU_TEST(EditorComposition, SelectingTheCombiningAccentHighlightsOneCellWithALoadedFont)
+GPU_TEST(EditorComposition, SelectingTheCombiningAccentHighlightsTheWholeClusterWithALoadedFont)
 {
     constexpr auto accent = "e\xCC\x81";
     CheckPreview(test::FontPath(), {.text = accent, .start = 1, .length = 1}, accent);
+}
+
+GPU_TEST(EditorHeader, UsesTheLoadedFontAndClipsLongNamesWithoutCountingUtf8Bytes)
+{
+    // The filename has 264 pixels. At size 16 the test font fits 22 glyphs.
+    constexpr fungl::Size bounds{.width = 638, .height = 240};
+    auto window = fungl::Window::create({.size = bounds, .logicalSize = bounds, .enableScreenshots = true});
+    ASSERT_TRUE(window) << window.error().message;
+    const Document document{"sample"};
+    View view{"sample"};
+    view.focus(false);
+    const auto frame = [&](std::string name)
+    {
+        view.setName(std::move(name));
+        view.resize(bounds, document);
+        return view.draw(*window, document).and_then([&] { return window->display(); }).and_then([&] { return window->capture(); });
+    };
+
+    // Change the 21st glyph after a prefix of 20 glyphs but 22 bytes.
+    constexpr auto asciiLength = 18UZ;
+    const std::string ascii(asciiLength, 'A');
+    const auto prefix = ascii + "\xC3\xA9\xC3\xA9";
+    const auto acute = prefix + "\xC3\xA9VAAB";
+    const auto omega = prefix + "\xCE\xA9VAAB";
+    const auto placeholders = frame(ascii + "???VAAB");
+    ASSERT_TRUE(placeholders) << placeholders.error().message;
+    ASSERT_TRUE(view.loadFont(test::FontPath()));
+    const auto first = frame(acute);
+    const auto second = frame(omega);
+    // Linear filtering can sample the first hidden glyph at the clip edge.
+    // Leave it unchanged and swap the next two glyphs.
+    const auto clipped = frame(prefix + "\xCE\xA9VABA");
+    ASSERT_TRUE(first) << first.error().message;
+    ASSERT_TRUE(second) << second.error().message;
+    ASSERT_TRUE(clipped) << clipped.error().message;
+    ASSERT_EQ(first->size(), second->size());
+    ASSERT_EQ(second->size(), clipped->size());
+    EXPECT_FALSE(std::ranges::equal(first->pixels(), second->pixels()));
+    EXPECT_TRUE(std::ranges::equal(second->pixels(), clipped->pixels()));
+
+    ASSERT_TRUE(view.loadFont({}));
+    const auto fallback = frame(omega);
+    ASSERT_TRUE(fallback) << fallback.error().message;
+    ASSERT_EQ(fallback->size(), placeholders->size());
+    EXPECT_TRUE(std::ranges::equal(fallback->pixels(), placeholders->pixels()));
+}
+
+UNIT_TEST(EditorInput, SelectionAndHistoryUseCharactersWithoutConsumingAltGrOrRepeat)
+{
+    using enum fungl::EventKeyboard::Modifiers;
+    using Key = fungl::EventKeyboard::Key;
+    Document document{"e\xCC\x81!"};
+    View view{"sample"};
+    constexpr fungl::Size bounds{.width = 640, .height = 480};
+    view.resize(bounds, document);
+    const auto apply = [&](const Input::Action& action) { std::ignore = Input::apply(document, view, std::span{&action, 1}, {}); };
+    apply(fungl::EventKeyboard{.key = Key::Right, .modifiers = Shift});
+    EXPECT_EQ(document.selectedText(), "e\xCC\x81");
+    apply(std::string{"X"});
+    EXPECT_EQ(document.text(), "X!");
+    apply(fungl::EventKeyboard{.character = U'z', .key = Key::Y, .modifiers = {Control, AltGr}});
+    apply(fungl::EventKeyboard{.character = U'z', .key = Key::Y, .modifiers = Control, .repeat = true});
+    EXPECT_EQ(document.text(), "X!");
+    apply(fungl::EventKeyboard{.character = U'z', .key = Key::Y, .modifiers = Control});
+    EXPECT_EQ(document.selectedText(), "e\xCC\x81");
+    apply(fungl::EventKeyboard{.character = U'Z', .key = Key::Y, .modifiers = {Shift, Super}});
+    EXPECT_EQ(document.text(), "X!");
+}
+
+UNIT_TEST(EditorInput, CompositionSuppressesHistoryAndBackgroundingCancelsThePreview)
+{
+    using enum fungl::EventKeyboard::Modifiers;
+    using Key = fungl::EventKeyboard::Key;
+    using Type = fungl::EventWindow::Type;
+    Document document{"!"};
+    document.insert("X");
+    View view{"sample"};
+    constexpr fungl::Size bounds{.width = 640, .height = 480};
+    view.resize(bounds, document);
+    const auto apply = [&](const Input::Action& action) { std::ignore = Input::apply(document, view, std::span{&action, 1}, {}); };
+    apply(fungl::EventTextEditing{.text = "pending"});
+    apply(fungl::EventKeyboard{.character = U'z', .key = Key::Y, .modifiers = Control});
+    apply(fungl::EventWindow{.type = Type::Backgrounding});
+    EXPECT_FALSE(view.composing());
+    EXPECT_FALSE(view.caretArea(document));
+    EXPECT_EQ(document.text(), "X!");
+}
+
+UNIT_TEST(EditorInput, LoadedFontUsesOneLayoutForClicksSelectionAndComposition)
+{
+    constexpr float size = 16;
+    constexpr float top = 72;
+    constexpr fungl::Size bounds{.width = 640, .height = 480};
+    constexpr auto content = "Ae\xCC\x81!B";
+    const auto font = fungl::Font::create(test::FontPath(), size);
+    ASSERT_TRUE(font);
+    const auto layout = font->layout(content);
+    ASSERT_TRUE(layout);
+    const auto x = [&](std::size_t codePoint) { return First + layout->caretPosition({.column = codePoint}).x; };
+    constexpr auto afterAccent = 3UZ;
+    Document document{content};
+    View view{"sample"};
+    ASSERT_TRUE(view.loadFont(test::FontPath()));
+    view.resize(bounds, document);
+    view.press(document, {.x = x(1), .y = top});
+    EXPECT_EQ(document.caret().column, 1U);
+    EXPECT_TRUE(view.select(document, {.x = x(afterAccent), .y = top}));
+    EXPECT_EQ(document.selectedText(), "e\xCC\x81");
+    const auto caretX = [&] { return view.caretArea(document).transform([](const auto& caret) { return caret.position.x; }); };
+    EXPECT_EQ(caretX(), x(afterAccent));
+
+    document.erase();
+    view.compose(document, {.text = "e\xCC\x81", .start = 1});
+    EXPECT_EQ(caretX(), x(afterAccent));
+    view.compose(document, {});
+    EXPECT_EQ(document.text(), "A!B");
 }

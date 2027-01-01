@@ -47,11 +47,12 @@ namespace
     {
         const auto status = std::chrono::steady_clock::now() < painter.statusUntil ? std::string_view{painter.status} : std::string_view{};
         const auto caption = std::empty(status) ? "EXPORT PNG" : status;
+        widgets.setEnabled(ids.board, !painter.dialog);
         widgets.setEnabled(ids.undo, !std::empty(painter.history));
         widgets.setChecked(ids.tile, painter.tiledPreview);
         widgets.setSelected(ids.tools, painter.erasing ? Eraser : Pencil);
         widgets.setSelected(ids.ink, painter.selected);
-        widgets.setPalette(ids.save, status == "SAVE ERROR" ? SaveError : Export);
+        widgets.setPalette(ids.save, (status == "SAVE ERROR" || status == "OPEN ERROR") ? SaveError : Export);
         widgets.setText(ids.save, unit < FullCaptions ? "PNG" : caption);
     }
 
@@ -80,6 +81,8 @@ auto Toolbar::create(ui::Controls& controls, const Painter& painter) -> std::exp
             ids.logo = widgets.add(ids.header, ui::Group{});
             ids.title = widgets.add(ids.header, ui::Label{.text = "PIXEL PAINTER", .name = "Pixel Painter"});
             ids.commands = widgets.add(ids.header, ui::Group{});
+            ids.open = widgets.add(ids.commands, ui::Button{.text = "OPEN", .name = "Open PNG"});
+            ids.saveAs = widgets.add(ids.commands, ui::Button{.text = "SAVE", .name = "Save PNG as"});
             ids.undo = widgets.add(ids.commands, ui::Button{.text = "UNDO", .name = "Undo"});
             ids.clear = widgets.add(ids.commands, ui::Button{.text = "CLEAR", .name = "Clear"});
             ids.save = widgets.add(ids.commands, ui::Button{.text = "EXPORT PNG", .name = "Export PNG"});
@@ -130,6 +133,8 @@ auto Toolbar::setMetrics(ui::Update& widgets, int unit) const -> void
     widgets.setSizePolicy(logo, {.width = ui::fixed(logoWidth * u)});
     widgets.setSizePolicy(title, {.width = ui::expand(), .height = ui::fixed(4 * u)});
     widgets.setLayout(commands, ui::Row{.spacing = 2 * u});
+    widgets.setSizePolicy(open, {.width = ui::fixed(editWidth * u)});
+    widgets.setSizePolicy(saveAs, {.width = ui::fixed(editWidth * u)});
     widgets.setSizePolicy(undo, {.width = ui::fixed(editWidth * u)});
     widgets.setSizePolicy(clear, {.width = ui::fixed(editWidth * u)});
     widgets.setSizePolicy(save, {.width = ui::fixed(saveWidth * u)});
@@ -159,7 +164,7 @@ auto Toolbar::setMetrics(ui::Update& widgets, int unit) const -> void
 
     const int scale = std::max(1, (unit + 2) / 4);
     const auto captionSize = 8.0F * static_cast<float>(scale);
-    const auto titleSize = 8.0F * static_cast<float>(std::max(1, unit / 2));
+    const auto titleSize = 8.0F * static_cast<float>(std::max(1, unit / 3));
     widgets.setStyle(board, {.cornerRadius = u, .borderWidth = 0.0F, .fontSize = captionSize});
     widgets.setStyle(title, {.fontSize = titleSize});
 
@@ -168,7 +173,9 @@ auto Toolbar::setMetrics(ui::Update& widgets, int unit) const -> void
     constexpr float compactInkSize = 6;
     widgets.setStyle(ink, {.borderWidth = unit == 1 ? 0.0F : 1.0F, .fontSize = compact ? compactInkSize : captionSize});
 
-    widgets.setText(title, compact ? "PAINT" : "PIXEL PAINTER");
+    widgets.setText(title, compact ? "PIX" : "PIXEL PAINTER");
+    widgets.setText(open, compact ? "O" : "OPEN");
+    widgets.setText(saveAs, compact ? "S" : "SAVE");
     widgets.setText(undo, compact ? "Z" : "UNDO");
     widgets.setText(clear, compact ? "C" : "CLEAR");
     widgets.setText(previewLabel, unit <= 4 * scale ? "VIEW" : "PREVIEW");
@@ -250,7 +257,20 @@ auto Toolbar::refresh(ui::Controls& controls, const Painter& painter) const -> s
 
 auto Toolbar::apply(const ui::Reply& reply, Painter& painter) const -> void
 {
-    if (reply.activated(undo))
+    if (painter.dialog)
+    {
+        return;
+    }
+
+    if (reply.activated(open))
+    {
+        painter.dialog = FileDialog::Mode::Open;
+    }
+    else if (reply.activated(saveAs))
+    {
+        painter.dialog = FileDialog::Mode::Save;
+    }
+    else if (reply.activated(undo))
     {
         painter.undo();
     }

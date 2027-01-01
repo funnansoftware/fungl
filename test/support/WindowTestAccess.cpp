@@ -33,6 +33,17 @@ namespace fungl::detail
 {
     struct WindowTestAccess
     {
+        static auto beginCapture(const Window& window) noexcept -> void
+        {
+            const auto surface = window.windowSurface();
+            surface->context->captureOwner = surface->id;
+        }
+
+        [[nodiscard]] static auto hasCaptureOwner(const Window& window) noexcept -> bool
+        {
+            return window.windowSurface()->context->captureOwner != 0;
+        }
+
         [[nodiscard]] static auto gpuDevice(const RenderTarget& target) noexcept -> SDL_GPUDevice*
         {
             return target.surface_->context->device.get();
@@ -188,6 +199,16 @@ namespace
 
 namespace test
 {
+    extern "C++" auto BeginCapture(const fungl::Window& window) noexcept -> void
+    {
+        fungl::detail::WindowTestAccess::beginCapture(window);
+    }
+
+    extern "C++" auto HasCaptureOwner(const fungl::Window& window) noexcept -> bool
+    {
+        return fungl::detail::WindowTestAccess::hasCaptureOwner(window);
+    }
+
     extern "C++" auto LastRenderStats(const fungl::RenderTarget& target) noexcept -> RenderStats
     {
         return fungl::detail::WindowTestAccess::lastRenderStats(target);

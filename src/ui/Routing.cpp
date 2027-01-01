@@ -640,12 +640,13 @@ extern "C++" namespace fungl::ui
     {
         using enum EventWindow::Type;
 
-        if (type == Focused)
+        if (type == Focused || type == Resumed)
         {
             restoring = saved.has_value();
         }
 
-        if (type == LostFocus || type == Closed || type == Hidden || type == Minimized || type == Resized)
+        if (type == LostFocus || type == Backgrounding || type == Backgrounded || type == Closed || type == Hidden || type == Minimized
+            || type == Resized)
         {
             cancelPress();
             mouse.reset();

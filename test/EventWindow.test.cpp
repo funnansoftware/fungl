@@ -36,6 +36,8 @@ namespace
         StateEvent{.sent = SDL_EVENT_WINDOW_ENTER_FULLSCREEN, .received = Type::EnteredFullscreen},
         StateEvent{.sent = SDL_EVENT_WINDOW_LEAVE_FULLSCREEN, .received = Type::LeftFullscreen},
         StateEvent{.sent = SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED, .received = Type::ScaleChanged},
+        StateEvent{.sent = SDL_EVENT_WINDOW_MOVED, .received = Type::Moved},
+        StateEvent{.sent = SDL_EVENT_WINDOW_DISPLAY_CHANGED, .received = Type::DisplayChanged},
         StateEvent{.sent = SDL_EVENT_WINDOW_SAFE_AREA_CHANGED, .received = Type::SafeAreaChanged},
     };
 
@@ -212,4 +214,73 @@ GPU_TEST_F(EventWindow, ReportsHidingAndShowingTheWindow)
 
     ASSERT_TRUE(window().processEvents());
     EXPECT_TRUE(std::ranges::contains(received, Type::Shown));
+}
+
+GPU_TEST_F(EventWindow, DisplayInventoryChangesReachAllWindows)
+{
+    auto other = fungl::Window::create();
+    ASSERT_TRUE(other);
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(other->processEvents());
+    int first{};
+    int second{};
+    window().handleEvent([&](fungl::EventWindow event) { first += event.type == Type::DisplaysChanged; });
+    other->handleEvent([&](fungl::EventWindow event) { second += event.type == Type::DisplaysChanged; });
+    SDL_Event event{};
+    event.type = SDL_EVENT_DISPLAY_REMOVED;
+    ASSERT_TRUE(SDL_PushEvent(&event));
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_EQ(first, 1);
+    EXPECT_EQ(second, 0);
+    ASSERT_TRUE(other->processEvents());
+    EXPECT_EQ(second, 1);
+}
+
+GPU_TEST_F(EventWindow, LifecycleEventsClearHeldInputAndResumeOncePerWindowInQueueOrder)
+{
+    auto other = fungl::Window::create();
+    ASSERT_TRUE(other);
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(other->processEvents());
+    using Key = fungl::EventKeyboard::Key;
+    constexpr std::array transitions{Type::Backgrounding, Type::Backgrounded, Type::Resuming, Type::Resumed};
+    std::vector<Type> first;
+    std::vector<Type> second;
+    const auto record = [&](fungl::Window& owner, std::vector<Type>& received)
+    {
+        owner.handleEvent(
+            [&](fungl::EventWindow change)
+            {
+                if (std::ranges::contains(transitions, change.type))
+                {
+                    EXPECT_FALSE(owner.input().held(Key::A));
+                    EXPECT_FALSE(owner.input().pressed(Key::A));
+                    received.push_back(change.type);
+                }
+            });
+    };
+    record(window(), first);
+    record(*other, second);
+    pushKey(windowId());
+    ASSERT_TRUE(window().processEvents());
+    ASSERT_TRUE(window().input().held(Key::A));
+
+    for (const auto type :
+         {SDL_EVENT_WILL_ENTER_BACKGROUND, SDL_EVENT_DID_ENTER_BACKGROUND, SDL_EVENT_WILL_ENTER_FOREGROUND, SDL_EVENT_DID_ENTER_FOREGROUND})
+    {
+        SDL_Event event{};
+        event.type = type;
+        ASSERT_TRUE(SDL_PushEvent(&event)) << SDL_GetError();
+    }
+
+    pushKey(windowId());
+    EXPECT_TRUE(std::empty(first));
+    ASSERT_TRUE(window().processEvents());
+    EXPECT_TRUE(std::ranges::equal(first, transitions));
+    EXPECT_TRUE(window().input().pressed(Key::A));
+    EXPECT_TRUE(std::empty(second));
+    ASSERT_TRUE(other->processEvents());
+    EXPECT_TRUE(std::ranges::equal(second, transitions));
+    window().clear();
+    ASSERT_TRUE(window().display());
 }

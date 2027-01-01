@@ -96,6 +96,7 @@ GPU_TEST_F(EventKeyboard, PreservesPhysicalKeysRepeatAndModifierSnapshots)
 
     const auto& pressed = events().front();
     EXPECT_EQ(pressed.type, Type::Pressed);
+    EXPECT_EQ(pressed.shortcutLabel(), "Ctrl+Shift+Q");
     EXPECT_FALSE(pressed.repeat);
     EXPECT_EQ(pressed.modifiers, (Flags{Shift, Control, CapsLock}));
 
@@ -108,6 +109,7 @@ GPU_TEST_F(EventKeyboard, PreservesPhysicalKeysRepeatAndModifierSnapshots)
     EXPECT_EQ(released.type, Type::Released);
     EXPECT_FALSE(released.repeat);
     EXPECT_TRUE(std::empty(released.modifiers));
+    EXPECT_EQ(released.shortcutLabel(), "Q");
 }
 
 GPU_TEST_F(EventKeyboard, ReportsEachModifierIndependently)

@@ -74,18 +74,23 @@ auto Effects::create() -> std::expected<Effects, fungl::Error>
     return Effects{.device = std::move(*device), .pickup = std::move(*pickup), .impact = std::move(*impact), .music = {}};
 }
 
+auto Effects::suspend() -> void
+{
+    device.stopEffects();
+
+    if (music)
+    {
+        music->pause();
+    }
+}
+
 auto Effects::transition(Flight::Phase before, Flight::Phase after, const std::filesystem::path& track) -> void
 {
     using enum Flight::Phase;
 
     if (after == Paused)
     {
-        device.stopEffects();
-
-        if (music)
-        {
-            music->pause();
-        }
+        suspend();
     }
     else if (after == Flying && before == Paused)
     {

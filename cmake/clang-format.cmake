@@ -10,7 +10,7 @@ set(format_sources)
 
 foreach(directory IN ITEMS src test example)
     file(GLOB_RECURSE sources CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}"
-        "${directory}/*.cpp" "${directory}/*.ixx" "${directory}/*.h" "${directory}/*.hpp")
+        "${directory}/*.cpp" "${directory}/*.ixx" "${directory}/*.h" "${directory}/*.hpp" "${directory}/*.mm")
     list(APPEND format_sources ${sources})
 endforeach()
 

@@ -26,7 +26,10 @@ target_include_directories(fungl-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 fungl_stage_runtime(fungl-tests)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    target_sources(fungl-tests PRIVATE EventKeyboardMac.test.mm)
+    target_sources(fungl-tests PRIVATE
+        CocoaTextInput.test.mm
+        EventKeyboardMac.test.mm
+    )
     target_compile_options(fungl-tests PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
     target_link_libraries(fungl-tests PRIVATE "-framework AppKit")
     if(TARGET example_accessibility)
@@ -78,7 +81,10 @@ else()
     # The native event tests create multiple windows and inject SDL events.
     target_sources(fungl-tests PRIVATE
         AudioDevice.test.cpp
+        Cursor.test.cpp
         CurveRendering.test.cpp
+        Display.test.cpp
+        EventDrop.test.cpp
         EventGamepad.test.cpp
         EventKeyboard.test.cpp
         EventMouse.test.cpp
@@ -93,6 +99,7 @@ else()
         Sprite.test.cpp
         StrokeRendering.test.cpp
         Window.test.cpp
+        WindowManagement.test.cpp
         support/CopyOnlyHandler.cpp
         support/InputWindow.cpp
         support/RecordCount.cpp
@@ -104,6 +111,19 @@ else()
         target_link_libraries(fungl-tests PRIVATE fungl::scene fungl)
     endif()
     target_link_libraries(fungl-tests PRIVATE SDL3::SDL3)
+
+    if(NOT ANDROID)
+        target_sources(fungl-tests PRIVATE PackagedAssets.test.cpp)
+        set(packaged_assets "${test_font}" "${CMAKE_CURRENT_SOURCE_DIR}/assets/FourPixels.png")
+        set(asset_dir "$<TARGET_FILE_DIR:fungl-tests>/fungl-test-assets")
+        set_property(TARGET fungl-tests APPEND PROPERTY LINK_DEPENDS ${packaged_assets})
+        add_custom_command(TARGET fungl-tests POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${asset_dir}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${packaged_assets} "${asset_dir}"
+            VERBATIM
+        )
+    endif()
+
     set(discovery_target fungl-tests)
     set(discovery_timeout 30)
 
@@ -117,7 +137,7 @@ else()
         target_sources(fungl PRIVATE support/WindowTestAccess.cpp)
         target_sources(fungl-tests PRIVATE BlendModeRendering.test.cpp RenderTextureRendering.test.cpp SceneRendering.test.cpp
             ui/ControlsRendering.test.cpp
-            ShaderRendering.test.cpp TextRendering.test.cpp TextureRendering.test.cpp ViewMapping.test.cpp WindowPresentation.test.cpp)
+            ShaderRendering.test.cpp TextRendering.test.cpp TextureRendering.test.cpp ViewMapping.test.cpp CursorCapture.test.cpp WindowPresentation.test.cpp)
 
         # Collect timings on demand, outside the pass/fail test suite.
         if(NOT CMAKE_CROSSCOMPILING)
@@ -236,6 +256,7 @@ target_sources(${discovery_target} PRIVATE
     RenderList.test.cpp
     RenderTexture.test.cpp
     Scene.test.cpp
+    ShortcutLabel.test.cpp
     Sound.test.cpp
     SpriteAnimation.test.cpp
     Stroke.test.cpp
@@ -329,6 +350,14 @@ if(TARGET sceneeditor)
     )
 endif()
 
+if(TARGET pixelpainter OR TARGET texteditor)
+    target_link_libraries(${discovery_target} PRIVATE SDL3::SDL3)
+    target_sources(${discovery_target} PRIVATE
+        FileDialog.test.cpp
+        ../example/common/FileDialog.cpp
+    )
+endif()
+
 if(TARGET pixelpainter)
     set(painter_model
         Painter.test.cpp
@@ -339,7 +368,12 @@ if(TARGET pixelpainter)
         ../example/pixelpainter/ToolbarInput.cpp
         ../example/pixelpainter/exportPng.cpp
     )
-    target_sources(${discovery_target} PRIVATE Layout.test.cpp ${painter_model})
+    target_sources(${discovery_target} PRIVATE
+        Layout.test.cpp
+        PngDialog.test.cpp
+        ../example/pixelpainter/PngDialog.cpp
+        ${painter_model}
+    )
     if(EMSCRIPTEN)
         target_sources(fungl-tests PRIVATE ${painter_model})
     endif()
@@ -364,6 +398,9 @@ if(TARGET texteditor)
 
     if(NOT EMSCRIPTEN)
         target_sources(fungl-tests PRIVATE
+            EditorFile.test.cpp
+            ../example/texteditor/EditorFile.cpp
+            ../example/texteditor/EditorSession.cpp
             Input.test.cpp
             ../example/texteditor/Input.cpp
         )

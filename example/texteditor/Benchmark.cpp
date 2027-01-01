@@ -9,14 +9,29 @@ Benchmark::Benchmark()
                 fungl::EventKeyboard{.key = Key::F2}, scroll};
 }
 
-auto Benchmark::script(std::vector<Input::Action>& actions) const -> void
+auto Benchmark::script(std::vector<Input::Action>& actions, bool suspended) const -> bool
 {
+    // Ignore user edits in benchmark mode but still honor a close request.
+    const auto closing = [](const Input::Action& action)
+    {
+        const auto* event = std::get_if<fungl::EventWindow>(&action);
+        return event != nullptr && event->type == fungl::EventWindow::Type::Closed;
+    };
+
+    if (std::ranges::any_of(actions, closing))
+    {
+        actions.assign(1, fungl::EventWindow{.type = fungl::EventWindow::Type::Closed});
+        return false;
+    }
+
     actions.clear();
 
-    if (frame_ >= Warmup)
+    if (!suspended && frame_ >= Warmup)
     {
         actions.push_back(actions_.at((frame_ - Warmup) / Samples));
     }
+
+    return !suspended;
 }
 
 auto Benchmark::record(std::string_view operation, Sample sample) -> bool

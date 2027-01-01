@@ -89,6 +89,8 @@ await run(async ({send, evaluate, expect, key, openExample, profile}) => {
         await checkNode('Undo', 'button', { disabled: true });
         await checkNode('Ink color', 'radiogroup');
         await checkNode('Red', 'radio', { checked: 'true' });
+        await tab('Open PNG');
+        await tab('Save PNG as');
         await tab('Clear');
         await tab('Export PNG');
         await tab('Tile preview');
@@ -139,7 +141,9 @@ await run(async ({send, evaluate, expect, key, openExample, profile}) => {
         await tab('after');
         await tab('before', true);
         await resize(260, 180);
-        await expect(buttons, 24);
+        await expect(buttons, 26);
+        await tab('Open PNG');
+        await tab('Save PNG as');
         await tab('Clear');
         await checkNode('Undo', 'button', { disabled: true });
         assert.deepEqual(await evaluate('results()'), ['PNG export failed', 'PNG export failed']);

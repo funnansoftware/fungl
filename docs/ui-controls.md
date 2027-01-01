@@ -2801,6 +2801,10 @@ place every control. The ink selector supplies its own six-column grid.
 [Pixel Painter's layout](../example/pixelpainter/Layout.cpp) uses the
 resulting canvas and preview boxes for drawing and hit testing.
 
+The diagram and snippets omit the two file pickers. In the
+[working toolbar](../example/pixelpainter/Toolbar.cpp), **Open PNG** and
+**Save PNG as** come before **Undo** in the command row.
+
 ```text
 controls.root()                     Manual placement in the UI scene
 └── board                Column     One explicit box

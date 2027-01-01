@@ -3,7 +3,8 @@ project(fungl)
 add_library(${PROJECT_NAME})
 set_target_properties(${PROJECT_NAME} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 target_sources(${PROJECT_NAME}
-    PRIVATE AssetLoader.cpp EventPump.cpp Font.cpp Image.cpp InputState.cpp Outline.cpp Point.cpp RenderGeometry.cpp RenderList.cpp Shader.cpp SpriteAnimation.cpp
+    PRIVATE AssetLoader.cpp Cursor.cpp Display.cpp EventPump.cpp Font.cpp Image.cpp InputState.cpp Outline.cpp Point.cpp
+        RenderGeometry.cpp RenderList.cpp Shader.cpp ShortcutLabel.cpp SpriteAnimation.cpp WindowManagement.cpp
         Text.cpp TextLayout.cpp TextLayoutQueries.cpp TextRasterization.cpp Texture.cpp
         RenderTarget.cpp RenderTexture.cpp RenderWindow.cpp Transform2D.cpp ResolvedState.cpp ViewMapping.cpp
     PRIVATE FILE_SET private_modules TYPE CXX_MODULES FILES
@@ -40,6 +41,11 @@ target_sources(${PROJECT_NAME}
         WindowFrames.cpp
 )
 target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/shaders")
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    target_sources(fungl PRIVATE CocoaTextInput.mm)
+    target_link_libraries(fungl PRIVATE "-framework AppKit")
+endif()
 
 if(BUILD_ENABLE_TESTS AND NOT BUILD_SHARED_LIBS)
     target_compile_definitions(fungl PRIVATE FUNGL_RENDER_STATS)
@@ -100,12 +106,16 @@ target_sources(${PROJECT_NAME} PUBLIC
         ClipRect.ixx
         ClipRun.ixx
         Color.ixx
+        CursorShape.ixx
+        Display.ixx
+        DisplayMode.ixx
         Drawable.ixx
         DrawList.ixx
         EdgeMode.ixx
         Ellipse.ixx
         EnumFlags.ixx
         Error.ixx
+        EventDrop.ixx
         EventGamepad.ixx
         EventHandler.ixx
         EventKeyboard.ixx

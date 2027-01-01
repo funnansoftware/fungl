@@ -1,6 +1,9 @@
 module;
 
 #include <SDL3/SDL.h>
+#ifdef SDL_PLATFORM_MACOS
+#include "CocoaTextInput.h"
+#endif
 #ifdef __EMSCRIPTEN__
 #include <emscripten/em_js.h>
 #endif
@@ -76,6 +79,17 @@ namespace fungl
                 return std::unexpected{Error{.code = ErrorCode::GamepadNotConnected, .message = std::format("Gamepad {} is not connected", device)}};
             }
 
+            [[nodiscard]] auto NeedsConfiguration(const WindowOptions& options) noexcept -> bool
+            {
+                return options.position || options.minimumSize != Size{} || options.maximumSize != Size{} || options.icon;
+            }
+
+            [[nodiscard]] auto ValidLimits(const WindowOptions& options) noexcept -> bool
+            {
+                const auto valid = [](int minimum, int maximum) { return minimum >= 0 && (maximum == 0 || minimum <= maximum); };
+                return valid(options.minimumSize.width, options.maximumSize.width) && valid(options.minimumSize.height, options.maximumSize.height);
+            }
+
             [[nodiscard]] auto CreateClaimedWindow(SDL_GPUDevice* device, const WindowOptions& options) -> std::expected<ClaimedWindow, Error>
             {
                 SDL_WindowFlags flags = SDL_WINDOW_HIGH_PIXEL_DENSITY;
@@ -88,6 +102,12 @@ namespace fungl
                 if (options.flags.test(WindowFlags::Fullscreen))
                 {
                     flags |= SDL_WINDOW_FULLSCREEN;
+                }
+
+                // Avoid flashing the default position and icon while applying creation options.
+                if (options.flags.test(WindowFlags::Hidden) || NeedsConfiguration(options))
+                {
+                    flags |= SDL_WINDOW_HIDDEN;
                 }
 
                 std::unique_ptr<SDL_Window, SDLDeleter<SDL_DestroyWindow>> window{
@@ -164,6 +184,11 @@ namespace fungl
             return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = "Window dimensions must be positive"}};
         }
 
+        if (!detail::ValidLimits(options))
+        {
+            return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = "Invalid window size limits"}};
+        }
+
         if (options.logicalSize && (options.logicalSize->width <= 0 || options.logicalSize->height <= 0))
         {
             return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = "Logical dimensions must be positive"}};
@@ -228,6 +253,16 @@ namespace fungl
         surface->input = std::move(inputState);
         surface->restoreHeldInput = options.restoreHeldInput;
 
+        RenderWindow result{surface};
+
+        if (detail::NeedsConfiguration(options))
+        {
+            if (auto configured = result.configure(options); !configured)
+            {
+                return std::unexpected{Error{.code = ErrorCode::WindowCreationFailed, .message = std::move(configured.error().message)}};
+            }
+        }
+
         if (options.enableScreenshots)
         {
             surface->screenshots.emplace();
@@ -254,7 +289,7 @@ namespace fungl
             surface->events.emplace_back(EventGamepad{.type = EventGamepad::Type::Connected, .device = id});
         }
 
-        return RenderWindow{std::move(surface)};
+        return result;
     }
 
     auto RenderWindow::close() noexcept -> void
@@ -265,6 +300,7 @@ namespace fungl
         }
 
         surface_->closeRequested = true;
+        std::ignore = windowSurface()->releaseCapture();
 
         if (!windowSurface()->redrawing)
         {
@@ -416,9 +452,22 @@ namespace fungl
 
     auto RenderWindow::setRelativeMouse(bool enabled) -> std::expected<void, Error>
     {
-        if (isOpen() && !SDL_SetWindowRelativeMouseMode(windowSurface()->window.get(), enabled))
+        if (!isOpen())
+        {
+            return {};
+        }
+
+        const auto surface = windowSurface();
+
+        if (!SDL_SetWindowRelativeMouseMode(surface->window.get(), enabled))
         {
             return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetWindowRelativeMouseMode");
+        }
+
+        // Turning relative mode off later must not revive a drag.
+        if (enabled && !surface->releaseCapture())
+        {
+            return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_CaptureMouse");
         }
 
         return {};
@@ -474,11 +523,16 @@ namespace fungl
             rect = {.x = static_cast<int>(x), .y = static_cast<int>(y), .w = width, .h = height};
         }
 
-        if (!SDL_SetTextInputArea(windowSurface()->window.get(), area ? &rect : nullptr, area ? cursor : 0))
+        auto* const window = windowSurface()->window.get();
+
+        if (!SDL_SetTextInputArea(window, area ? &rect : nullptr, area ? cursor : 0))
         {
             return detail::SDLError(ErrorCode::WindowOperationFailed, "SDL_SetTextInputArea");
         }
 
+#ifdef SDL_PLATFORM_MACOS
+        windowSurface()->textInput.update(area && SDL_TextInputActive(window) ? window : nullptr);
+#endif
         return {};
     }
 
@@ -679,6 +733,11 @@ namespace fungl
                 // State tracking can allocate for a new device. Its event is still undelivered.
                 surface->events.insert(std::begin(surface->events), current, std::end(pending));
                 return std::unexpected{Error{.code = ErrorCode::WindowOperationFailed, .message = error.what()}};
+            }
+
+            if (!current->releasedCapture && surface->context->captureOwner == surface->id && surface->endsCapture(current->event))
+            {
+                std::ignore = surface->releaseCapture();
             }
 
             auto result = surface->dispatchEvent(current->event);

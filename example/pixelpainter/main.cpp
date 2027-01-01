@@ -6,6 +6,7 @@ import fungl.ui;
 #include "../accessibility/Bridge.h"
 #include "Artwork.h"
 #include "Painter.h"
+#include "PngDialog.h"
 #include "Toolbar.h"
 #include "View.h"
 
@@ -24,6 +25,34 @@ namespace
         }
 
         return view;
+    }
+
+    [[nodiscard]] auto WaitForInput(fungl::Window& window, const Painter& painter, bool showingStatus) -> std::expected<bool, fungl::Error>
+    {
+        // A message that expired during display() needs an immediate redraw.
+        std::optional<std::chrono::milliseconds> timeout;
+
+        if (showingStatus)
+        {
+            timeout = std::chrono::ceil<std::chrono::milliseconds>(painter.statusUntil - std::chrono::steady_clock::now());
+        }
+
+        if (painter.dialog)
+        {
+            // Recover a missed wake without polling continuously while the picker is open.
+            constexpr auto retry = std::chrono::milliseconds{250};
+            timeout = std::min(timeout.value_or(retry), retry);
+        }
+
+        auto waited = window.waitEvents(timeout);
+
+        // Leave any dialog result pending and skip uploads and drawing until resume.
+        while (waited && window.isOpen() && painter.suspended)
+        {
+            waited = window.waitEvents();
+        }
+
+        return waited;
     }
 
     [[nodiscard]] auto HandleEvent(const fungl::Event& event, fungl::Window& window, Toolbar& toolbar, ui::Controls& controls, Painter& painter,
@@ -71,8 +100,8 @@ namespace
 
         using Keyboard = fungl::EventKeyboard;
 
-        if (const auto* key = std::get_if<Keyboard>(&event);
-            key != nullptr && key->type == Keyboard::Type::Pressed && key->key == Keyboard::Key::W && !key->repeat && !toolbar.stroke)
+        if (const auto* key = std::get_if<Keyboard>(&event); key != nullptr && key->type == Keyboard::Type::Pressed && key->key == Keyboard::Key::W
+                                                             && !key->repeat && !toolbar.stroke && !painter.dialog)
         {
             painter.saveScreenshot(window);
             return toolbar.refresh(controls, painter);
@@ -122,6 +151,7 @@ try
     }
 
     Painter painter{std::move(*initial)};
+    PngDialog files;
     View artwork;
     fungl::scene::Scene scene;
     ui::Controls controls{scene};
@@ -182,6 +212,7 @@ try
         }
 
         // The canvas and preview share one texture.
+        files.update(painter);
         auto uploaded = painter.upload();
 
         if (!uploaded)
@@ -211,15 +242,7 @@ try
             }
         }
 
-        // A message that expired during display() needs an immediate redraw.
-        std::optional<std::chrono::milliseconds> timeout;
-
-        if (showingStatus)
-        {
-            timeout = std::chrono::ceil<std::chrono::milliseconds>(painter.statusUntil - std::chrono::steady_clock::now());
-        }
-
-        if (auto waited = window->waitEvents(timeout); !waited)
+        if (auto waited = WaitForInput(*window, painter, showingStatus); !waited)
         {
             std::cerr << waited.error().message << '\n';
             return 1;

@@ -5,6 +5,8 @@ module;
 export module fungl:render_window;
 
 import std;
+import :cursor_shape;
+import :display;
 import :error;
 export import :event_handler;
 import :events;
@@ -15,6 +17,7 @@ import :image;
 import :input_state;
 import :native_event;
 import :overloaded;
+import :point;
 import :present_mode;
 import :render_target;
 import :size;
@@ -54,14 +57,43 @@ export namespace fungl
         // The area clear of notches, rounded corners and system bars, in window units. Empty for a closed window.
         [[nodiscard]] auto safeArea() const -> std::expected<Viewport, Error>;
 
+        // The primary display comes first. Re-query after display configuration changes.
+        [[nodiscard]] static auto displays() -> std::expected<std::vector<Display>, Error>;
+        [[nodiscard]] auto displayId() const -> std::expected<std::uint32_t, Error>;
+        [[nodiscard]] auto position() const -> std::expected<Point, Error>;
+        [[nodiscard]] auto minimumSize() const -> std::expected<Size, Error>;
+        [[nodiscard]] auto maximumSize() const -> std::expected<Size, Error>;
+        [[nodiscard]] auto hasFocus() const noexcept -> bool;
+        [[nodiscard]] auto isVisible() const noexcept -> bool;
+        [[nodiscard]] auto isFullscreen() const noexcept -> bool;
+        [[nodiscard]] auto isMinimized() const noexcept -> bool;
+        [[nodiscard]] auto isMaximized() const noexcept -> bool;
+
+        // A window manager can delay, modify or decline a request. Queries report observed state.
+        [[nodiscard]] auto setPosition(Point position) -> std::expected<void, Error>;
+        [[nodiscard]] auto setSize(Size size) -> std::expected<void, Error>;
+        [[nodiscard]] auto setMinimumSize(Size size) -> std::expected<void, Error>;
+        [[nodiscard]] auto setMaximumSize(Size size) -> std::expected<void, Error>;
+        [[nodiscard]] auto setIcon(const Image& icon) -> std::expected<void, Error>;
+        [[nodiscard]] auto show() -> std::expected<void, Error>;
+        [[nodiscard]] auto hide() -> std::expected<void, Error>;
+        [[nodiscard]] auto raise() -> std::expected<void, Error>;
+        [[nodiscard]] auto minimize() -> std::expected<void, Error>;
+        [[nodiscard]] auto maximize() -> std::expected<void, Error>;
+        [[nodiscard]] auto restore() -> std::expected<void, Error>;
         [[nodiscard]] auto setTitle(std::string_view title) -> std::expected<void, Error>;
         [[nodiscard]] auto setFullscreen(bool fullscreen) -> std::expected<void, Error>;
         // False for a closed window or a value outside PresentMode.
         [[nodiscard]] auto supportsPresentMode(PresentMode mode) const noexcept -> bool;
         // An unsupported mode reports an error and keeps the current mode.
         [[nodiscard]] auto setPresentMode(PresentMode mode) -> std::expected<void, Error>;
-        // Cursor visibility is shared across the application's windows.
+        // Shape and visibility are shared across the application's windows. Hotspots are in image pixels.
+        [[nodiscard]] auto setCursor(CursorShape shape) const -> std::expected<void, Error>;
+        [[nodiscard]] auto setCursor(const Image& image, Point hotspot) const -> std::expected<void, Error>;
         [[nodiscard]] auto setCursorVisible(bool visible) const -> std::expected<void, Error>;
+        // Explicit capture tracks a drag outside the focused window. The last release ends it.
+        [[nodiscard]] auto setMouseCaptured(bool enabled) -> std::expected<void, Error>;
+        [[nodiscard]] auto isMouseCaptured() const noexcept -> bool;
         // Hides the cursor and reports unbounded motion through EventMouse::delta.
         [[nodiscard]] auto setRelativeMouse(bool enabled) -> std::expected<void, Error>;
         // Starts or stops text input and the on-screen keyboard. Stopping also clears the input area.
@@ -180,6 +212,7 @@ export namespace fungl
         using UnhandledEventHandler = std::move_only_function<std::expected<void, Error>(const NativeEvent&)>;
 #endif
         explicit RenderWindow(std::shared_ptr<Surface> surface) noexcept;
+        [[nodiscard]] auto configure(const WindowOptions& options) -> std::expected<void, Error>;
         auto setEventHandler(EventHandler handler) -> void;
         auto installUnhandledEventHandler(UnhandledEventHandler handler) -> void;
 

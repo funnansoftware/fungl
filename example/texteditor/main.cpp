@@ -6,7 +6,8 @@ import std;
 import fungl;
 
 #include "Benchmark.h"
-#include "Document.h"
+#include "EditorFile.h"
+#include "EditorSession.h"
 #include "View.h"
 
 namespace
@@ -43,35 +44,40 @@ namespace
             return Document{sample};
         }
 
-        std::ifstream file{path, std::ios::binary | std::ios::ate};
-        const auto bytes = file.tellg();
-        std::string text;
-
-        if (bytes < 0 || static_cast<std::uintmax_t>(bytes) > text.max_size())
-        {
-            return std::unexpected{fungl::Error{.code = fungl::ErrorCode::WindowOperationFailed, .message = "Cannot open the input file"}};
-        }
-
-        text.resize(static_cast<std::size_t>(bytes));
-
-        if (!file.seekg(0).read(std::data(text), bytes))
-        {
-            return std::unexpected{fungl::Error{.code = fungl::ErrorCode::WindowOperationFailed, .message = "Cannot read the input file"}};
-        }
-
-        constexpr std::string_view bom = "\xEF\xBB\xBF";
-        return Document{std::string_view{text}.substr(text.starts_with(bom) ? std::size(bom) : 0)};
+        return EditorFile::open(path);
     }
 
-    [[nodiscard]] auto FileName(const std::filesystem::path& path) -> std::string
+    [[nodiscard]] auto NextFrame(const View& view, const EditorSession& session, bool benchmark, std::string_view operation)
+        -> std::optional<std::chrono::milliseconds>
     {
-        if (std::empty(path))
+        // The timing label is ready only after display. Present it once even
+        // when the caret is offscreen. Scripted frames always poll immediately.
+        if (benchmark || !std::empty(operation))
         {
-            return "observations.txt";
+            return std::chrono::milliseconds::zero();
         }
 
-        const auto name = path.filename().u8string();
-        return {std::begin(name), std::end(name)};
+        const auto timeout = view.waitTimeout(Clock::now());
+        constexpr auto poll = std::chrono::milliseconds{250};
+        return session.pending() && (!timeout || *timeout > poll) ? poll : timeout;
+    }
+
+    [[nodiscard]] auto Present(fungl::Window& window, View& view, const Document& document, Clock::time_point start)
+        -> std::expected<Benchmark::Sample, fungl::Error>
+    {
+        if (auto drawn = view.draw(window, document); !drawn)
+        {
+            return std::unexpected{std::move(drawn.error())};
+        }
+
+        const double cpu = Milliseconds{Clock::now() - start}.count();
+
+        if (auto displayed = window.display(); !displayed)
+        {
+            return std::unexpected{std::move(displayed.error())};
+        }
+
+        return Benchmark::Sample{.cpu = cpu, .elapsed = Milliseconds{Clock::now() - start}.count()};
     }
 
     struct Options
@@ -151,7 +157,8 @@ try
         return 1;
     }
 
-    View view{FileName(path)};
+    EditorSession session{path, benchmark ? EditorSession::Confirm{[] { return true; }} : EditorSession::Confirm{}};
+    View view{session.name()};
 
     if (auto loaded = view.loadFont(font); !loaded)
     {
@@ -181,17 +188,15 @@ try
         std::cout << std::format("Text Editor | {} initial lines | median / p95 per frame\n", document->lineCount());
     }
 
+    // Poll once to draw the initial frame and drain any startup input.
+    std::optional<std::chrono::milliseconds> timeout{std::chrono::milliseconds::zero()};
+
     while (window->isOpen())
     {
-        if (auto processed = window->processEvents(); !processed)
+        if (auto processed = window->waitEvents(timeout); !processed)
         {
             std::cerr << processed.error().message << '\n';
             return 1;
-        }
-
-        if (!window->isOpen())
-        {
-            break;
         }
 
         if (auto resized = view.resize(*window, *document); !resized)
@@ -200,40 +205,39 @@ try
             return 1;
         }
 
-        auto actions = input.take(*window);
+        auto actions = input.take();
 
-        if (benchmark)
+        if (benchmark && run.script(actions, input.suspended()))
         {
-            run.script(actions);
             // Identical pastes would leave the same text in the visible rows.
             paste.swap(alternate);
         }
 
         const auto start = Clock::now();
-        const auto operation = Input::apply(*document, view, actions, paste);
+        const auto operation = session.update(*window, *document, view, actions, paste);
 
-        if (auto drawn = view.draw(*window, *document); !drawn)
+        // Finish queued edits and pending saves even while presentation is paused.
+        if (!window->isOpen() || input.suspended())
         {
-            std::cerr << drawn.error().message << '\n';
+            timeout = NextFrame(view, session, false, {});
+            continue;
+        }
+
+        const auto frame = Present(*window, view, *document, start);
+
+        if (!frame)
+        {
+            std::cerr << frame.error().message << '\n';
             return 1;
         }
 
-        const double cpu = Milliseconds{Clock::now() - start}.count();
-
-        if (auto displayed = window->display(); !displayed)
-        {
-            std::cerr << displayed.error().message << '\n';
-            return 1;
-        }
-
-        const double elapsed = Milliseconds{Clock::now() - start}.count();
-
-        if (benchmark && run.record(operation, {.cpu = cpu, .elapsed = elapsed}))
+        if (benchmark && run.record(operation, *frame))
         {
             return 0;
         }
 
-        view.report(operation, cpu, elapsed);
+        view.report(operation, frame->cpu, frame->elapsed);
+        timeout = NextFrame(view, session, benchmark, operation);
     }
 
     return 0;

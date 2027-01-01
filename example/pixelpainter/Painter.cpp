@@ -137,6 +137,61 @@ auto Painter::save() -> void
     showSaveResult(exportPng(image, Png::Artwork), "EXPORTED");
 }
 
+auto Painter::opened(std::expected<fungl::Image, fungl::Error> loaded) -> void
+{
+    if (!loaded)
+    {
+        finishDialog(std::unexpected{std::move(loaded.error())});
+        return;
+    }
+
+    if (loaded->size() != fungl::Size{.width = CanvasSide, .height = CanvasSide})
+    {
+        finishDialog(std::unexpected{fungl::Error{.code = fungl::ErrorCode::InvalidImage, .message = "Choose a 16 x 16 PNG."}});
+        return;
+    }
+
+    if (!std::ranges::equal(image.pixels(), loaded->pixels()))
+    {
+        endStroke();
+        remember();
+        markDifferences(*loaded);
+        image = std::move(*loaded);
+    }
+
+    finishDialog(true);
+}
+
+auto Painter::finishDialog(std::expected<bool, fungl::Error> result) -> void
+{
+    const bool opening = dialog == FileDialog::Mode::Open;
+    dialog.reset();
+    statusUntil = std::chrono::steady_clock::now() + std::chrono::seconds{2};
+    const char* notice{};
+
+    if (!result)
+    {
+        status = opening ? "OPEN ERROR" : "SAVE ERROR";
+        notice = opening ? "PNG open failed" : "PNG save failed";
+        std::cerr << result.error().message << '\n';
+    }
+    else if (!*result)
+    {
+        status = "CANCELED";
+        notice = opening ? "Open canceled" : "Save canceled";
+    }
+    else
+    {
+        status = opening ? "OPENED" : "SAVED";
+        notice = opening ? "PNG opened" : "PNG saved";
+    }
+
+    if (announce)
+    {
+        announce(notice);
+    }
+}
+
 auto Painter::savePreview() -> void
 {
     const auto result = capturePreview().and_then([this](const fungl::Image& preview) { return exportPng(preview, Png::Preview); });

@@ -9,6 +9,7 @@ export namespace fungl
     {
         None = 0b00000000,
         Resizable = 0b00000001,
-        Fullscreen = 0b00000010
+        Fullscreen = 0b00000010,
+        Hidden = 0b00000100
     };
 }

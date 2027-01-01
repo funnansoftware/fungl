@@ -27,6 +27,10 @@ namespace test
     extern "C++" [[nodiscard]] auto GpuDriver(const fungl::RenderTarget& target) noexcept -> std::string_view;
     extern "C++" [[nodiscard]] auto WaitForGpu(const fungl::RenderTarget& target) -> std::expected<void, fungl::Error>;
 
+    // Exercise drag ownership without moving the desktop pointer into the test window.
+    extern "C++" auto BeginCapture(const fungl::Window& window) noexcept -> void;
+    extern "C++" [[nodiscard]] auto HasCaptureOwner(const fungl::Window& window) noexcept -> bool;
+
     // Bytes in the staging buffers for large and small uploads of text.
     extern "C++" [[nodiscard]] auto StagingBytes(const fungl::Window& window) noexcept -> std::array<std::size_t, 2>;
 

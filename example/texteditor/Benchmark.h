@@ -12,7 +12,7 @@ public:
     };
 
     Benchmark();
-    auto script(std::vector<Input::Action>& actions) const -> void;
+    [[nodiscard]] auto script(std::vector<Input::Action>& actions, bool suspended) const -> bool;
     [[nodiscard]] auto record(std::string_view operation, Sample sample) -> bool;
 
 private:

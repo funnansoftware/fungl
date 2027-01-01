@@ -161,3 +161,29 @@ UNIT_TEST(Simulation, InterpolatesOnlyTheDrawingAndFreezesItAcrossPause)
     std::ignore = simulation.advance(1ns, {});
     EXPECT_EQ(simulation.animationTime(), time + 1ns);
 }
+
+UNIT_TEST(Simulation, SuspensionDropsPendingCommandsAndElapsedTimeUntilExplicitRestart)
+{
+    Simulation simulation;
+    std::ignore = simulation.advance(1ms, {.start = true});
+    simulation.suspend();
+    EXPECT_TRUE(simulation.suspended());
+    std::ignore = simulation.advance(1h, {.start = true});
+    simulation.resume();
+    std::ignore = simulation.advance(1h, {});
+    EXPECT_EQ(simulation.state().phase, Ready);
+    EXPECT_EQ(simulation.animationTime(), 1ms);
+    std::ignore = simulation.advance(SixSteps, {.start = true});
+    ASSERT_EQ(simulation.state().phase, Flying);
+    const auto before = simulation.animationTime();
+    simulation.suspend();
+    simulation.suspend();
+    simulation.resume();
+    EXPECT_FALSE(simulation.suspended());
+    std::ignore = simulation.advance(1h, {});
+    EXPECT_EQ(simulation.animationTime(), before);
+    EXPECT_EQ(simulation.state().phase, Paused);
+    std::ignore = simulation.advance(1h, {.start = true});
+    EXPECT_EQ(simulation.animationTime(), before);
+    EXPECT_EQ(simulation.state().phase, Flying);
+}
